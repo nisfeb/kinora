@@ -60,6 +60,8 @@
     |=  p=path
     ?+  p  ~
       [%gx @ %kinora @ %catalog *]  `!>((j '{"libs":{},"items":[]}'))
+      [%gx @ %kinora @ %may *]      `!>((j '{"ok":true}'))
+      [%gx @ %kinora @ %watch *]    `!>((j '[]'))
       [%j @ %ryft *]                `!>(`(unit @ud)``0)
     ==
   ;<  caz=(list card)  bind:m  (do-init %kinora-web agent)
@@ -117,4 +119,89 @@
   ?>  ?=([* ~] l)
   ;<  ~  bind:m  (ex-equal !>(+.i.l) !>('http://media.vere.internal/drop'))
   (ex-equal !>(?=([%void @ ~] -.i.l)) !>(&))
+::  what %kinora tells us, and the minute timer
+::
+++  hear   |=(u=update:sur (do-agent /gateway [~fed %kinora] %fact %kinora-update !>(u)))
+++  sweep  (do-arvo /sweep %behn %wake ~)
+++  served
+  |=  caz=(list card)
+  ^-  (list result:sur)
+  (murn (acts caz) |=(a=action:sur ?.(?=(%serve -.a) ~ `result.a)))
+++  urls   |=(caz=(list card) (turn (asks caz) |=([* u=@t] u)))
+++  probe  '{"format":{"format_name":"mp4","duration":"60.0"},"streams":[{"codec_type":"video","codec_name":"h264","width":1280,"height":720,"pix_fmt":"yuv420p"}]}'
+::  a friend's stream lives as long as the friend asks for more
+::
+++  test-host-lease
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  scanned
+  ;<  =vase  bind:m  get-save
+  =/  films  !<((map @t *) (slap vase [%wing ~[%films]]))
+  =/  iid=@t  -:(snag 0 ~(tap by films))
+  =/  lim=limits:sur  *limits:sur
+  ;<  a=(list card)  bind:m  (hear %serve 'q1' ~pel [%open 's1' iid %play '{"whole":true}'] lim)
+  =/  l  (asks a)
+  ?>  ?=([* ~] l)
+  ;<  ~  bind:m  (ex-equal !>(+.i.l) !>('http://media.vere.internal/grant'))
+  ;<  b=(list card)  bind:m
+    (driver -.i.l 200 (rap 3 '{"root":"' root '","grant_id":"g1","len":9,"ticket":"t"}' ~))
+  ;<  ~  bind:m  (ex-equal !>(?=([[%& *] ~] (served b))) !>(&))
+  ::  asked again after two minutes, so it is there after four
+  ;<  ~  bind:m  (wait ~m2)
+  ;<  c=(list card)  bind:m  (hear %serve 'q2' ~pel [%more 's1' ''] lim)
+  ;<  ~  bind:m  (ex-equal !>(?=([[%& *] ~] (served c))) !>(&))
+  ;<  ~  bind:m  (wait ~m2)
+  ;<  d=(list card)  bind:m  sweep
+  ;<  ~  bind:m  (ex-equal !>((urls d)) !>(`(list @t)`~))
+  ::  then nothing more is heard
+  ;<  ~  bind:m  (wait ~m2)
+  ;<  e=(list card)  bind:m  sweep
+  ;<  ~  bind:m  (ex-equal !>((urls e)) !>(`(list @t)`['http://media.vere.internal/revoke']~))
+  ;<  f=(list card)  bind:m  (hear %serve 'q3' ~pel [%more 's1' ''] lim)
+  (ex-equal !>((served f)) !>(`(list result:sur)`[|+%stopped]~))
+::  our player of a friend's film asks each minute, and hears of the end
+::
+++  test-viewer-asks
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  a=(list card)  bind:m
+    (http & 'POST' '/apps/kinora/api/play' '{"ref":"~pel:film0001","at":0,"caps":{"h264":5.1,"aac":true,"maxHeight":2160}}')
+  =/  l  (acts a)
+  ?>  ?=([[%ask *] ~] l)
+  =/  sid=@t  id.i.l
+  ;<  b=(list card)  bind:m
+    %^  hear  %answer  sid
+    &+(rap 3 '{"probe":' probe ',"whole":{"root":"' root '","len":9,"grant":"g1","ticket":"t"}}' ~)
+  =/  p  (asks b)
+  ?>  ?=([* ~] p)
+  ;<  ~  bind:m  (ex-equal !>(+.i.p) !>('http://media.vere.internal/pull'))
+  ;<  c=(list card)  bind:m  (driver -.i.p 200 '{"id":1}')
+  =/  o  (asks c)
+  ?>  ?=([* ~] o)
+  ;<  d=(list card)  bind:m  (driver -.i.o 200 '{"token":"tok","url":"/x"}')
+  ;<  ~  bind:m  (ex-equal !>((codes d)) !>(`(list @ud)`~[200]))
+  ::  each minute, and the timer is set again
+  ;<  ~  bind:m  (wait ~m1)
+  ;<  e=(list card)  bind:m  sweep
+  =/  k  (acts e)
+  ?>  ?=([[%ask *] ~] k)
+  ;<  ~  bind:m  (ex-equal !>(op.i.k) !>(`op:sur`[%more sid '{"whole":true}']))
+  ;<  ~  bind:m  (ex-equal !>((lien e |=(c=card ?=([%pass [%sweep ~] %arvo %b %wait *] c)))) !>(&))
+  ::  a friend that is busy ends nothing
+  ;<  f=(list card)  bind:m  (hear %answer id.i.k |+%busy)
+  ;<  ~  bind:m  (ex-cards f ~)
+  ;<  ~  bind:m  (wait ~m1)
+  ;<  g=(list card)  bind:m  sweep
+  =/  k  (acts g)
+  ?>  ?=([[%ask *] ~] k)
+  ;<  h=(list card)  bind:m  (hear %answer id.i.k |+%stopped)
+  ;<  ~  bind:m  (ex-equal !>((urls h)) !>(`(list @t)`['http://media.vere.internal/close']~))
+  ::  the browser went away: the film is let go
+  ;<  ~  bind:m  (wait ~m6)
+  ;<  i=(list card)  bind:m  sweep
+  %+  ex-equal  !>((urls i))
+  !>(`(list @t)`~['http://media.vere.internal/cancel' 'http://media.vere.internal/drop'])
 --

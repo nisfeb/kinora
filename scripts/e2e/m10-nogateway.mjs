@@ -2,14 +2,17 @@
 // driver reads the films. Needs: ~/.cache/kinora-e2e/vere.env with KINORA_VERE
 // (that Vere) and KINORA_MEDIA (the Movies fixtures), fleet up kinora-pair,
 // scripts/deploy.sh fed pel. ~fed has the films and ~pel is the friend.
+// LONG=1 also keeps a friend's film open for 5 minutes, past every timer.
 import { execFileSync } from 'node:child_process'
-import { statSync } from 'node:fs'
+import { mkdirSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { MEDIA, SHIPS, browser, code, playing, report, seek, shown, sleep, until } from './lib.mjs'
 
 const r = report(), b = await browser(), MOVIES = join(MEDIA, 'Movies')
 const must = (ok, what) => { if (!ok) throw new Error(what) }
+const LONG = process.env.LONG && join(MOVIES, 'Kept Open (2006)/Kept Open (2006).mp4')
+const copies = (ship, file) => execFileSync('find', [join(homedir(), 'fleet/piers', ship), '-type', 'f', '-size', statSync(file).size + 'c']).length
 const LIMITS = { libs: null, items: [], age: null, unrated: true, allow: [], block: [], downloads: false, height: null, streams: null, until: null }
 
 // A page of a ship's own app, signed in, and the API behind it.
@@ -38,6 +41,10 @@ async function watch(s, ref, at = 0) {
 const stop = async s => { await s.p.goto(s.app + '#/'); await sleep(300); must(!s.p.errors.length, s.p.errors[0]) }
 
 try {
+  if (LONG) {
+    mkdirSync(join(LONG, '..'), { recursive: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', join(MOVIES, 'Long Road (2005)/Long Road (2005).mkv'), '-map', '0:v:0', '-map', '0:a:0', '-c', 'copy', '-movflags', '+faststart', LONG])
+  }
   for (const s of ['fed', 'pel']) await r.check(`~${s} has no gateway, and a stranger gets nothing`, async () => {
     const { eyre, port } = SHIPS[s], app = `http://127.0.0.1:${eyre}/apps/kinora/`
     must(await fetch(`http://127.0.0.1:${port}/`).then(() => false, () => true), `a gateway runs on ${port}`)
@@ -66,9 +73,8 @@ try {
     return items.map(i => i.title).sort().join(', ')
   })
   await r.check('the ship holds no copy', async () => {
-    const pier = join(homedir(), 'fleet/piers/fed')
     for (const t of ['Quiet Storm (2022)/Quiet Storm (2022).mp4', 'Iron Valley (2010)/Iron Valley (2010).mkv'])
-      must(!execFileSync('find', [pier, '-type', 'f', '-size', statSync(join(MOVIES, t)).size + 'c']).length, `there is a copy of ${t}`)
+      must(!copies('fed', join(MOVIES, t)), `there is a copy of ${t}`)
   })
   await r.check('a film plays as it is, and seeks', async () => {
     const j = await watch(f, by('Quiet Storm')); must(j.mode === 'direct', j.mode)
@@ -109,6 +115,28 @@ try {
     const e = await watch(c, by('Iron Valley')).then(() => { throw new Error('it played') }, e => e)
     must(/^501 .*converted/.test(e.message), e.message); await stop(c)
   })
+  await r.check('the limit of streams holds', async () => {
+    const share = streams => f.req('PUT', '/admin/shares/~pel', { limits: { ...LIMITS, streams }, comet: false })
+    const play = t => c.req('POST', '/play', { ref: by(t), at: 0, caps: { h264: 5.1, aac: true, maxHeight: 2160 } })
+    await share(1); const one = await play('Quiet Storm')
+    const e = await play('Harbor Lights (720p)').then(() => { throw new Error('a second film played') }, e => e)
+    must(/: 403 .*streams/.test(e.message), e.message)
+    await c.req('DELETE', '/play/' + one.id)
+    const two = await until('the slot', () => play('Harbor Lights (720p)').catch(() => null)); await c.req('DELETE', '/play/' + two.id)
+    await share(null)
+  })
+  if (LONG) await r.check('a friend keeps a film open for 5 minutes', async () => {
+    await watch(c, by('Kept Open')); await playing(c.p)
+    for (let i = 1; i <= 10; i++) {
+      await sleep(30000); await playing(c.p)
+      must(!await c.p.getByRole('alertdialog').count(), `it ended after ${i * 30} s`)
+      if (!(i % 2)) console.log(`  still playing after ${i / 2} min`)
+    }
+    const ms = await seek(c.p, 1200); await playing(c.p)
+    const had = copies('pel', LONG); await stop(c)
+    await until('the friend to let go of the film', () => !copies('pel', LONG))
+    return `far seek ${ms} ms, ${had ? 'a file while it played, none after' : 'no whole file at any time'}`
+  })
   await r.check('the end of the share stops the film', async () => {
     await watch(c, by('Harbor Lights (720p)')); await playing(c.p)
     await f.req('DELETE', '/admin/shares/~pel')
@@ -117,5 +145,5 @@ try {
   })
   // with no films left the ship is quiet, and a gateway can answer again
   for (const l of await f.get('/admin/libraries')) await f.req('DELETE', '/admin/libraries/' + l.lid)
-} finally { await b.close() }
+} finally { await b.close(); if (LONG) rmSync(join(LONG, '..'), { recursive: true, force: true }) }
 process.exit(r.done())
