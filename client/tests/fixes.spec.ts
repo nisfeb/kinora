@@ -562,3 +562,15 @@ test('[F22, U68, F10] the ship app leaves out what needs the gateway', () => {
   for (const line of app.split('\n').filter(l => /label: '(Sign out|Switch profile)'/.test(l))) expect(line).toContain('SHIP')
   expect(app).toMatch(/libs\?\.filter\(l => !\(SHIP && l\.kind === 'music'\)\)/)
 })
+
+test('[U30] the profile menu closes when Tab leaves it', async ({ page }) => {
+  await owner(page)
+  await page.goto('/#/')
+  await page.getByRole('button', { name: 'Profile' }).click()
+  const menu = page.getByRole('menu', { name: 'Profile' })
+  await expect(menu).toBeVisible()
+  await expect(page.locator('.menu button').first()).toBeFocused() // the menu takes focus when it opens
+  await page.locator('.menu button', { hasText: 'Sign out' }).focus()
+  await page.keyboard.press('Tab')
+  await expect(menu).toHaveCount(0)
+})

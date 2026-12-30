@@ -110,7 +110,7 @@ export function Menu<T extends string | number | null>(p: {
   }, [open])
   const close = () => { setOpen(false); root.current?.querySelector<HTMLElement>('.trigger')?.focus() }
   return (
-    <div class={'menuwrap ' + (p.class || '')} ref={root}>
+    <div class={'menuwrap ' + (p.class || '')} ref={root} onFocusOut={e => { const t = e.relatedTarget as Node | null; if (t && !root.current?.contains(t)) setOpen(false) }}>
       <button type="button" class="btn trigger" aria-haspopup="menu" aria-expanded={open} aria-label={p.label} title={p.label} onClick={() => setOpen(!open)}>
         {p.icon && <Icon n={p.icon} />}{p.trigger}{p.text !== undefined && <span>{p.text}</span>}
       </button>
