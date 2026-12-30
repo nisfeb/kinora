@@ -473,3 +473,26 @@ test('a host that always forgets the stream is asked to open it once more, no mo
   o.release();
 });
 
+test('a picture that is no JPEG, or lies over another one, is not kept', async (t) => {
+  const { net, h, v } = await pair(t, {});
+  const jpg = join(tmp('kart-'), 'p.jpg');
+  const { execFileSync } = await import('node:child_process');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=64x96', '-frames:v', '1', jpg]);
+  const html = join(tmp('khtml-'), 'p.jpg');
+  writeFileSync(html, '<html><script>alert(1)</script></html>');
+  h.art = { scaled: async (tag) => (tag === 'html' ? html : jpg) };
+  h.mirror.item = (ref) => ({ art: { poster: ref.endsWith('html') ? 'html' : 'good' } });
+  const want = (iid) => v.remote.art({ ship: '~fed', iid, pid: 'owner', kind: 'poster', tag: 'aa', w: 300 });
+  assert.equal(await want('aaaahtml'), null, 'html is no picture');
+  assert.ok(existsSync(await want('aaaaaaaa')));
+  // a hostile host puts the second picture over the first
+  const poke = h.ship.poke;
+  h.ship.poke = async (a) => {
+    const r = a.serve.result, b = r.ok && JSON.parse(r.body);
+    if (b?.index?.length === 2) { const [x, y] = b.index; b.index = [x, [y[0], x[1], x[2]]]; r.body = JSON.stringify(b); }
+    return poke(a);
+  };
+  const [a, b] = await Promise.all([want('bbbbbbbb'), want('cccccccc')]);
+  assert.ok(a && b);
+  assert.equal(net.asks.filter((x) => x.art).length, 4, 'the one that overlaps was not taken, and was asked for again');
+});
