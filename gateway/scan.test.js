@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fsp from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync, chmodSync, appendFileSync, renameSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { ageOf } from './ages.js';
 import { Scanner } from './scan.js';
 import { testDb } from './testdb.js';
@@ -901,3 +902,19 @@ test('a scan that failed outside a library does not end the later ones', async (
   await s.scanner.scan();
   assert.equal(s.items.size, 1);
 });
+
+test('F37 an unreadable nfo file keeps the rating and labels', { skip: process.getuid?.() === 0 }, async (t) => {
+  const s = setup();
+  const nfo = join(s.root, 'B (2002).nfo');
+  t.after(() => { chmodSync(nfo, 0o644); s.done(); });
+  s.put('B (2002).mkv');
+  s.put('B (2002).nfo', '<movie><title>Bee</title><mpaa>R</mpaa><tag>gore</tag></movie>');
+  await s.scanner.scan('l');
+  const id = s.byTitle('Bee').id;
+  chmodSync(nfo, 0);
+  s.put('New (2003).mkv');
+  await s.scanner.scan('l');
+  assert.equal(s.items.get(id).rating, 'R');
+  assert.deepEqual(s.items.get(id).labels, ['gore']);
+});
+

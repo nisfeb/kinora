@@ -143,7 +143,7 @@ async function readNfo(path) {
     const { bytesRead } = await h.read(buf, 0, buf.length, 0);
     return bytesRead > MAX_NFO ? null : parseNfo(buf.toString('utf8', 0, bytesRead));
   } catch (e) {
-    if (['ENOENT', 'EACCES', 'EPERM', 'ELOOP', 'EISDIR', 'ENXIO', 'ENOTDIR'].includes(e.code)) return null;
+    if (['ENOENT', 'ELOOP', 'EISDIR', 'ENXIO', 'ENOTDIR'].includes(e.code)) return null;
     throw e;
   } finally {
     await h?.close();

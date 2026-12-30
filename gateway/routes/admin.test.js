@@ -382,3 +382,4 @@ test('a comet needs the switch, and the owner is told so', async () => {
   assert.match(r.message, /comet/);
   assert.equal(ctx.pokes.length, 0);
 });
+
