@@ -8,7 +8,7 @@ Run the fast suites on every change, and the gates before a milestone is called 
 VERE=<a vere binary> scripts/offline-tests.sh            # every Hoon suite
 VERE=<a vere binary> scripts/policy-mutants.py 16        # breaks the policy one place at a time
 scripts/gateway-tests.sh                                 # the gateway, with a fake ship and real ffmpeg
-cd client && npx tsc --noEmit && npx playwright test     # the client, against a mock gateway
+cd client && npm ci && npx tsc --noEmit && npm test     # the client, against a mock gateway. npm test also makes the mock media and builds the app
 ```
 
 `scripts/offline-tests.sh desk/tests/app/kinora.hoon` runs one suite. Every mutant that `policy-mutants.py` prints is a rule that no test guards, so add the test.
@@ -59,6 +59,12 @@ Each gate starts its own gateways on the real ships, and drives a real browser w
 | `scripts/e2e/m5-client.mjs` | The client at phone, desktop and TV size. It saves screenshots, and you must look at them |
 | `scripts/e2e/m6-owner.mjs` | The owner's tools, and that each takes effect on the friend's side |
 | `scripts/e2e/m7-upgrade.mjs` | The state of every agent version in the git history loads in this one. It resets `~dur` each time. About 3 minutes |
+| `scripts/e2e/m7-hard.mjs` | Killed ffmpeg, gateways and ships while a film plays, then junk sent to every route, to the agent and to the scanner. `M7_KILL=0` leaves out the kills |
+| `scripts/e2e/m7-hour.mjs` | An hour of a friend's film in a browser, in real time. It watches the picture, the logs, memory, grants and caches |
+| `scripts/e2e/m8-readme.mjs` | The README, followed word for word on fresh ships. Run `fleet reset kinora-pair` first, and deploy again afterwards, because the last step removes Kinora |
+| `scripts/e2e/m9-music.mjs` | A music library, played at home and from the friend's ship. Every track has its own tone |
+| `scripts/e2e/m9-skip.mjs` | The skip button, at home and for a friend's film |
+| `scripts/e2e/m9-together.mjs` | Watching together across two ships, and how far apart the pictures are. About 12 minutes |
 | `scripts/e2e/m10-nogateway.mjs` | No gateway: add a library, play, convert, seek, share, and watch from the other ship. About a minute. With `LONG=1` a film from the friend also stays open for 5 minutes |
 
 The last one needs a Vere with the media driver. Name it in `~/.cache/kinora-e2e/vere.env` before the ships start, with `KINORA_VERE=<the binary>` and `KINORA_MEDIA=<the Movies fixtures>`. The gates `m1-local` and `m2-remote` were also run on that Vere.
