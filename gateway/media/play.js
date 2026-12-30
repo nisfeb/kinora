@@ -16,6 +16,7 @@ import { exec, input } from './probe.js';
 import { BoxReader, isSync, samples, segment, tracks } from './fmp4.js';
 
 export const tune = { target: Number(process.env.KINORA_SEG_MS) || 6000, min: 1000, ahead: 10, near: 3, idleMs: 60000, transcodes: 2, remuxes: 6, inits: 4, subs: 2, subBytesPerMs: 20_000, cueLead: 30_000 };
+const MAX_CUTS = 5000; // 50 KB of times, and a run of over 8 hours
 const TOL = 2; // ms, for the rounding between a table time and a sample time
 const VAAPI = '/dev/dri/renderD128';
 // Files with a part of the colour tags missing are common, and zscale refuses them. HDR is bt2020.
@@ -218,9 +219,11 @@ export function ffmpegArgs(P, n) {
       P.fill ? `fps=${Math.max(10, v.fps)}:start_time=${((info.start + starts[n]) / 1000).toFixed(4)}` : ''].filter(Boolean).join(',');
     if (d.burn) a.push('-filter_complex', `[0:${v.index}]${pre || 'null'}[b];[${early ? 1 : 0}:${d.burn.index}]${fit(size)}[s];[b][s]overlay=(W-w)/2:(H-h)/2:eof_action=pass[o];[o]${post}[v]`, '-map', '[v]');
     else a.push('-map', `0:${v.index}`, '-vf', [pre, post].filter(Boolean).join(','));
-    // Force a keyframe at every table time. The times are on the source clock.
+    // Force a keyframe at every table time. The times are on the source clock. A file of days would
+    // give an argument that is too long to start, so it is the next MAX_CUTS only. ponytail: a run
+    // that plays on past them has no forced keyframes. A seek starts a new run with a new list.
     const cuts = [];
-    for (let m = n; m < starts.length; m++) cuts.push(((info.start + starts[m]) / 1000).toFixed(3));
+    for (let m = n; m < Math.min(starts.length, n + MAX_CUTS); m++) cuts.push(((info.start + starts[m]) / 1000).toFixed(3));
     a.push(...ENCODERS[P.encoder], '-force_key_frames', cuts.join(','));
   }
   if (P.decision.audio && !skipAudio(P, n)) {

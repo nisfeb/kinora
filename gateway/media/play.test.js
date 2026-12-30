@@ -661,3 +661,12 @@ test('a made picture is scaled before the tone map', () => {
   assert.doesNotMatch(bigArgs(0, { height: null }).join(' '), /scale=-2/);
 });
 
+test('a film of any length starts: the key frame times fit in the command line', () => {
+  for (const n of [0, 20000, 39999]) {
+    const a = bigArgs(n);
+    assert.ok(a.every((x) => x.length < 100_000), `an argument of ${Math.max(...a.map((x) => x.length))} bytes`);
+    const times = a[a.indexOf('-force_key_frames') + 1].split(',');
+    assert.equal(times[0], ((1400 + n * tune.target) / 1000).toFixed(3));
+    assert.ok(times.length >= Math.min(1000, 40000 - n));
+  }
+});
