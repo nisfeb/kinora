@@ -248,6 +248,33 @@ test('a handed-over token is kept for a minute only', async (t) => {
   assert.equal(auth.devices().length, 1);
 });
 
+test('a pairing code expires after ten minutes, for approve and for poll', async (t) => {
+  const { auth } = await withProfiles(t);
+  t.mock.timers.enable({ apis: ['Date'] });
+  const a = auth.pair('a', '5.5.5.5'), b = auth.pair('b', '5.5.5.6');
+  t.mock.timers.tick(10 * 60_000);
+  auth.approve(a.code, { profiles: ['kid'] }); // exactly ten minutes still counts
+  t.mock.timers.tick(1);
+  assert.throws(() => auth.approve(b.code, { profiles: ['kid'] }), { status: 404 });
+  assert.deepEqual(auth.poll(b.poll), { state: 'gone' });
+  const c = auth.pair('c', '5.5.5.7');
+  auth.approve(c.code, { profiles: ['kid'] });
+  t.mock.timers.tick(10 * 60_000 + 1);
+  assert.deepEqual(auth.poll(c.poll), { state: 'gone' }); // approved, but not fetched in time
+  assert.equal(auth.devices().length, 0);
+});
+
+test('PINs and login codes have a length cap', async (t) => {
+  const { auth, fake } = await withProfiles(t);
+  await assert.rejects(auth.setPin('kid', 'x'.repeat(65)), { status: 400 });
+  await auth.setPin('kid', 'x'.repeat(64));
+  const own = await auth.login(fake.code, 'o', '8.8.8.8');
+  const device = auth.who(reqWith(own.token)).device;
+  await assert.rejects(auth.switch(device, 'kid', 'x'.repeat(65)), { error: 'pin' });
+  await assert.rejects(auth.login('x'.repeat(101), 'o', '8.8.8.8'), { status: 400 });
+  await auth.switch(device, 'kid', 'x'.repeat(64));
+});
+
 test('a right code or PIN gives its try back, even when other tries are in between', async (t) => {
   const { auth, fake } = await withProfiles(t);
   for (let i = 0; i < 8; i++) await auth.login(fake.code, 'o', '8.8.8.8'); // the limit is 5 wrong tries
