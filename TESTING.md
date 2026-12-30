@@ -11,6 +11,8 @@ scripts/gateway-tests.sh                                 # the gateway, with a f
 cd client && npm ci && npx tsc --noEmit && npm test     # the client, against a mock gateway. npm test also makes the mock media and builds the app
 ```
 
+`scripts/gateway-tests.sh` needs the test films from `fixtures/make.sh`, and refuses to run without them. `KINORA_NO_FIXTURES=1` runs it anyway, and then five tests are skipped.
+
 `scripts/offline-tests.sh desk/tests/app/kinora.hoon` runs one suite. Every mutant that `policy-mutants.py` prints is a rule that no test guards, so add the test.
 
 Put `scripts/capped` before anything that starts ffmpeg, node or a browser. It limits the command to 4 GB, so a runaway test dies alone. `CAP=8G` raises that.

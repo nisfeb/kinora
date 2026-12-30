@@ -6,7 +6,9 @@ import { join } from 'node:path';
 
 export const FIX = join(homedir(), '.cache', 'kinora-fixtures');
 export const fixture = (p) => join(FIX, p);
-export const haveFixtures = existsSync(FIX);
+// the files the tests use, so that a folder that was not finished does not count
+export const haveFixtures = ['Night Ferry (1998)/Night Ferry (1998).mkv', 'Harbor Lights (2001)/Harbor Lights (2001) - 720p.mp4', 'Long Road (2005)/Long Road (2005).mkv', 'Glass Garden (2015)/Glass Garden (2015).mkv']
+  .every((f) => existsSync(fixture('Movies/' + f)));
 export const tmp = (n = 'kmedia-') => mkdtempSync(join(tmpdir(), n));
 
 // 10 s, 320x180, 24 fps. v and a are the video and audio lengths in seconds.

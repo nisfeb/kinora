@@ -4,8 +4,10 @@ import { probe } from './probe.js';
 import { keyframes, mp4Times, slow } from './keyframes.js';
 import { decide } from './decide.js';
 import { clip, fixture, haveFixtures, tmp } from './kit.js';
-import { writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 test('probe: container, start offset and the video length', async () => {
   const dir = tmp();
@@ -141,4 +143,15 @@ test('H.264 in AVI, which gives no pts, keeps its last half minute', async () =>
   const p = clip(tmp('kavi-'), 'film.avi', { v: 40, a: 40 });
   const { video, duration } = await probe(p);
   assert.ok(Math.abs(video.duration - 40000) < 200, `${video.duration} of ${duration}`);
+});
+
+test('without the test films the suite does not pass in silence', () => {
+  const home = tmp('khome-');
+  mkdirSync(join(home, '.cache', 'kinora-fixtures', 'Movies'), { recursive: true }); // a folder that was not finished
+  const env = { ...process.env, HOME: home, KINORA_NO_FIXTURES: '' };
+  const r = spawnSync('bash', [fileURLToPath(new URL('../../scripts/gateway-tests.sh', import.meta.url)), 'x.test.js'], { env, encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /test films are missing/);
+  const k = spawnSync(process.execPath, ['--input-type=module', '-e', `console.log((await import(${JSON.stringify(new URL('./kit.js', import.meta.url).href)})).haveFixtures)`], { env, encoding: 'utf8' });
+  assert.equal(k.stdout.trim(), 'false');
 });
