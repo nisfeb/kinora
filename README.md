@@ -60,6 +60,18 @@ The ship can do the whole job by itself. A second agent in the same desk, `%kino
 
 It needs a Vere with a media driver. That is the [`media-appliance` branch of nisfeb/urbit-vere](https://github.com/nisfeb/urbit-vere/tree/media-appliance), which holds the blob Vere and the driver. Its README says how to install ffmpeg, build it and move a ship to it.
 
+**Try it on a comet or a moon first.** So far it has only been tested on fake ships on one machine, with generated clips. Two real ships on different networks are untested. See [Known problems](docs/KNOWN.md).
+
+The limits that matter most:
+
+- It plays films only. Shows and music need the gateway.
+- Only the owner of the ship can use it. There are no profiles for a household.
+- There is no artwork and there are no subtitles.
+- A friend's film plays only if your browser can play the file as it is.
+- You and your friend must both run without the gateway, or both with it.
+
+The whole comparison:
+
 | | With the gateway | Without it |
 |---|---|---|
 | Films, with conversion while you watch, choice of audio track, resume, playlists, search | Yes | Yes |
@@ -71,7 +83,9 @@ It needs a Vere with a media driver. That is the [`media-appliance` branch of ni
 | Profiles for a household, paired phones and TVs | Yes | No. Only the owner of the ship can use it |
 | Scans | By themselves, and when you ask | Only when you ask |
 
-What is not there is left out of the app, or says so. You and your friend must both use the gateway, or both not. The two do not understand each other's films yet.
+What is not there is left out of the app, or says so.
+
+To set it up:
 
 1. Build the ship's app before you copy the desk: `cd client && npm ci && npm run build:ship && cd ..`. It goes into `desk/web`.
 2. Install the desk as in step 1 of the install below, and skip the other steps.
@@ -98,8 +112,8 @@ How much a very large collection adds has not been measured. Prepared video is k
 | | |
 |---|---|
 | A ship | A planet is best. A comet or a moon works too. |
-| Vere | An ordinary one for your own films, or the blob Vere to share and to watch from other ships. See "Two ways to run it". |
-| A computer beside the ship | Linux, with Node 26 or newer and ffmpeg. |
+| Vere | An ordinary one for your own films, or the blob Vere to share and to watch from other ships. See "Two ways to run it". Without the gateway, the `media-appliance` Vere. |
+| A computer beside the ship | Linux, with Node 26 or newer and ffmpeg. Without the gateway you need Node only to build the app. |
 | Disk space | Up to 20 GiB for prepared video. You can change that in the settings. |
 
 Use a machine that nobody else has an account on, or keep the ship's web port closed to them. The gateway holds a session of your ship.
