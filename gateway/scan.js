@@ -166,7 +166,8 @@ async function nfoIn(dirs, dir, name, type) {
   return n?.type === type ? n : null;
 }
 
-function subsFor(base, rec) {
+// others: the names of the other videos in the folder. A subtitle of a longer name is theirs.
+function subsFor(base, rec, others) {
   const pre = `${base.toLowerCase()}.`;
   return (rec?.subs ?? []).filter((n) => n.toLowerCase().startsWith(pre)).sort().map((n) => {
     const tokens = n.slice(pre.length, n.lastIndexOf('.')).toLowerCase().split('.');
@@ -360,8 +361,10 @@ export class Scanner extends EventEmitter {
       });
     };
     const todo = [];
+    const bases = new Map(); // folder: the names of its videos
+    for (const f of files) (bases.get(dirname(f.abs)) ?? bases.set(dirname(f.abs), []).get(dirname(f.abs))).push(basename(f.abs, extname(f.abs)));
     for (const f of files) {
-      f.subs = JSON.stringify(subsFor(basename(f.abs, extname(f.abs)), dirs.get(dirname(f.abs))));
+      f.subs = JSON.stringify(subsFor(basename(f.abs, extname(f.abs)), dirs.get(dirname(f.abs)), bases.get(dirname(f.abs))));
       const o = old.get(f.abs);
       if (o && !o.error && o.size === f.size && o.mtime === f.mtime) {
         this.#st.seen++;

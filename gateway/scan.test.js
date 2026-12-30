@@ -955,3 +955,15 @@ test('F16 a folder added during a scan is read by a scan asked for meanwhile', a
   assert.ok(s.byTitle('Beta'));
 });
 
+test('F44 a subtitle of a longer film name is not added to the shorter film', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('Alien (1979).mkv');
+  s.put('Alien (1979).en.srt');
+  s.put('Alien (1979).Directors Cut.mkv');
+  s.put('Alien (1979).Directors Cut.en.srt');
+  await s.scanner.scan('l');
+  const subs = s.db.prepare('SELECT path, subs FROM files ORDER BY path').all().map((r) => [basename(r.path), JSON.parse(r.subs).map((x) => x.path)]);
+  assert.deepEqual(subs, [['Alien (1979).Directors Cut.mkv', ['Alien (1979).Directors Cut.en.srt']], ['Alien (1979).mkv', ['Alien (1979).en.srt']]]);
+});
+
