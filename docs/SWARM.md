@@ -5,7 +5,7 @@ The state of the bug hunt on the branch `fix/swarm`, started 2026-12-30, so that
 | Phase | State |
 |---|---|
 | 1. Find | running |
-| 2. UI and speed | not started |
+| 2. UI and speed | speed measured, people and audits running |
 | 3. Verify | not started |
 | 4. Fix | not started |
 
@@ -41,3 +41,10 @@ What this says:
 - Home jumps while it loads.
 - A film takes 1.4 to 3 s to start, and a far seek about 1.1 s.
 - A search takes about 0.3 s, of which 0.25 s is a fixed wait for a pause in the typing. On the slow line it takes up to 4.4 s.
+
+## Findings from the measurements
+
+- **S1, high, reproduced.** The client sends the height of its screen as `caps.maxHeight` (`client/src/caps.ts`), and `decide` (`gateway/media/decide.js`) treats it as a hard limit. A laptop with a screen 900 or 768 pixels high makes the gateway re-encode every 1080p film that it could copy. That costs the owner's CPU, picture quality and time. With only the screen changed from 900 to 1080 pixels, at 100 titles, the first picture came after 391 ms instead of 1,868 ms and a far seek took 162 ms instead of 1,212 ms.
+- **S2, medium.** A converted film takes 2 to 3 s to start, because the first segment is a whole 6 s and is served only once it is complete.
+- **S3, medium.** Home jumps while it loads, with a layout shift of up to 0.16.
+- **S4, low.** Search always waits 250 ms after the last key (`client/src/search.tsx`).
