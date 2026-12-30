@@ -309,7 +309,12 @@ class Run {
         s.dts = Math.max(0, s.dts - this.v.base);
         const pts = ((s.dts + s.cts) * 1000) / this.v.scale;
         if (isSync(s)) while (this.vcur + 1 < N && pts >= starts[this.vcur + 1] - TOL) this.vcur++;
-        if (this.vcur === this.start && pts < starts[this.start] - TOL) continue; // from before the cut
+        // From before the cut, up to the keyframe of the segment. The pictures that follow that keyframe
+        // and show before it stay: a run that comes from before has them in the segment too.
+        if (this.vcur === this.start && !this.atKey) {
+          if (isSync(s) && pts >= starts[this.start] - TOL) this.atKey = true;
+          else if (pts < starts[this.start] - TOL) continue;
+        }
         this.vseen = (s.dts * 1000) / this.v.scale;
         this.at(this.vcur).v.push(s);
       } else if (this.a && s.track === this.a.id) {

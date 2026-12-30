@@ -670,3 +670,17 @@ test('a film of any length starts: the key frame times fit in the command line',
     assert.ok(times.length >= Math.min(1000, 40000 - n));
   }
 });
+
+test('copy of open-GOP video: a segment is the same from a seeking run and from the start', async () => {
+  const path = clip(tmp(), 'og.mp4', { v: 20, a: 20, bf: 3, g: 36, extra: ['-x264-params', 'open-gop=1'] });
+  const count = async (ns) => {
+    const { p } = await open(path);
+    const init = readFileSync(await p.init());
+    let r;
+    for (const n of ns) r = read(await p.seg(n), init);
+    return r.video.length;
+  };
+  const seeked = await count([2]), whole = await count([0, 1, 2]);
+  assert.equal(whole, 144);
+  assert.equal(seeked, 144);
+});
