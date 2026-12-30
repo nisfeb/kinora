@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { forget, useApi, SHIP } from '../api'
 import { useRestore } from '../focus'
 import { Icon } from '../ui'
-import { adm, Busy, Confirm, Empty, enc, Err, Field, Head, Lib, Modal, useAct } from './common'
+import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, useAct } from './common'
 
-type Scan = { running: boolean; lid?: string | null; seen?: number; total?: number; errors?: string[] }
+type Scan = { loading?: boolean; running: boolean; lid?: string | null; seen?: number; total?: number; errors?: string[] }
 type Folders = { path: string; parent: string | null; dirs: string[] }
 
 // A scan reports itself over the event stream, which keeps this live.
 function useScan() {
-  const [s, setS] = useState<Scan>({ running: false })
+  const [s, setS] = useState<Scan>({ running: false, loading: true })
   useEffect(() => {
-    adm<Scan>('/scan').then(setS, () => {})
+    adm<Scan>('/scan').then(setS, () => setS(x => ({ ...x, loading: false })))
     if (SHIP || typeof EventSource === 'undefined') return
     const es = new EventSource('/api/events')
     es.addEventListener('scan', e => { try { setS(JSON.parse((e as MessageEvent).data)); } catch { /* ignore a bad frame */ } })
@@ -33,15 +33,17 @@ function FolderPicker({ onPick, onClose }: { onPick: (p: string) => void; onClos
   if (data) last.current = data
   const f = data ?? last.current
   const list = useRef<HTMLUListElement>(null)
-  // Going into a folder removes the button that had focus. Keep focus in the dialog, on the first folder.
+  // Going into a folder removes the button that had focus, and opening it leaves focus behind it. Keep focus in the dialog, on the first folder.
   useEffect(() => {
     const a = document.activeElement
-    if (f && (!a || a === document.body || !a.isConnected)) list.current?.closest<HTMLElement>('[role=dialog]')?.querySelector<HTMLElement>('.folders button, .btn.primary')?.focus()
+    const dlg = list.current?.closest<HTMLElement>('[role=dialog]')
+    if (f && dlg && !dlg.contains(a)) dlg.querySelector<HTMLElement>('.folders button, .btn.primary')?.focus()
   }, [f?.path])
   return (
     <Modal label="Choose a folder" onClose={onClose}>
       <h2>Choose a folder</h2>
       <p class="path" aria-live="polite">{f?.path ?? path}</p>
+      {SHIP && <p class="help">Only folders given with --media-dir are listed.</p>}
       {error && <p class="err" role="alert">{error.message}</p>}
       {loading && <p class="muted"><span class="spin" /> Reading</p>}
       <ul class="folders" aria-label="Folders" ref={list}>
@@ -62,7 +64,7 @@ function LibForm({ lib, done, onClose }: { lib: Lib | null; done: () => void; on
   const [kind, setKind] = useState<'movie' | 'show' | 'music'>(lib?.kind ?? 'movie')
   const [paths, setPaths] = useState<string[]>(lib?.paths ?? [])
   const [pick, setPick] = useState(false)
-  const { busy, run } = useAct()
+  const { busy, run, err } = useAct()
   const ok = name.trim() && paths.length
   const save = (e: Event) => {
     e.preventDefault()
@@ -73,6 +75,7 @@ function LibForm({ lib, done, onClose }: { lib: Lib | null; done: () => void; on
     }, lib ? 'Library saved' : 'Library added')
   }
   return (
+    <>
     <Modal label={lib ? 'Edit library' : 'Add a library'} onClose={onClose}>
       <form class="stack" onSubmit={save}>
         <h2>{lib ? 'Edit library' : 'Add a library'}</h2>
@@ -95,13 +98,15 @@ function LibForm({ lib, done, onClose }: { lib: Lib | null; done: () => void; on
           </ul>
           <button type="button" class="btn" onClick={() => setPick(true)}>Add a folder</button>
         </div>
+        <Fail err={err} />
         <div class="row-btns">
           <button type="button" class="btn" onClick={onClose}>Cancel</button>
           <button class="btn primary" disabled={busy || !ok}><Busy on={busy}>{lib ? 'Save' : 'Add library'}</Busy></button>
         </div>
       </form>
-      {pick && <FolderPicker onClose={() => setPick(false)} onPick={p => { setPaths(x => (x.includes(p) ? x : [...x, p])); setPick(false) }} />}
     </Modal>
+    {pick && <FolderPicker onClose={() => setPick(false)} onPick={p => { setPaths(x => (x.includes(p) ? x : [...x, p])); setPick(false) }} />}
+    </>
   )
 }
 
@@ -123,7 +128,7 @@ export function Libraries() {
   return (
     <section aria-labelledby="h-libs">
       <Head title="Libraries" id="h-libs">
-        <button class="btn" disabled={scan.running} onClick={() => start()}><Icon n="retry" />Scan all now</button>
+        <button class="btn" disabled={scan.running || !data?.length} onClick={() => start()}><Icon n="retry" />Scan all now</button>
         <button class="btn primary" data-autofocus onClick={() => setForm('new')}>Add a library</button>
       </Head>
       <div class="panel" role="status" aria-live="polite" data-scan={scan.running ? 'running' : 'idle'}>
@@ -132,12 +137,14 @@ export function Libraries() {
             <p><span class="spin" /> Scanning {nameOf(scan.lid) ?? 'every library'}: {scan.seen ?? 0} of {scan.total || '…'} files</p>
             <progress aria-label="Scan progress" max={scan.total || undefined} value={scan.total ? scan.seen ?? 0 : undefined}>{pct}%</progress>
           </>
-        ) : <p class="muted">No scan is running. {SHIP ? 'Scan again after you add files.' : 'Libraries are also scanned by themselves from time to time.'}</p>}
+        ) : scan.loading ? <p class="muted"><span class="spin" /> Reading</p>
+        : <p class="muted">{scan.total ? `Last scan: ${scan.seen ?? 0} of ${scan.total} files read. ` : ''}No scan is running. {SHIP ? 'Scan again after you add files.' : 'Libraries are also scanned by themselves from time to time.'}</p>}
       </div>
       {!scan.running && !!scan.errors?.length && (
         <div class="panel bad" role="group" aria-label="Scan problems">
           <h3>The last scan had {scan.errors.length} problem{scan.errors.length > 1 ? 's' : ''}</h3>
-          <ul>{scan.errors.map((e, i) => <li key={i}><code>{e}</code></li>)}</ul>
+          <p>Some files could not be read.</p>
+          <details><summary>Details</summary><ul>{scan.errors.map((e, i) => <li key={i}><code>{e}</code></li>)}</ul></details>
         </div>
       )}
       {error && !data && <Err e={error} retry={reload} />}

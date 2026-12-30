@@ -1,5 +1,5 @@
 import { request as pw } from '@playwright/test'
-import { expect, owner, test } from './fixture'
+import { CODE, expect, owner, test } from './fixture'
 
 const H = { 'X-Kinora': '1' }
 const go = (page: any, section: string) => page.goto('/#/owner/' + section)
@@ -311,12 +311,12 @@ test.describe('settings and status', () => {
   test('settings save, and TMDB needs a key', async ({ page, csp }) => {
     const a = api(page)
     await go(page, 'settings')
-    const tmdb = page.getByRole('switch', { name: 'Look up titles on TMDB' })
+    const tmdb = page.getByRole('switch', { name: 'Look up posters and descriptions online (TMDB)' })
     await expect(tmdb).toBeDisabled()
-    await expect(page.getByText('no TMDB key in the gateway config file')).toBeVisible()
+    await expect(page.getByText('Needs a key set in the config file')).toBeVisible()
     await page.request.post('/mock/config', { data: { tmdbKey: true } })
     await page.reload()
-    await page.getByRole('switch', { name: 'Look up titles on TMDB' }).click()
+    await page.getByRole('switch', { name: 'Look up posters and descriptions online (TMDB)' }).click()
     await page.getByLabel('Cache size in GiB').fill('50')
     await page.getByRole('button', { name: 'Video encoder' }).click()
     await page.getByRole('menuitemradio', { name: /vaapi/ }).click()
@@ -375,5 +375,57 @@ test.describe('item edit', () => {
     await page.reload()
     await expect(page.locator('.info h1')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Edit details' })).toHaveCount(0)
+  })
+})
+
+test.describe('owner dialogs, found by the hunt', () => {
+  test('U7 the folder picker is a dialog of its own and fits the screen', async ({ page }) => {
+    await go(page, 'libraries')
+    await page.getByRole('button', { name: 'Add a library' }).click()
+    await page.getByRole('dialog', { name: 'Add a library' }).getByRole('button', { name: 'Add a folder' }).click()
+    const pick = page.getByRole('dialog', { name: 'Choose a folder' })
+    await expect(pick).toBeVisible()
+    expect(await page.locator('[role=dialog] [role=dialog]').count()).toBe(0)
+    const vp = page.viewportSize()!
+    const s = (await page.locator('.scrim').last().boundingBox())!
+    expect(s.width).toBeGreaterThanOrEqual(vp.width - 1)
+    expect(s.height).toBeGreaterThanOrEqual(vp.height - 1)
+    const b = (await pick.getByRole('button', { name: 'Use this folder' }).boundingBox())!
+    expect(b.y + b.height).toBeLessThanOrEqual(vp.height)
+    await expect(pick.getByRole('heading', { name: 'Choose a folder' })).toBeInViewport()
+    await page.keyboard.press('Escape')
+    await expect(pick).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Add a library' })).toBeVisible()
+  })
+
+  test('U8 the remove button of a chosen folder stays small', async ({ page }) => {
+    await go(page, 'libraries')
+    await page.getByRole('button', { name: 'Add a library' }).click()
+    const dlg = page.getByRole('dialog', { name: 'Add a library' })
+    await dlg.getByRole('button', { name: 'Add a folder' }).click()
+    await page.getByRole('dialog', { name: 'Choose a folder' }).getByRole('button', { name: 'Use this folder' }).click()
+    const row = (await dlg.locator('.pathrow').boundingBox())!
+    const btn = (await dlg.locator('.pathrow .btn').boundingBox())!
+    expect(btn.width).toBeLessThan(row.width * 0.2)
+  })
+
+  test('U39 a scan says it is loading, and keeps its problems in a disclosure', async ({ page }) => {
+    await page.route('**/api/admin/scan', async r => { if (r.request().method() === 'GET') await new Promise(f => setTimeout(f, 1500)); await r.fallback() })
+    await go(page, 'libraries')
+    await expect(page.locator('.panel[data-scan]')).toContainText('Reading')
+    await expect(page.locator('.panel[data-scan]')).not.toContainText('No scan is running')
+    await expect(page.locator('.panel[data-scan=idle]')).toContainText('No scan is running', { timeout: 5000 })
+    await page.getByRole('button', { name: 'Scan all now' }).click()
+    const probs = page.getByRole('group', { name: 'Scan problems' })
+    await expect(probs.locator('details')).toHaveCount(1, { timeout: 10000 })
+    await expect(probs.locator('details')).toHaveJSProperty('open', false)
+    await expect(page.locator('.panel[data-scan=idle]')).toContainText('Last scan')
+  })
+
+  test('U68 Scan all now is off while there is no library', async ({ page }) => {
+    for (const l of await api(page).get('/libraries')) await api(page).send('delete', '/libraries/' + encodeURIComponent(l.lid))
+    await go(page, 'libraries')
+    await expect(page.getByText('No libraries yet')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Scan all now' })).toBeDisabled()
   })
 })

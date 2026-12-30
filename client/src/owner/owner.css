@@ -70,6 +70,7 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .path { font: .95rem ui-monospace, monospace; padding: .5rem .8rem; border-radius: .6rem; background: var(--bg2); overflow-wrap: anywhere; }
 .folders { display: flex; flex-direction: column; gap: .3rem; max-height: 40vh; overflow: auto; }
 .folders .btn { width: 100%; justify-content: flex-start; background: rgba(255, 255, 255, .05); }
+.pathrow .btn { width: auto; flex: none; }
 .pathrow { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .2rem .2rem .2rem .8rem; border-radius: .6rem; background: var(--bg2); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: .8rem; max-height: 50vh; overflow: auto; padding: .3rem; }
 .tiles li { display: flex; flex-direction: column; min-width: 0; }
@@ -81,6 +82,7 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .dot { flex: none; width: .9rem; height: .9rem; margin-top: .4rem; border-radius: 50%; }
 .dot.ok { background: #6fcf97; }
 .dot.bad { background: var(--bad); }
+.dot.off { background: var(--muted); }
 .st b { font-weight: 700; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
