@@ -150,7 +150,7 @@ JSON over HTTP on the gateway's own port. The session is an `HttpOnly; SameSite=
 | `POST /api/login` `{"code","name"}` | signs this device in as the owner's. Checked against the ship. Attempts are limited. |
 | `POST /api/logout` | |
 | `POST /api/pair` `{"name"}` | `{"code":"K7Q2MX","poll":"<secret>"}`, good for 10 minutes |
-| `GET /api/pair/<secret>` | `{"state":"waiting"\|"ok"\|"gone"}`, and sets the cookie on `ok` |
+| `GET /api/pair/<secret>` | `{"state":"waiting"\|"ok"\|"gone"}`, and sets the cookie on `ok`. A repeat poll in the next minute gives `ok` and the same cookie |
 | `POST /api/profile` `{"id","pin"?}` | switch. A managed device can only use the profiles that it was given, and never an owner profile. |
 
 Owner powers need both an owner's device and an owner profile. A managed profile on the owner's own device therefore cannot administer, and a PIN on the owner profile keeps a child from switching back.
