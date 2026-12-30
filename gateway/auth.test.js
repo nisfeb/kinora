@@ -233,3 +233,13 @@ test('a database that cannot be written does not sign anyone out', async (t) => 
   db.exec('PRAGMA query_only = 1');
   assert.equal(auth.who(reqWith(token)).owner, true);
 });
+test('a right code or PIN gives its try back, even when other tries are in between', async (t) => {
+  const { auth, fake } = await withProfiles(t);
+  for (let i = 0; i < 8; i++) await auth.login(fake.code, 'o', '8.8.8.8'); // the limit is 5 wrong tries
+  await auth.setPin('kid', '4821');
+  const a = auth.who(reqWith((await auth.login(fake.code, 'a', '1.1.1.1')).token)).device;
+  const b = auth.who(reqWith((await auth.login(fake.code, 'b', '1.1.1.2')).token)).device;
+  for (let i = 0; i < 7; i++) { // two switches at once: the second try is taken while the first is checked
+    await Promise.all([auth.switch(a, 'kid', '4821'), auth.switch(a, 'kid', '4821'), auth.switch(b, 'kid', '4821')]);
+  }
+});

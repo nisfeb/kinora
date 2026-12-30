@@ -36,7 +36,7 @@ class Limiter {
     this.#all.push(t);
     this.#hits.set(key, mine);
     return () => { // refund
-      for (const a of [mine, this.#all]) { const i = a.indexOf(t); if (i >= 0) a.splice(i, 1); }
+      for (const a of [this.#hits.get(key) ?? [], this.#all]) { const i = a.indexOf(t); if (i >= 0) a.splice(i, 1); }
     };
   }
 }
