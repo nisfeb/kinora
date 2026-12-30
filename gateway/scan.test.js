@@ -1004,6 +1004,18 @@ test('F44 a subtitle of a longer film name is not added to the shorter film', as
   assert.deepEqual(subs, [['Alien (1979).Directors Cut.mkv', ['Alien (1979).Directors Cut.en.srt']], ['Alien (1979).mkv', ['Alien (1979).en.srt']]]);
 });
 
+test('F73 a film whose probe failed once is probed again when it has not changed', async (t) => {
+  let calls = 0;
+  const s = setup('movie', { probe: async () => { if (++calls === 1) throw new Error('disk hiccup'); return info(); } });
+  t.after(s.done);
+  s.put('Film (2001).mkv');
+  const st = await s.scanner.scan('l');
+  assert.equal(st.errors.length, 1);
+  assert.equal(s.byTitle('Film'), undefined);
+  assert.deepEqual((await s.scanner.scan('l')).errors, []);
+  assert.ok(s.byTitle('Film'));
+});
+
 test('F15 an album keeps its id when a track changes the most common year', async (t) => {
   const s = music({
     'VA/Hits/01 a.flac': { title: 'A', artist: 'X', albumartist: 'VA', album: 'Hits', date: '1990' },
