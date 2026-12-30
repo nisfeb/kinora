@@ -15,6 +15,15 @@ cd client && npx tsc --noEmit && npx playwright test     # the client, against a
 
 Put `scripts/capped` before anything that starts ffmpeg, node or a browser. It limits the command to 4 GB, so a runaway test dies alone. `CAP=8G` raises that.
 
+## Speed
+
+```sh
+cd client && npx vite build && cd ..
+scripts/capped node scripts/e2e/speed.mjs 5000 phone slow
+```
+
+This runs the real client on the real gateway, with an invented catalog on a fake ship, and prints the times as JSON. Run one at a time, on an idle machine. The first run makes two ten-minute clips in `~/.cache/kinora-speed`.
+
 ## The test ships
 
 The gates use two fake ships from [hoon-development](https://github.com/nisfeb/hoon-development), on the blob build of Vere with `--blob-wire`.
