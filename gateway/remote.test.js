@@ -473,6 +473,97 @@ test('a host that always forgets the stream is asked to open it once more, no mo
   o.release();
 });
 
+test('a host that restarted with another film ends the stream', async (t) => {
+  const { net, h, v } = await pair(t, { [IID]: film });
+  const o = await open(v);
+  const real = h.local.open;
+  h.local.open = async (...a) => {
+    const x = await real(...a);
+    return { ...x, play: { ...x.play, segs: x.play.segs.map((d) => d + 1) } };
+  };
+  net.restartHost();
+  net.streams.clear();
+  h.blobs.grants.clear();
+  await assert.rejects(o.handle.seg(o.play.segs.length - 1), { error: 'missing' });
+  assert.equal(o.handle.gone, 'missing');
+  await until(() => h.host.list().length === 0); // what the host opened for the check is closed
+  o.release();
+});
+
+test('a download keeps its slot at the host while a part is slow', async (t) => {
+  const was = tune.keepMs;
+  tune.keepMs = 100;
+  t.after(() => { tune.keepMs = was; });
+  const { net, v } = await pair(t, { [IID]: film });
+  const keeps = () => net.asks.filter((a) => a.more && JSON.parse(a.more.want).keep === true).length;
+  const play = await open(v);
+  const load = await open(v, {}, { what: 'load' });
+  await until(() => keeps() >= 2);
+  const n = keeps();
+  load.release();
+  await new Promise((r) => setTimeout(r, 350));
+  assert.equal(keeps(), n, 'and it stops when the download is over');
+  play.release();
+});
+
+test('a part that failed is asked for again, not remembered as failed', async (t) => {
+  const { net, v } = await pair(t, { [IID]: film });
+  const was = tune.retryMs;
+  tune.retryMs = 300;
+  t.after(() => { tune.retryMs = was; });
+  const o = await open(v);
+  const last = o.play.segs.length - 1;
+  net.deny = true;
+  await assert.rejects(o.handle.seg(last));
+  net.deny = false;
+  assert.ok(existsSync(await o.handle.seg(last)));
+  o.release();
+});
+
+test('only the revoke of the stream\'s own ship ends it', async (t) => {
+  const { v } = await pair(t, { [IID]: film });
+  const o = await open(v);
+  v.mirror.emit('revoke', { ship: '~nec', mine: false });
+  assert.equal(o.handle.gone, null);
+  v.mirror.emit('revoke', { ship: '~fed', mine: false });
+  assert.equal(o.handle.gone, 'revoked');
+  o.release();
+});
+
+test('a waiting ask fails at once when the subscription starts over', async (t) => {
+  const { net, v } = await pair(t, { [IID]: film });
+  const was = tune.askMs;
+  tune.askMs = 5000;
+  t.after(() => { tune.askMs = was; });
+  net.lost = true;
+  const at = Date.now();
+  const p = open(v).then(() => 'opened', (e) => e.error);
+  await new Promise((r) => setTimeout(r, 50));
+  v.ship.emit('up', true);
+  assert.equal(await Promise.race([p, new Promise((ok) => setTimeout(ok, 2000, 'hung'))]), 'offline');
+  assert.ok(Date.now() - at < 2000);
+});
+
+test('a host that does not answer an open is told to close it', async (t) => {
+  const { net, v } = await pair(t, { [IID]: film });
+  const was = tune.askMs;
+  tune.askMs = 300;
+  t.after(() => { tune.askMs = was; });
+  net.lost = true;
+  await assert.rejects(open(v), { error: 'offline' });
+  const sid = net.asks.find((a) => a.open).open.sid;
+  assert.ok(net.asks.some((a) => a.close?.sid === sid));
+});
+
+test('folders of streams from before a restart are cleared at the start', async (t) => {
+  const { v } = await pair(t, {});
+  const dir = join(v.config.data, 'cache', 'far-left-over');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, '1.m4s'), 'x');
+  remote(v);
+  await until(() => !existsSync(dir));
+});
+
 test('a picture that is no JPEG, or lies over another one, is not kept', async (t) => {
   const { net, h, v } = await pair(t, {});
   const jpg = join(tmp('kart-'), 'p.jpg');
