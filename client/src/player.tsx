@@ -415,7 +415,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   return (
     <div class="playshell" ref={shell} data-hide={!shown || undefined} onPointerMove={poke}>
       <video ref={video} aria-label={card?.title} playsInline preload="auto"
-        onClick={() => (shown ? toggle() : poke())}
+        onClick={e => (shown ? (e as unknown as PointerEvent).pointerType === 'touch' ? (clearTimeout(m.current.hide), setShown(false)) : toggle() : poke())}
         onPlay={() => { sync(); setCount(null) }} onSeeking={() => { sync(); setCount(null) }} onPause={() => { sync(); if (!video.current!.ended && m.current.sid) report('paused') }}
         onTimeUpdate={sync} onProgress={sync} onDurationChange={sync} onRateChange={() => { if (!rm.on) setRate(video.current!.playbackRate) }} onVolumeChange={() => { sync(); localStorage.setItem(VOL, String(video.current!.volume)) }}
         onWaiting={() => setUi(u => ({ ...u, busy: true }))}

@@ -175,6 +175,15 @@ test('the controls say what is chosen, and so does the video', async ({ page }) 
   await expect(speed).toContainText('2\u00d7')
 })
 
+test('a tap on the video of a phone hides the controls and does not pause', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a pointer click pauses')
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.touchscreen.tap(195, 300)
+  await expect(page.locator('.playshell[data-hide]')).toHaveCount(1)
+  expect(await page.evaluate(() => (window as any).__player.paused)).toBe(false)
+})
+
 test('the page of a film with a place offers Resume at once and From the start, also after a second viewing', async ({ page }) => {
   let watch: object = { pos: 30000, duration: 60000, done: false }
   await page.route('**/api/items/~fed*lantern', async r => { const j = await (await r.fetch()).json(); await r.fulfill({ json: { ...j, watch } }) })
