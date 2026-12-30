@@ -261,7 +261,9 @@ export function admin(ctx) {
   function pinOf(b) {
     if (!('pin' in b)) return undefined;
     if (b.pin === null) return null;
-    return str(b.pin, 'pin', 4, 32);
+    // not trimmed: the sign-in hashes the PIN as it was typed
+    if (typeof b.pin !== 'string' || b.pin.length < 4 || b.pin.length > 32 || !b.pin.trim()) throw bad('pin is not valid.');
+    return b.pin;
   }
 
   async function saveProfile(pid, b, base) {
