@@ -12,5 +12,6 @@
   <style name="Tv" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
     <item name="android:windowBackground">#0d0e14</item>
     <item name="android:colorAccent">#f0a35a</item>
+    <item name="android:textColorPrimary">#f4f4f5</item>
   </style>
 </resources>

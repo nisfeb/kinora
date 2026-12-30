@@ -269,4 +269,4 @@ Run `node gateway/check.js ~/.config/kinora.json` first. The status page in the 
 
 ## License
 
-[PolyForm Noncommercial License 1.0.0](LICENSE.md). The source is open to read, and you may use, change and share it for any noncommercial purpose. A few files from other projects keep their MIT licence, listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+[PolyForm Noncommercial License 1.0.0](LICENSE.md). The source is open to read, and you may use, change and share it for any noncommercial purpose. A few files from other projects keep their own licences, MIT for code and the SIL Open Font License for the fonts. They are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
