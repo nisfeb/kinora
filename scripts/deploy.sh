@@ -5,7 +5,8 @@
 # DESK=<folder> deploys another desk than desk/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export VERE=${VERE:-$(ls -d ~/software/vere-v4.6-mdnsfix-linux-x86_64)}
+VERE=${VERE:-$(ls -d ~/software/vere-v4.6-mdnsfix-linux-x86_64)}
+export VERE
 khan() { # pier hoon
   printf '%s\n' "[0 %fyrd [%base %khan-eval %noun [%ted-eval '${2//\'/\\\'}']]]" |
     "$VERE" eval --jam -n 2>/dev/null |
@@ -19,7 +20,6 @@ web=$([[ -n ${DESK:-} ]] && echo kinora || echo kinora-web) # an older desk has 
 one() {
   local ship=$1 pier=$HOME/fleet/piers/$1 i new=
   if [[ ! -d $pier/kinora ]]; then
-    new=1
     poke "$pier" "%kiln-merge !>([%kinora our.bowl %base da+now.bowl %init])"
     sleep 2
     poke "$pier" "%kiln-mount !>([/(scot %p our.bowl)/kinora/(scot %da now.bowl) %kinora])"
@@ -28,6 +28,8 @@ one() {
     # Vere aborts if the folder changes while it is still writing it
     local n=-1 m; while m=$(find "$pier/kinora" -type f | wc -l); [[ $m != "$n" ]]; do n=$m; sleep 2; done
   fi
+  # a first run that died after the mount leaves the folder, so ask the ship
+  khan "$pier" "=/  m  (strand ,vase)  ;<  =bowl  bind:m  get-bowl  ;<  r=?  bind:m  (scry ? /gu/kinora/\$)  (pure:m !>(?:(r 1 0)))" | grep -q 'avow 0 %noun 1' || new=1
   rsync -a --checksum --delete --exclude tests "${DESK:-desk}/" "$pier/kinora/"
   poke "$pier" "%kiln-commit !>([%kinora |])"
   [[ -z $new ]] || { sleep 3; poke "$pier" "%kiln-install !>([%kinora our.bowl %kinora])"; }
