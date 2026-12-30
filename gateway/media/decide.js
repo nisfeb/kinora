@@ -48,6 +48,14 @@ export function decide(info, caps, { height = null, maxHeight = null, audio = nu
   return { mode: direct ? 'direct' : vc ? 'remux' : 'transcode', ...out };
 }
 
+// The place of the copy to play when the viewer chose none. infos has the tallest first. One that needs no
+// conversion wins, unless its picture is much smaller than the viewer would get from the tallest.
+export function preferred(infos, caps, { height = null, maxHeight = null } = {}) {
+  const enough = Math.min(infos[0]?.video?.height ?? 0, height ?? Infinity, maxHeight ?? Infinity, caps?.maxHeight || Infinity, 1080) / 1.5;
+  const i = infos.findIndex((x) => x.video && x.video.height >= enough && decide(x, caps, { height, maxHeight }).video === 'copy');
+  return Math.max(0, i);
+}
+
 // What a browser plays as it is. The type comes from what is inside the file, never from its name.
 const PCM = /^pcm_(u8|s16le|s24le|f32le)$/;
 function direct(info, a, caps) {
