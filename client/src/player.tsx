@@ -37,6 +37,9 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     pick: { height: null, audio: null, sub: null, version: null } as Pick, subSel: null as number | null, thumbs: null as Thumbs | null,
   })
   const { data: card, error: cardError } = useApi<Detail>('/api/items/' + ref0)
+  // What the cache held at the start may be old. The place to resume is read from the answer that came after it.
+  const cached = useRef(card)
+  const fresh = card !== cached.current ? card : undefined
   const [phase, setPhase] = useState<'wait' | 'ask' | 'ok' | 'error'>('wait')
   const [err, setErr] = useState('')
   const [retry, setRetry] = useState(true)
@@ -215,12 +218,14 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     if (rm.on) { const gen = m.current.gen; started.current = true; return void rm.first().then(at => { if (gen !== m.current.gen) return /* left meanwhile */; if (at !== null) open(at); else { started.current = false; setAgain(n => n + 1) } }) }
     if (atParam !== null) { started.current = true; return void open(Number(atParam) || 0) }
     if (cardError) { started.current = true; return fail(cardError.message) }
-    if (!card) return
+    if (!fresh) return
     started.current = true
-    const w = card.watch
+    const w = fresh.watch
     if (w && !w.done && w.pos > 5000) setPhase('ask')
     else open(null)
-  }, [!!card, !!cardError, rm.on, again])
+  }, [!!fresh, !!cardError, rm.on, again])
+  // The mark went while the question was open: nothing is left to ask.
+  useEffect(() => { if (phase === 'ask' && !card?.watch) open(null) }, [phase, !!card?.watch])
 
   useEffect(() => {
     const el = video.current!

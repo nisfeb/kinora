@@ -132,6 +132,15 @@ test('three network drops that each recovered do not end the film', async ({ pag
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
 })
 
+test('the place to resume is the fresh one and not the one of the cache', async ({ page }) => {
+  await page.goto('/#/i/' + encodeURIComponent('~fed:lantern')) // fills the cache with the place of 17 s
+  await expect(page.getByRole('link', { name: /^Resume/ })).toBeVisible()
+  await page.route('**/api/items/~fed*lantern', async r => { const j = await (await r.fetch()).json(); await new Promise(ok => setTimeout(ok, 700)); await r.fulfill({ json: { ...j, watch: null } }) })
+  await page.evaluate(() => { location.hash = '#/play/' + encodeURIComponent('~fed:lantern') })
+  await expect.poll(() => time(page), { timeout: 10000 }).toBeGreaterThan(1)
+  await expect(page.getByRole('dialog', { name: 'Resume' })).toHaveCount(0)
+})
+
 for (const [kind, ref] of [['hls', '~fed:vesper'], ['a plain file', '~fed:orchard']])
   test(`a stream that the owner stopped stays stopped: ${kind}`, async ({ page, request, mock }) => {
     await page.goto(play(ref, '?at=0'))
