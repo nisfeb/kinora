@@ -57,7 +57,10 @@ export function host(ctx) {
   async function open(ship, { sid, iid, what, want }, limits) {
     if (what !== 'play' && what !== 'load') throw wireError('error', 'unknown kind of stream');
     if (ctx.wire.liveGrants() >= wire.busyAt) throw wireError('busy');
-    const w = wants(parse(want));
+    const asked = parse(want);
+    // a ship with no gateway cannot use this answer. It says so, and no film is opened.
+    if (asked?.whole === true) return { why: 'gateway' };
+    const w = wants(asked);
     const o = await ctx.local.open(iid, w, { maxHeight: limits.height, remote: true });
     const k = name(ship, sid), old = streams.get(k);
     const s = { ship, sid, what, o, max: limits.height, last: Date.now() };

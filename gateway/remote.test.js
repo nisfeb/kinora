@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { clip, tmp } from './media/kit.js';
 import { wants } from './media/open.js';
 import { cleanPlay, remote, tune } from './remote.js';
+import { tune as hostTune } from './host.js';
 import { tune as wire } from './wire.js';
 import { pair } from './testing/pair.js';
 import { until } from './testing/fake-ship.js';
@@ -376,3 +377,25 @@ test('a subtitle that the host needs long to make still comes', async (t) => {
   assert.equal(readFileSync(await o.handle.sub(0)).toString(), readFileSync(vtt).toString());
   o.release();
 });
+
+// ---- the host, asked by hand
+
+// One op from `~pel` straight to the host, and what it answers.
+async function serveTo(h, op, ship = '~pel') {
+  const got = Promise.withResolvers();
+  const old = h.ship.poke;
+  h.ship.poke = async ({ serve }) => { h.ship.poke = old; got.resolve(serve.result); };
+  h.mirror.emit('serve', { id: 'x', ship, op, limits: { height: null } });
+  return got.promise;
+}
+const openOp = (sid, want = JSON.stringify(wants({ caps, at: 0 }))) => ({ open: { sid, iid: IID, what: 'play', want } });
+
+test('a ship with no gateway is told so, and no film is opened for it', async (t) => {
+  const { h } = await pair(t, { [IID]: film });
+  const r = await serveTo(h, openOp('s1', '{"whole":true}'));
+  assert.deepEqual([r.ok, JSON.parse(r.body)], [true, { why: 'gateway' }]);
+  assert.equal(h.host.list().length, 0);
+  assert.equal(h.blobs.grants.size, 0);
+  assert.equal(h.blobs.blobs.size, 0);
+});
+
