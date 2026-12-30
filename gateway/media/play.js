@@ -185,7 +185,7 @@ const skipAudio = (P, n) => !P.sound && P.decision.audio && n > 0 && P.info.audi
 // TV one has no square pixels and covers the picture.
 const fit = ({ width: w, height: h }) => `scale=w='if(gt(ih,576),min(${w},iw*${h}/ih),${w})':h='if(gt(ih,576),min(${h},ih*${w}/iw),${h})'`;
 
-function ffmpegArgs(P, n) {
+export function ffmpegArgs(P, n) {
   const { info, decision: d, starts } = P;
   const v = info.video, copy = d.video === 'copy';
   const a = ['-nostdin', '-v', 'error', '-copyts'];
@@ -211,10 +211,12 @@ function ffmpegArgs(P, n) {
     a.push('-map', `0:${v.index}`, '-c:v', 'copy');
     if (v.codec === 'hevc') a.push('-tag:v', 'hvc1');
   } else {
-    const post = [d.height ? `scale=-2:${d.height}` : '', P.encoder === 'h264_vaapi' ? 'format=nv12,hwupload' : 'format=yuv420p'].filter(Boolean).join(',');
-    const pre = [v.interlaced ? 'bwdif=mode=send_frame:deint=interlaced' : '', v.hdr ? HDR : '',
+    // The picture is made small before the tone map, which costs far more than a scale.
+    const post = P.encoder === 'h264_vaapi' ? 'format=nv12,hwupload' : 'format=yuv420p';
+    const size = d.height ? { width: Math.round((v.width * d.height) / v.height / 2) * 2, height: d.height } : v;
+    const pre = [v.interlaced ? 'bwdif=mode=send_frame:deint=interlaced' : '', d.height ? `scale=-2:${d.height}` : '', v.hdr ? HDR : '',
       P.fill ? `fps=${Math.max(10, v.fps)}:start_time=${((info.start + starts[n]) / 1000).toFixed(4)}` : ''].filter(Boolean).join(',');
-    if (d.burn) a.push('-filter_complex', `[0:${v.index}]${pre || 'null'}[b];[${early ? 1 : 0}:${d.burn.index}]${fit(v)}[s];[b][s]overlay=(W-w)/2:(H-h)/2:eof_action=pass[o];[o]${post}[v]`, '-map', '[v]');
+    if (d.burn) a.push('-filter_complex', `[0:${v.index}]${pre || 'null'}[b];[${early ? 1 : 0}:${d.burn.index}]${fit(size)}[s];[b][s]overlay=(W-w)/2:(H-h)/2:eof_action=pass[o];[o]${post}[v]`, '-map', '[v]');
     else a.push('-map', `0:${v.index}`, '-vf', [pre, post].filter(Boolean).join(','));
     // Force a keyframe at every table time. The times are on the source clock.
     const cuts = [];

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { probe } from './probe.js';
 import { keyframes } from './keyframes.js';
 import { decide } from './decide.js';
-import { openPlay, table, playlist, keyOf, prune, running, tune, PlayError, detectEncoder } from './play.js';
+import { openPlay, ffmpegArgs, table, playlist, keyOf, prune, running, tune, PlayError, detectEncoder } from './play.js';
 import { samples, tracks } from './fmp4.js';
 import { clip, fixture, haveFixtures, tmp } from './kit.js';
 
@@ -642,3 +642,22 @@ test('a subtitle that began before the cut is still drawn in the first picture',
   const on = await bar(1), off = await bar(2);
   assert.ok(Math.abs(on - off) > 20, `the cue is not there: ${on} against ${off}`);
 });
+
+// the arguments for a 4K HDR film that is made smaller, with a table of any length
+const bigArgs = (n, over = {}, segs = 40000, extra = {}) => ffmpegArgs({
+  path: '/x/film.mkv', encoder: 'libx264', keyframes: extra.keyframes ?? [],
+  info: { start: 1400, container: extra.container ?? 'mkv', audio: [], video: { index: 0, codec: 'hevc', width: 3840, height: 2160, fps: 24, hdr: true, interlaced: false } },
+  decision: { video: 'transcode', audio: null, height: 1080, burn: null, ...over },
+  starts: Array.from({ length: segs }, (_, i) => i * tune.target),
+}, n);
+
+test('a made picture is scaled before the tone map', () => {
+  const vf = bigArgs(0)[bigArgs(0).indexOf('-vf') + 1];
+  assert.ok(vf.indexOf('scale=-2:1080') >= 0 && vf.indexOf('scale=-2:1080') < vf.indexOf('zscale'), vf);
+  assert.equal(vf.split('scale=-2:1080').length, 2);
+  const fc = bigArgs(3, { burn: { index: 2, kind: 'image' } }).join(' ');
+  assert.ok(fc.indexOf('scale=-2:1080') < fc.indexOf('zscale'), fc);
+  assert.match(fc, /min\(1920,iw\*1080\/ih\)/);
+  assert.doesNotMatch(bigArgs(0, { height: null }).join(' '), /scale=-2/);
+});
+
