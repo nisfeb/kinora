@@ -21,6 +21,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.ByteArrayOutputStream;
@@ -61,6 +62,11 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setPadding(pad * 2, pad, pad * 2, pad);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.icon);
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(64), dp(64));
+        at.bottomMargin = dp(20);
+        box.addView(logo, at);
         box.addView(text(getString(R.string.ask), 32));
         box.addView(text(getString(R.string.help), 18));
         EditText field = new EditText(this);
@@ -77,6 +83,8 @@ public class MainActivity extends Activity {
         Button go = new Button(this);
         go.setText(R.string.connect);
         go.setTextSize(20);
+        go.setTextColor(getColorStateList(R.color.button_text));
+        go.setBackgroundTintList(getColorStateList(R.color.button));
         go.setOnClickListener(v -> connect(field.getText().toString(), said, go));
         field.setOnEditorActionListener((v, id, e) -> { if (go.isEnabled()) go.performClick(); return false; });
         box.addView(go, new LinearLayout.LayoutParams(dp(240), LinearLayout.LayoutParams.WRAP_CONTENT));

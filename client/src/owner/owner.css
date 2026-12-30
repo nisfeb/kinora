@@ -2,7 +2,7 @@
 .owner { max-width: 70rem; margin: 0 auto; }
 .owner h1 { font-size: clamp(1.6rem, 3vw, 2.2rem); margin-bottom: .8rem; }
 .osub { display: flex; gap: .3rem; overflow-x: auto; scrollbar-width: none; padding: .2rem 0 .6rem; margin-bottom: 1rem; border-bottom: 1px solid var(--line); }
-.osub a { padding: .45rem .95rem; border-radius: 999px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.osub a { padding: .45rem .85rem; border-radius: var(--rb); color: var(--muted); font: 500 .9rem/1.5 var(--mono); white-space: nowrap; }
 .osub a:hover { color: var(--text); }
 .osub a[aria-current] { color: var(--text); background: rgba(255, 255, 255, .1); }
 .ohead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem; margin-bottom: .6rem; }
@@ -18,7 +18,7 @@
 .oc .chip { font: 700 .75rem var(--sans); }
 .oc p { overflow-wrap: anywhere; }
 .plain { list-style: none; margin: .2rem 0 0; padding: 0; color: var(--muted); }
-code { font: .9em ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+code { font: 500 .9em var(--mono); overflow-wrap: anywhere; }
 .panel { padding: .9rem 1.1rem; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); margin-bottom: 1rem; display: flex; flex-direction: column; gap: .5rem; }
 .panel.bad { border-color: rgba(255, 138, 122, .5); }
 .panel.bad ul { margin: 0; padding-left: 1.2rem; max-height: 12rem; overflow: auto; }
@@ -32,11 +32,11 @@ progress { width: 100%; height: .6rem; accent-color: var(--accent); }
 .lab { color: var(--text); font-weight: 600; font-size: .95rem; padding: 0; }
 .help { color: var(--muted); font-size: .85rem; line-height: 1.4; }
 .stack label.field, .stack .field label { color: var(--muted); }
-.stack input, .stack textarea, .owner input, .owner textarea { padding: .7rem .9rem; border-radius: .7rem; border: 1px solid var(--line); background: var(--bg2); color: var(--text); width: 100%; font: inherit; }
+.stack input, .stack textarea, .owner input, .owner textarea { padding: .7rem .9rem; border-radius: var(--rb); border: 1px solid var(--line); background: var(--bg2); color: var(--text); width: 100%; font: inherit; }
 .stack textarea, .owner textarea { resize: vertical; }
 .owner input:focus, .owner textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(240, 163, 90, .35); }
 input[aria-invalid="true"] { border-color: var(--bad); }
-.code { letter-spacing: .3em; text-transform: uppercase; font-size: 1.3rem; text-align: center; }
+.code { font-family: var(--mono); letter-spacing: .3em; text-transform: uppercase; font-size: 1.3rem; text-align: center; }
 .switch { display: flex; align-items: center; gap: .8rem; width: 100%; min-height: 2.75rem; padding: .3rem .4rem; border: 0; border-radius: .7rem; background: none; cursor: pointer; text-align: left; font-weight: 600; }
 .switch:hover { background: rgba(255, 255, 255, .05); }
 .switch:disabled { opacity: .5; cursor: default; }
@@ -67,7 +67,7 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .dialog.sheet h2 { font-size: 1.4rem; }
 .dialog.sheet .row-btns { justify-content: flex-end; }
 .dialog.sheet .stack { gap: 1rem; }
-.path { font: .95rem ui-monospace, monospace; padding: .5rem .8rem; border-radius: .6rem; background: var(--bg2); overflow-wrap: anywhere; }
+.path { font: 500 .95rem var(--mono); padding: .5rem .8rem; border-radius: .6rem; background: var(--bg2); overflow-wrap: anywhere; }
 .folders { display: flex; flex-direction: column; gap: .3rem; max-height: 40vh; overflow: auto; }
 .folders .btn { width: 100%; justify-content: flex-start; background: rgba(255, 255, 255, .05); }
 .pathrow { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .2rem .2rem .2rem .8rem; border-radius: .6rem; background: var(--bg2); }
