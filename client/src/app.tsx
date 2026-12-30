@@ -138,6 +138,6 @@ export function App() {
   else if (me.state === 'login') body = <SignIn me={me} done={done} />
   else if (me.state !== 'ok') body = <Notice state={me.state} retry={refresh} />
   else if (!me.profile || switching) body = <Picker me={me} done={done} cancel={me.profile ? () => setSwitching(false) : undefined} />
-  else body = <Shell me={me} switchProfile={() => { void stop(); setSwitching(true) }} signOut={() => stop().then(() => api('/api/logout', { method: 'POST' })).then(done, e => toast('You are still signed in. ' + e.message))} />
+  else body = <Shell me={me} switchProfile={() => { void stop(); refresh(); setSwitching(true) }} signOut={() => stop().then(() => api('/api/logout', { method: 'POST' })).then(done, e => toast('You are still signed in. ' + e.message))} />
   return <>{body}<Toaster /></>
 }

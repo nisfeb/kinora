@@ -536,3 +536,14 @@ test('a movie library counts titles, not artists', async ({ page }) => {
   await page.goto('/#/all')
   await expect(page.locator('.head .muted')).toHaveText(/^\d+ titles?$/)
 })
+
+test('[F6] the profile picker shows the profiles as they are now', async ({ page }) => {
+  await owner(page)
+  await page.goto('/#/')
+  await expect(page.locator('.hero h1')).toBeVisible()
+  const me = await (await page.request.get('/api/me')).json()
+  await page.route('**/api/me', r => json(r, { ...me, profiles: [...me.profiles, { id: 'new', name: 'Newcomer', color: '#336699', pin: false, owner: false }] }))
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await page.getByRole('menuitemradio', { name: 'Switch profile' }).click()
+  await expect(page.getByRole('button', { name: 'Newcomer' })).toBeVisible()
+})
