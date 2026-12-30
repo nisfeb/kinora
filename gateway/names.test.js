@@ -25,6 +25,14 @@ test('films: title, year, quality and edition text', () => {
   assert.deepEqual(movie('Mr. Robot Movie (2015).mkv'), ['Mr. Robot Movie', 2015]);
 });
 
+test('films: a name that mixes spaces and dots still gives its year', () => {
+  assert.deepEqual(movie('Hotel Rwanda 2004.1080p.BluRay.mkv'), ['Hotel Rwanda', 2004]);
+  assert.deepEqual(movie('Hotel Rwanda.2004.1080p.mkv'), ['Hotel Rwanda', 2004]);
+  assert.deepEqual(movie('Heat 1995.x264.mkv'), ['Heat', 1995]);
+  assert.deepEqual(movie('Wonder Woman 1984.2020.mkv'), ['Wonder Woman 1984', 2020]);
+  assert.deepEqual(movie('Dr. Strangelove (1964).mkv'), ['Dr. Strangelove', 1964]);
+});
+
 test('films: the folder fills in what the file lacks', () => {
   assert.deepEqual(movie('Harbor Lights (2001)/movie.mkv'), ['Harbor Lights', 2001]);
   assert.deepEqual(movie('Harbor Lights (2001)/Harbor Lights - Extended.mkv'), ['Harbor Lights', 2001]);

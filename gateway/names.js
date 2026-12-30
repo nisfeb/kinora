@@ -32,6 +32,7 @@ const seasonOf = (d) => (/^specials?$/i.test(d) ? 0 : SEASON.test(d) ? +SEASON.e
 export function titleYear(s) {
   s = s.replace(/\{edition-[^}]*\}/gi, ' ').replace(/\[[^\]]*\]/g, ' ').trim();
   s = /\s/.test(s) ? s.replace(/_/g, ' ') : s.replace(/[._]/g, ' ');
+  s = s.replace(/\.(?=(?:19|20)\d\d(?!\d))|(?<=(?:^|[\s.])(?:19|20)\d\d)\.(?=\w)/g, ' '); // "Heat 1995.x264": a dot beside the year
   // an edition or quality word as the first word is part of the title ("Unrated (2005)")
   // and so is one after an article ("The Final Cut")
   const w = /^(?:(?:the|an?)\s+)?\S+/i.exec(s)?.[0].length ?? 0;
