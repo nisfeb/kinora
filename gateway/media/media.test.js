@@ -90,6 +90,29 @@ test('decide: an interlaced picture is converted, since a browser does not deint
   assert.equal(decide({ ...H264, video: { ...H264.video, interlaced: false } }, caps).mode, 'direct');
 });
 
+test('decide: tracks, codecs and containers', () => {
+  const two = { ...H264, audio: [{ codec: 'aac', default: true }, { codec: 'aac' }] };
+  assert.equal(decide(two, caps, { audio: 1 }).mode, 'remux');
+  assert.deepEqual(decide(two, caps, { audio: 1 }).audio, { n: 1, copy: true });
+  for (const a of [-1, 2, 1.5, '1']) assert.deepEqual(decide(two, caps, { audio: a }).audio, { n: 0, copy: true }, String(a));
+  const rev = { ...H264, audio: [{ codec: 'aac' }, { codec: 'aac', default: true }] };
+  assert.deepEqual(decide(rev, caps).audio, { n: 1, copy: true });
+  const au = (codec, c) => decide({ ...H264, audio: [{ codec, default: true }] }, { ...caps, aac: false, ...c }).audio.copy;
+  assert.deepEqual([au('opus', {}), au('opus', { opus: true }), au('mp3', {}), au('ac3', {}), au('eac3', { ac3: true }), au('flac', { ac3: true })], [false, true, true, false, true, false]);
+  assert.equal(decide({ ...H264, audio: [] }, caps).mode, 'direct');
+  const vid = (container, codec, c, v = {}) => decide({ ...H264, container, video: { ...H264.video, codec, ...v } }, { ...caps, ...c });
+  assert.deepEqual([vid('mp4', 'av1', {}).video, vid('mp4', 'av1', { av1: true }).mode, vid('mp4', 'vp9', {}).video, vid('mp4', 'vp9', { vp9: true }).mode], ['transcode', 'direct', 'transcode', 'direct']);
+  assert.deepEqual([vid('webm', 'vp9', { vp9: true }).mode, vid('webm', 'h264', {}).mode, vid('mov', 'h264', {}).mode, vid('mov', 'hevc', { hevc: true }).mode, vid('mov', 'vp9', { vp9: true }).mode, vid('mkv', 'av1', { av1: true }).mode], ['direct', 'remux', 'direct', 'direct', 'remux', 'remux']);
+  assert.equal(vid('mp4', 'mpeg4', {}).video, 'transcode');
+  assert.deepEqual([vid('mp4', 'h264', {}, { level: 51 }).video, vid('mp4', 'h264', {}, { level: 52 }).video], ['copy', 'transcode']);
+  for (const profile of ['High 10', 'High 4:2:2', 'High 4:4:4 Predictive']) assert.equal(vid('mp4', 'h264', {}, { profile }).video, 'transcode', profile);
+  assert.equal(vid('mp4', 'h264', {}, { profile: 'Main' }).video, 'copy');
+  assert.equal(vid('mp4', 'h264', { h264: false }).video, 'transcode');
+  assert.equal(vid('mp4', 'h264', { h264: undefined }).video, 'transcode');
+  for (const pf of ['yuv422p', 'yuvj420p', 'nv12']) assert.equal(vid('mp4', 'h264', {}, { pixFmt: pf }).video, 'copy', pf);
+  assert.equal(vid('mp4', 'h264', {}, { pixFmt: 'yuv420p10le' }).video, 'transcode');
+});
+
 // a hand-made moov: one video track whose tables hold what the test says
 const box = (type, ...body) => {
   const b = Buffer.concat([Buffer.alloc(8), ...body]);
