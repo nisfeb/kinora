@@ -68,7 +68,7 @@ With the gateway, Kinora makes no changes to Vere. On an ordinary Vere the right
 
 ### Without the gateway
 
-The reasons above hold for an ordinary Vere and for the draft blob stack. The Vere branch `feat/blob-media` takes away all three, and then the ship runs Kinora alone.
+The reasons above hold for an ordinary Vere and for the draft blob stack. The `media-appliance` branch of nisfeb/vere takes away all three, and then the ship runs Kinora alone.
 
 - **A media driver in Vere.** An agent sends an ordinary Iris request to `http://media.vere.internal/<op>`, and Vere answers it itself. It can list folders, link a file into the blob store without a copy, run ffprobe, open a film for the browser, and make or pull a grant. No packet leaves the machine. Another Vere finds no such host, so the agent hears a failure and says so. The driver is off without `--media-dir`, and it follows no path that leads out of those folders.
 - **ffmpeg stays outside the event log.** It is not a jet. A jet must give the same answer as its Hoon, inside one event, and a film is neither pure nor short. The driver starts ffmpeg as a process, and the browser fetches the pieces from Vere at `/~_~/media/<token>`. The ship only ever sees the request and a short JSON answer.

@@ -58,7 +58,7 @@ The way back is not certain. The blob Vere may store large data outside the even
 
 The ship can do the whole job by itself. A second agent in the same desk, `%kinora-web`, serves the app at `http://<your ship>/apps/kinora`. A media driver inside Vere reads your folders and runs ffmpeg. There is no Node program, no config file and no second port, and you sign in with your ship's own login page.
 
-It needs one more change to Vere, on a branch called `feat/blob-media` that builds on the blob Vere. **That branch is not published yet.**
+It needs a Vere with a media driver. That is the [`media-appliance` branch of nisfeb/vere](https://github.com/nisfeb/vere/tree/media-appliance), which holds the blob Vere and the driver. Its README says how to install ffmpeg, build it and move a ship to it.
 
 | | With the gateway | Without it |
 |---|---|---|
@@ -75,8 +75,9 @@ What is not there is left out of the app, or says so. You and your friend must b
 
 1. Build the ship's app before you copy the desk: `cd client && npm ci && npm run build:ship && cd ..`. It goes into `desk/web`.
 2. Install the desk as in step 1 of the install below, and skip the other steps.
-3. Start the ship with `--blob-wire --media-dir <folder>`. Give `--media-dir` once for each folder. The ship can read films only inside these folders. ffmpeg and ffprobe must be installed.
-4. Open `/apps/kinora` on your ship, and add a library in the owner area.
+3. Install ffmpeg and build that Vere, following [its README](https://github.com/nisfeb/vere/blob/media-appliance/README.md). ffmpeg must be version 5 or newer and have `libx264`. Ubuntu 22.04's package is too old, and Fedora's `ffmpeg-free` has no `libx264`.
+4. Start the ship with that Vere and `--blob-wire --media-dir <folder>`. Give `--media-dir` once for each folder. The ship can read films only inside these folders.
+5. Open `/apps/kinora` on your ship, and add a library in the owner area.
 
 Every program on your ship can ask the media driver to read a film in those folders, so name only folders that hold media.
 
