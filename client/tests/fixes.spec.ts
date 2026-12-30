@@ -649,3 +649,11 @@ test('[U19] a late invitation moves nothing on the page', async ({ page, mock })
   const after = await top()
   after.forEach((y, i) => expect(Math.abs(y - before[i])).toBeLessThan(2))
 })
+
+test('[U5] an empty Home gives the owner a way to add a library', async ({ page }) => {
+  await owner(page)
+  await page.route('**/api/home', r => json(r, { rows: [] }))
+  await page.goto('/#/')
+  await page.getByRole('link', { name: 'Add a library' }).click()
+  await expect(page).toHaveURL(/#\/owner\/libraries$/)
+})

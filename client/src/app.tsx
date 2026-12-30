@@ -81,7 +81,7 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
       </header>
       <Invites rooms={rooms} owner={isOwner} ship={me.ship} reload={reloadRooms} />
       <main id="main" key={r.key.split('?')[0]}>
-        {top === '' ? <Home rooms={rooms} /> :
+        {top === '' ? <Home rooms={rooms} owner={isOwner} /> :
           top === 'lib' ? <LibraryPage key={r.path[1]} ref0={r.path[1]} q={r.q} /> :
           top === 'all' ? <LibraryPage key="all" ref0="" q={r.q} /> :
           top === 'later' ? <LaterPage /> :
