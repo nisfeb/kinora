@@ -106,6 +106,12 @@ test('a title that is gone from another ship says so and offers no retry, a serv
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
 })
 
+test('a plain file whose first request fails ends in a dialog and not in a spinner', async ({ page }) => {
+  await page.route('**/api/play/*/file', r => r.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"missing","message":"gone"}' }))
+  await page.goto(play('~fed:orchard', '?at=0'))
+  await expect(page.getByRole('alertdialog', { name: 'Playback problem' })).toBeVisible({ timeout: 15000 })
+})
+
 for (const [kind, ref] of [['hls', '~fed:vesper'], ['a plain file', '~fed:orchard']])
   test(`a stream that the owner stopped stays stopped: ${kind}`, async ({ page, request, mock }) => {
     await page.goto(play(ref, '?at=0'))

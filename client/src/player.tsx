@@ -162,6 +162,8 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     select(kind === 'text' ? want : null)
     if (!mm.stay) try { await el.play() } catch { /* autoplay refused: the play button is there */ }
     if (gen !== mm.gen) return
+    // A plain file that failed while play() waited raised its error before there was a phase to hear it.
+    if (r.mode === 'direct' && el.error) return el.error.code === 4 ? fail('This video cannot be played in this browser.') : broken()
     setPhase('ok')
     // thumbnails are optional
     mm.thumbs = null
