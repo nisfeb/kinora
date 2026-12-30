@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { api, ApiError, Library, SHIP, listen, Me, onEvent, useApi, wipe } from './api'
 import { applyLayout, getLayout, installKeys, Layout, remember, setLayout } from './focus'
 import { Brand, Notice, Picker, SignIn } from './gate'
@@ -43,10 +43,9 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
   const top = r.path[0] || ''
   // Both the device and the profile must be the owner's. The gateway checks it again.
   const isOwner = !!me.owner && !!me1?.owner
-  useEffect(() => {
-    window.scrollTo(0, 0)
-    document.title = 'Kinora'
-  }, [r.key.split('?')[0]])
+  // Before the page restores its focus, or the scroll to the top would undo it.
+  useLayoutEffect(() => { window.scrollTo(0, 0) }, [r.key.split('?')[0]])
+  useEffect(() => { document.title = 'Kinora' }, [r.key.split('?')[0]])
   // With many libraries the bar scrolls, so keep the current tab in view.
   useEffect(() => { document.querySelector('.top nav [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' }) }, [r.key.split('?')[0], libs])
 

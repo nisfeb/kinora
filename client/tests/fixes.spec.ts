@@ -431,14 +431,25 @@ test.describe('hunts 21 and 22', () => {
 
   test('Back finds a title far down a long list', async ({ page }) => {
     await long(page)
+    // the page goes to the top first, and the restore of the place comes after it
+    await page.addInitScript(() => {
+      const o: string[] = (window as any).__ord = []
+      const top = window.scrollTo.bind(window)
+      window.scrollTo = ((...a: any[]) => { o.push('top'); return (top as any)(...a) }) as any
+      const into = Element.prototype.scrollIntoView
+      Element.prototype.scrollIntoView = function (this: any, ...a: any[]) { if (this.dataset?.fk) o.push('into'); return (into as any).apply(this, a) }
+    })
     await page.goto('/#/all')
     await expect(card(page, 0)).toBeVisible()
     await expect.poll(async () => { await down(page); return card(page, 150).count() }).toBe(1)
     await card(page, 150).focus()
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/#\/i\//)
+    await expect(card(page, 150)).toHaveCount(0) // Back only counts once the list is gone
+    await page.evaluate(() => { (window as any).__ord.length = 0 })
     await page.goBack()
     await expect(card(page, 150)).toBeInViewport()
+    await expect.poll(() => page.evaluate(() => (window as any).__ord.filter((x: string, i: number, l: string[]) => x !== l[i + 1]).slice(0, 2))).toEqual(['top', 'into'])
   })
 
   test('saving one setting leaves what another device changed', async ({ page }) => {
