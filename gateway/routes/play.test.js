@@ -426,6 +426,29 @@ test('a file with two episodes is seen as both, once', async () => {
   await prog(13999, 'ended');
   assert.deepEqual(t.pokes.slice(2), [{ watched: { pid: 'p1', refs: ['~fed:secondepisode'], done: true } }]);
 });
+
+test('a friend\'s film is asked for within the height limit of the profile', async () => {
+  const t = await build(mkv);
+  let got;
+  t.ctx.remote = { open: async (a) => { got = a; throw Object.assign(new Error('x'), { status: 503, error: 'offline' }); } };
+  t.state.may = { ok: true, height: 720 };
+  await bad(begin(t, DEV, { ref: '~pel:zzzzzzzz1234' }), 503, 'offline');
+  assert.equal(got.maxHeight, 720);
+  assert.equal(got.ship, '~pel');
+});
+
+test('no stream is opened when the limit is reached, here or at a friend', async () => {
+  const t = await build(mp4);
+  let asked = 0;
+  t.ctx.remote = { open: async () => { asked++; throw Object.assign(new Error('x'), { status: 503, error: 'offline' }); } };
+  const who = (n) => ({ ...DEV, device: { id: `d${n}`, name: 'tv' } });
+  for (let i = 0; i < 100; i++) await begin(t, who(Math.floor(i / 3)));
+  assert.equal((await t.ctx.plays.list()).length, 100);
+  await bad(begin(t, who(500), { ref: '~pel:zzzzzzzz1234' }), 503, 'busy');
+  assert.equal(asked, 0, 'the friend is not asked for a stream that would be turned away');
+  await bad(begin(t, who(500)), 503, 'busy');
+});
+
 test('a player that reports every 30 s has each report saved', async () => {
   const t = await build(mkv);
   let now = Date.now();
