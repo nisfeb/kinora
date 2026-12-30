@@ -355,3 +355,15 @@ for (const [w, h, dpr, maxHeight] of [[1366, 768, 1, 768], [1440, 900, 1, 900], 
     expect(caps).toMatchObject({ h264: 4.2, hevc: false, av1: true, vp9: false, aac: true, opus: true, ac3: false, maxHeight })
   })
 }
+
+test('another version of the film starts with its own audio and subtitles', async ({ page }) => {
+  const bodies: any[] = []
+  page.on('request', r => { if (r.url().endsWith('/api/play') && r.method() === 'POST') bodies.push(r.postDataJSON()) })
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.mouse.move(50, 50)
+  await page.getByRole('button', { name: /^Version/ }).click()
+  await page.getByRole('menuitemradio').nth(1).click()
+  await expect.poll(() => bodies.length).toBe(2)
+  expect(bodies[1]).toMatchObject({ version: 1, audio: null, sub: null })
+})

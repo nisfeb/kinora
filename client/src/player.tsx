@@ -464,7 +464,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
           {play && play.chapters.length > 0 && (steerOff ? <button class="btn round" disabled title={why} aria-label="Chapters"><Icon n="chapters" /></button> : <Menu up icon="chapters" label="Chapters" value={curChapter?.at ?? null} options={play.chapters.map(c => ({ value: c.at as number | null, label: `${fmtTime(c.at)}  ${c.title}` }))}
             onPick={n => seek((n ?? 0) / 1000)} />)}
           {rm.on ? <button class="btn round" disabled title="Everybody in a room plays at normal speed." aria-label="Speed"><Icon n="speed" /></button>
-            : <Menu up icon="speed" label="Speed" value={rate} options={SPEEDS.map(v => ({ value: v as number | null, label: v === 1 ? 'Normal' : v + '\u00d7' }))} onPick={n => setSpeed(n ?? 1)} />}
+            : <Menu up icon="speed" label="Speed" text={rate !== 1 ? rate + '\u00d7' : undefined} value={rate} options={SPEEDS.map(v => ({ value: v as number | null, label: v === 1 ? 'Normal' : v + '\u00d7' }))} onPick={n => setSpeed(n ?? 1)} />}
           {document.pictureInPictureEnabled && <button class="btn round" onClick={pip} aria-label="Picture in picture"><Icon n="pip" /></button>}
           <button class="btn round kbhelp" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts"><Icon n="help" /></button>
           <button class="btn round" onClick={fullscreen} aria-label={fs ? 'Exit full screen' : 'Full screen'}><Icon n={fs ? 'unfull' : 'full'} /></button>
