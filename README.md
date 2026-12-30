@@ -219,3 +219,7 @@ Run `node gateway/check.js ~/.config/kinora.json` first. The status page in the 
 | `docs/DESIGN.md`, `docs/API.md` | How it works, and the contracts between the parts |
 | `docs/KNOWN.md` | Known problems, and what was not tested |
 | `TESTING.md` | How to run the tests |
+
+## License
+
+[PolyForm Noncommercial License 1.0.0](LICENSE.md). The source is open to read, and you may use, change and share it for any noncommercial purpose. A few files from other projects keep their MIT licence, listed in [THIRD-PARTY.md](THIRD-PARTY.md).
