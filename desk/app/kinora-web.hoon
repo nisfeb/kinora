@@ -161,6 +161,12 @@
   ^-  [@t _hc]
   :_  hc(n +(n))
   (en:base16:mimes:html 16 (end 7 (shax (jam [eny.bowl now.bowl n]))))
+::  a film found again gets the id it had. A new one gets an id from where it is
+::
+++  iid-of
+  |=  [=lid:sur path=@t]
+  ^-  iid:sur
+  (en:base16:mimes:html 16 (end 7 (shax (jam [lid path]))))
 ++  scry
   |=  =path
   ^-  json
@@ -226,6 +232,8 @@
   |=  [code=@ud j=json]
   ^-  [code=@ud error=@t message=@t]
   =/  e  (str:web (get:web j 'error'))
+  ?:  &(=('' e) (gte code 502))
+    [502 'media' 'The media driver did not answer. Try again in a moment.']
   ?:  =('' e)
     :+  501  'no-media'
     'The Vere of this ship cannot read media files. Start a Vere that has the media driver with --media-dir, or use the gateway.'
@@ -429,6 +437,8 @@
     =/  lid=@t
       ?^  old  u.old
       (slug:web name ?.(?=([%o *] libs) ~ ~(key by p.libs)))
+    ?:  (clash lid dirs)
+      (no id 409 'conflict' 'A folder is already in another library, or one of the two is inside the other.')
     =.  paths  (~(put by paths) lid dirs)
     =.  hc  (poke /act/[id] [%library lid name %movie])
     =.  hc  listen
@@ -717,7 +727,7 @@
   :~  ['running' b+run.scan]
       ['lid' ?:(?=([@ ~] l) s+i.l ~)]
       ['seen' (numb:ej seen.scan)]
-      ['total' (numb:ej (add seen.scan (lent files.scan)))]
+      ['total' (numb:ej 0)]  ::  the walk is one folder at a time, so no total is known
       ['errors' (strs:ej (flop errors.scan))]
   ==
 ++  scan-start
@@ -749,6 +759,9 @@
   |-  ^+  hc
   ?^  files.scan
     =/  f  i.files.scan
+    ::  a folder listed twice, or reached by a link, gives a file twice
+    ?:  (~(has in have.scan) [lid.f path.f])
+      $(files.scan t.files.scan, seen.scan +(seen.scan))
     =.  have.scan  (~(put in have.scan) [lid.f path.f])
     =/  old  (~(get by old.scan) [lid.f path.f])
     =/  was  ?~(old ~ (~(get by films) u.old))
@@ -759,23 +772,75 @@
   scan-end
 ::  what was not found again is gone, if every folder could be read
 ::
+++  in-root
+  |=  [root=@t path=@t]
+  ^-  ?
+  &(=(root (end [3 (met 3 root)] path)) =('/' (cut 3 [(met 3 root) 1] path)))
+::  a film that the scan did not find, but is kept: its folder or library found no file
+::
+++  hold
+  |=  [f=film live=(set lid:sur) dead=(list [lid:sur @t])]
+  ^-  ?
+  ?|  !(~(has in live) lid.f)
+      (lien dead |=([k=lid:sur r=@t] &(=(k lid.f) (in-root r path.f))))
+  ==
+++  found
+  |=  [have=(set [lid:sur @t]) x=[lid:sur @t]]
+  ^-  ?
+  %+  lien  ~(tap in have)
+  |=  [l=lid:sur p=@t]
+  &(=(-.x l) (in-root +.x p))
+::  a file belongs to one library, so a folder inside another's would list it twice
+::
+++  clash
+  |=  [lid=lid:sur dirs=(list @t)]
+  ^-  ?
+  %+  lien  ~(tap by (~(del by paths) lid))
+  |=  [* have=(list @t)]
+  %+  lien  have
+  |=  o=@t
+  (lien dirs |=(d=@t |(=(o d) (in-root o d) (in-root d o))))
 ++  scan-end
   ^+  hc
   =.  run.scan  |
   ?.  whole.scan  hc
-  =/  gone=(list [i=iid:sur f=film])
+  ::  a folder that lists as empty, such as a disk that is away, is not a reason to
+  ::  forget its films, with their ids, history and edits. The gateway does the same.
+  =/  live=(set lid:sur)  (silt (turn ~(tap in have.scan) |=([k=lid:sur *] k)))
+  =/  roots=(list [lid:sur @t])
+    %-  zing
+    %+  turn  ~(tap in lids.scan)
+    |=(k=lid:sur (turn (~(gut by paths) k ~) |=(p=@t [k p])))
+  =/  dead=(list [lid:sur @t])
+    (skip roots |=(x=[lid:sur @t] (found have.scan x)))
+  =/  lost=(list [i=iid:sur f=film])
     %+  skim  ~(tap by films)
     |=  [* f=film]
     &((~(has in lids.scan) lid.f) !(~(has in have.scan) [lid.f path.f]))
-  =.  films  (malt (skip ~(tap by films) |=([i=iid:sur *] (lien gone |=([g=iid:sur *] =(g i))))))
+  =/  kept=(list [i=iid:sur f=film])  (skim lost |=([* f=film] (hold f live dead)))
+  =/  gone=(list [i=iid:sur f=film])  (skip lost |=([* f=film] (hold f live dead)))
+  =/  holds=(list lid:sur)  ~(tap in (silt (turn kept |=([* f=film] lid.f))))
+  =.  hc
+    %+  roll  holds
+    |=  [k=lid:sur h=_hc]
+    (scan-err:h (rap 3 k ': no files found where there were some, the films are kept' ~))
   =/  ids=(list iid:sur)  (turn gone |=([i=iid:sur *] i))
+  =/  out=(set iid:sur)  (silt ids)
+  =.  films  (malt (skip ~(tap by films) |=([i=iid:sur *] (~(has in out) i))))
   =.  hc
     |-  ^+  hc
     ?~  ids  hc
     $(ids (slag 200 `(list iid:sur)`ids), hc (poke /void [%items ~ (scag 200 `(list iid:sur)`ids)]))
-  |-  ^+  hc
-  ?~  gone  hc
-  $(gone t.gone, hc (free root.f.i.gone))
+  ::  let go of each file once, if no film or player holds it
+  =/  held=(set @t)
+    %-  silt
+    %+  weld  (turn ~(val by films) |=(f=film root.f))
+    (turn ~(val by plays) |=(p=play root.p))
+  =/  drops=(list @t)
+    ~(tap in (~(dif in (silt (turn gone |=([* f=film] root.f)))) (~(put in held) '')))
+  %+  roll  drops
+  |=  [r=@t h=_hc]
+  (media:h /void %drop ['root' s+r]~)
 ++  scan-got
   |=  [op=@t code=@ud j=json]
   ^+  hc
@@ -792,9 +857,19 @@
     ?:  bad
       =.  whole.scan  |
       scan-next:(scan-err (rap 3 here ': ' (str:web (get:web j 'error')) ~))
+    ::  one folder is listed once, however many links lead to it. Its real path
+    ::  is kept in old, where no file path starts with a hash.
+    =/  real=@t  (str:web (get:web j 'path'))
+    =/  mark=[lid:sur @t]  [lid (cat 3 '#' real)]
+    ?:  &(!=('' real) (~(has by old.scan) mark))  scan-next
+    =?  old.scan  !=('' real)  (~(put by old.scan) mark '')
     =?  hc  (yes:web (get:web j 'more'))
       =.  whole.scan  |
       (scan-err (cat 3 here ': too many files in one folder, the rest is left out'))
+    =/  skipped=@ud  (nat:web (get:web j 'skipped'))
+    =?  hc  !=(0 skipped)
+      =.  whole.scan  |
+      (scan-err (rap 3 here ': ' (scot %ud skipped) ' names are not text, they are left out' ~))
     =/  all=(list json)  (arr:web (get:web j 'entries'))
     =|  [dirs=(list [lid:sur @t]) files=(list [lid:sur @t @ud])]
     |-  ^+  hc
@@ -807,7 +882,7 @@
       ?:  ?=(?(%extras %trailers %sample %samples %featurettes) (low:web name))
         $(all t.all)
       $(all t.all, dirs [[lid full] dirs])
-    ?.  (is-video:web name)  $(all t.all)
+    ?.  &((is-video:web name) !(extra:web name))  $(all t.all)
     $(all t.all, files [[lid full (nat:web (get:web i.all 'size'))] files])
   ::
       %link
@@ -828,10 +903,9 @@
       scan-past
     =/  old  (~(get by old.scan) [lid.f path.f])
     =/  was  ?~(old ~ (~(get by films) u.old))
-    =^  new=@t  hc  rand
-    =/  iid=@t  (fall old new)
+    =/  iid=@t  (fall old (iid-of lid.f path.f))
     =/  added   ?~(was now.bowl added.u.was)
-    =/  [title=@t year=(unit @ud)]  (title-of:web (base:web path.f))
+    =/  [title=@t year=(unit @ud)]  (title-at:web path.f)
     =/  it=item:sur
       :*  iid  lid.f  %movie  ~  ~  title  (sort-of:web title)  year  ~  ~  ~  ~  ~
           ''  ''  ''  ''  ms.u.info  height.u.info  added  ~
@@ -869,7 +943,7 @@
       s+?:((~(has in tops) here) '/' (parent:web here))
     %^  say  id  200
     %-  pairs:ej
-    ~[['path' s+?:(=('' here) '/' here)] ['parent' up] ['dirs' (strs:ej (sort dirs aor))]]
+    ~[['path' s+?:(=('' here) '/' here)] ['parent' up] ['dirs' (strs:ej (sort dirs aor))] ['more' b+(yes:web (get:web j 'more'))]]
   ::
       [%open @ ~]       (opened i.t.wire code j)
       [%pull @ @ ~]     (pulled i.t.wire i.t.t.wire code j)

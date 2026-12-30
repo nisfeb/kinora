@@ -4,7 +4,7 @@ Four parties talk to each other: the client, the gateway, the agent, and the age
 
 ## 1. Common shapes
 
-- **Ref**: `~ship:iid`, for example `~fed:k3m9x2ab`. It names an item everywhere outside its host. An item id (`iid`) matches `[a-z0-9]{8,32}`. The gateway derives it from the library id and the item's identity (film title and year, or show, season and episode), so a rescan gives the same id and two versions of a film share one.
+- **Ref**: `~ship:iid`, for example `~fed:k3m9x2ab`. It names an item everywhere outside its host. An item id (`iid`) matches `[a-z0-9]{8,32}`. The gateway derives it from the library id and the item's identity (film title and year, or show, season and episode), so a rescan gives the same id and two versions of a film share one. Without the gateway, the agent keeps the id of a film it has and gives a new one from the library id and the path.
 - **Times** are integers in milliseconds. Dates are milliseconds since 1970, except `aired`, which is `YYYY-MM-DD` or empty.
 - **Missing values** are `null` where the Hoon type is a unit. Sets and lists are arrays. Maps are objects. Every key is always present in what the agent and gateway send. A decoder ignores keys that it does not know.
 - **Item**
@@ -196,7 +196,7 @@ Changing quality, audio, version or a burned-in subtitle is a new `POST /api/pla
 | Request | |
 |---|---|
 | `GET /libraries`, `POST /libraries` `{"name","kind","paths"}`, `PUT\|DELETE /libraries/<lid>` | |
-| `GET /folders?path=` | folder picker, directories only |
+| `GET /folders?path=` | folder picker, directories only. `"more"` is true when the folder has more entries than were read |
 | `POST /scan` `{"lid"?}`, `GET /scan` | `{"running","lid","seen","total","errors":[..]}` |
 | `PUT /items/<iid>` | an edit |
 | `GET\|POST /profiles`, `PUT\|DELETE /profiles/<pid>` | body has `pin`: a string sets it, null clears it, absent leaves it |
@@ -225,7 +225,7 @@ Only the owner of the ship gets an answer. Others get 401, and 303 to the login 
 
 | Op | Body | Answer |
 |---|---|---|
-| `list` | `{"path"}`, empty for the media folders | `{"path","entries":[{"dir","size","name"}],"more"}` |
+| `list` | `{"path"}`, empty for the media folders | `{"path","entries":[{"dir","size","name"}],"more","skipped"?}` |
 | `link` | `{"path"}` | `{"root","len"}` |
 | `probe` | `{"root"}` | what ffprobe says |
 | `open` | `{"root","type","ttl"}` or `{"xfer","type","ttl"}` as it is, `{"root","ms","start","height","audio","ttl"}` converted | `{"token","url","ttl"}` |

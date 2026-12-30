@@ -44,6 +44,18 @@
   |=  c=card
   ?.  ?=([%pass * %arvo %i %request *] c)  ~
   `[p.c url.request.q.c]
+++  bodies
+  |=  caz=(list card)
+  ^-  (list @t)
+  %+  murn  caz
+  |=  c=card
+  ?.  ?=([%give %fact * %http-response-data *] c)  ~
+  =/  u  !<((unit octs) q.cage.p.c)
+  ?~(u ~ `q.u.u)
+++  has
+  |=  [hay=@t ned=@t]
+  ^-  ?
+  ?=(^ (find (trip ned) (trip hay)))
 ++  acts
   |=  caz=(list card)
   ^-  (list action:sur)
@@ -105,6 +117,189 @@
   ;<  ~  bind:m  (set-src ~pel)
   ;<  c=(list card)  bind:m  (http & 'POST' '/apps/kinora/api/admin/scan' '{}')
   (ex-equal !>((codes c)) !>(`(list @ud)`~[401]))
+::  the film of one scan, left in place when the folder lists empty
+::
+++  test-empty
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  scanned
+  ;<  a=(list card)  bind:m  (http & 'POST' '/apps/kinora/api/admin/scan' '{}')
+  ;<  ~  bind:m  (ex-equal !>((asks a)) !>(`(list [wire @t])`[/scan/6/list 'http://media.vere.internal/list']~))
+  ;<  b=(list card)  bind:m
+    (driver /scan/6/list 200 '{"path":"/m","entries":[],"more":false}')
+  ::  an empty folder must not delete the film
+  ;<  ~  bind:m  (ex-equal !>((lent (acts b))) !>(0))
+  ;<  c=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/admin/scan' '')
+  ;<  ~  bind:m  (ex-equal !>((has (snag 0 (bodies c)) 'films are kept')) !>(&))
+  ::  the film is still known: the next scan sees it again and does not probe it
+  ;<  d=(list card)  bind:m  (http & 'POST' '/apps/kinora/api/admin/scan' '{}')
+  ;<  e=(list card)  bind:m
+    (driver /scan/8/list 200 '{"path":"/m","entries":[{"name":"Big Film (2001).mp4","size":9}],"more":false}')
+  ;<  ~  bind:m  (ex-equal !>((asks e)) !>(`(list [wire @t])`~))
+  (ex-equal !>((lent (acts e))) !>(0))
+::  the films that are gone are deleted, when the folder has others
+::
+++  test-gone
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  scanned
+  ;<  a=(list card)  bind:m  (http & 'POST' '/apps/kinora/api/admin/scan' '{}')
+  ;<  b=(list card)  bind:m
+    (driver /scan/6/list 200 '{"path":"/m","entries":[{"name":"Other (2002).mp4","size":5}],"more":false}')
+  ;<  c=(list card)  bind:m  (driver /scan/7/link 200 '{"root":"0v2","len":5}')
+  ;<  d=(list card)  bind:m
+    (driver /scan/8/probe 200 '{"format":{"format_name":"mov,mp4","duration":"60.0"},"streams":[{"codec_type":"video","codec_name":"h264","width":1280,"height":720,"pix_fmt":"yuv420p"}]}')
+  =/  l  (acts d)
+  ;<  ~  bind:m  (ex-equal !>((lent l)) !>(2))
+  =/  del=(list @t)
+    =/  x  (snag 1 l)
+    ?>(?=([%items * *] x) del.x)
+  =/  new=@t
+    =/  x  (snag 0 l)
+    ?>(?=([%items [* ~] ~] x) iid.i.set.x)
+  ;<  ~  bind:m  (ex-equal !>((lent del)) !>(1))
+  ;<  ~  bind:m  (ex-equal !>(!=(new (snag 0 del))) !>(&))
+  ::  and its file is let go
+  (ex-equal !>((turn (asks d) |=([* u=@t] u))) !>(`(list @t)`['http://media.vere.internal/drop']~))
+::  a library that is removed and added again keeps the id of a film
+::
+++  test-same-id
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  scanned
+  ;<  a=(list card)  bind:m  (http & 'DELETE' '/apps/kinora/api/admin/libraries/films' '')
+  ;<  b=(list card)  bind:m
+    (http & 'POST' '/apps/kinora/api/admin/libraries' '{"name":"Films","kind":"movie","paths":["/m"]}')
+  ;<  c=(list card)  bind:m
+    (driver /scan/6/list 200 '{"path":"/m","entries":[{"name":"Big Film (2001).mp4","size":9}],"more":false}')
+  ;<  d=(list card)  bind:m  (driver /scan/7/link 200 (rap 3 '{"root":"' root '","len":9}' ~))
+  ;<  e=(list card)  bind:m
+    (driver /scan/8/probe 200 '{"format":{"format_name":"mov,mp4","duration":"60.0"},"streams":[{"codec_type":"video","codec_name":"h264","width":1280,"height":720,"pix_fmt":"yuv420p"}]}')
+  =/  l  (acts e)
+  ;<  ~  bind:m  (ex-equal !>((lent l)) !>(1))
+  =/  x  (snag 0 l)
+  ?>  ?=([%items [* ~] ~] x)
+  %+  ex-equal  !>(iid.i.set.x)
+  !>((en:base16:mimes:html 16 (end 7 (shax (jam ['films' '/m/Big Film (2001).mp4'])))))
+::  a link back into the folder lists the same films again
+::
+++  test-link
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  a=(list card)  bind:m
+    (http & 'POST' '/apps/kinora/api/admin/libraries' '{"name":"Films","kind":"movie","paths":["/m"]}')
+  ;<  b=(list card)  bind:m
+    (driver /scan/2/list 200 '{"path":"/m","entries":[{"name":"self","dir":true,"size":0},{"name":"Big Film (2001).mp4","size":9}],"more":false}')
+  ;<  c=(list card)  bind:m  (driver /scan/3/link 200 (rap 3 '{"root":"' root '","len":9}' ~))
+  ;<  d=(list card)  bind:m
+    (driver /scan/4/probe 200 '{"format":{"format_name":"mov,mp4","duration":"60.0"},"streams":[{"codec_type":"video","codec_name":"h264","width":1280,"height":720,"pix_fmt":"yuv420p"}]}')
+  ;<  ~  bind:m  (ex-equal !>((asks d)) !>(`(list [wire @t])`[/scan/5/list 'http://media.vere.internal/list']~))
+  ::  the real path of /m/self is /m again
+  ;<  e=(list card)  bind:m
+    (driver /scan/5/list 200 '{"path":"/m","entries":[{"name":"self","dir":true,"size":0},{"name":"Big Film (2001).mp4","size":9}],"more":false}')
+  ;<  ~  bind:m  (ex-equal !>((asks e)) !>(`(list [wire @t])`~))
+  (ex-equal !>((lent (acts e))) !>(0))
+::  a folder given twice lists the same files twice
+::
+++  test-twice
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  a=(list card)  bind:m
+    (http & 'POST' '/apps/kinora/api/admin/libraries' '{"name":"Films","kind":"movie","paths":["/m","/m"]}')
+  ;<  b=(list card)  bind:m
+    (driver /scan/2/list 200 '{"entries":[{"name":"Big Film (2001).mp4","size":9}],"more":false}')
+  ;<  c=(list card)  bind:m  (driver /scan/3/link 200 (rap 3 '{"root":"' root '","len":9}' ~))
+  ;<  d=(list card)  bind:m
+    (driver /scan/4/probe 200 '{"format":{"format_name":"mov,mp4","duration":"60.0"},"streams":[{"codec_type":"video","codec_name":"h264","width":1280,"height":720,"pix_fmt":"yuv420p"}]}')
+  ;<  e=(list card)  bind:m
+    (driver /scan/5/list 200 '{"entries":[{"name":"Big Film (2001).mp4","size":9}],"more":false}')
+  ;<  ~  bind:m  (ex-equal !>((asks e)) !>(`(list [wire @t])`~))
+  (ex-equal !>((lent (acts e))) !>(0))
+::  names that are not text are counted, and then nothing is deleted
+::
+++  test-skipped
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  a=(list card)  bind:m
+    (http & 'POST' '/apps/kinora/api/admin/libraries' '{"name":"Films","kind":"movie","paths":["/m"]}')
+  ;<  b=(list card)  bind:m  (driver /scan/2/list 200 '{"path":"/m","entries":[],"more":false,"skipped":2}')
+  ;<  c=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/admin/scan' '')
+  (ex-equal !>((has (snag 0 (bodies c)) '2 names are not text')) !>(&))
+::  a driver that did not answer is not a missing driver
+::
+++  test-cancel
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  a=(list card)  bind:m
+    (http & 'POST' '/apps/kinora/api/admin/libraries' '{"name":"Films","kind":"movie","paths":["/m"]}')
+  ;<  b=(list card)  bind:m  (do-arvo /scan/2/list `sign-arvo`[%iris %http-response %cancel ~])
+  ;<  c=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/admin/scan' '')
+  =/  body  (snag 0 (bodies c))
+  ;<  ~  bind:m  (ex-equal !>((has body 'did not answer')) !>(&))
+  (ex-equal !>(!(has body 'cannot read media files')) !>(&))
+::  the folder picker says that a folder was cut
+::
+++  test-more
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  a=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/admin/folders?path=/m' '')
+  ;<  b=(list card)  bind:m  (driver /list/id 200 '{"path":"/m","entries":[],"more":true}')
+  (ex-equal !>((has (snag 0 (bodies b)) '"more":true')) !>(&))
+::  a sample or a trailer is not a film
+::
+++  test-sample
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  a=(list card)  bind:m
+    (http & 'POST' '/apps/kinora/api/admin/libraries' '{"name":"Films","kind":"movie","paths":["/m"]}')
+  ;<  b=(list card)  bind:m
+    (driver /scan/2/list 200 '{"path":"/m","entries":[{"name":"Film (2001)-sample.mkv","size":9},{"name":"Film-trailer.mp4","size":9}],"more":false}')
+  (ex-equal !>((asks b)) !>(`(list [wire @t])`~))
+::  no total is known while the walk goes one folder at a time
+::
+++  test-total
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  a=(list card)  bind:m
+    (http & 'POST' '/apps/kinora/api/admin/libraries' '{"name":"Films","kind":"movie","paths":["/m"]}')
+  ;<  b=(list card)  bind:m
+    (driver /scan/2/list 200 '{"path":"/m","entries":[{"name":"A (2001).mp4","size":9},{"name":"B (2002).mp4","size":9}],"more":false}')
+  ;<  c=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/admin/scan' '')
+  (ex-equal !>((has (snag 0 (bodies c)) '"total":0')) !>(&))
+::  a folder of another library, or inside it, or around it, is refused
+::
+++  test-overlap
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  scanned
+  ;<  a=(list card)  bind:m
+    (http & 'POST' '/apps/kinora/api/admin/libraries' '{"name":"Kids","kind":"movie","paths":["/m/kids"]}')
+  ;<  b=(list card)  bind:m
+    (http & 'POST' '/apps/kinora/api/admin/libraries' '{"name":"All","kind":"movie","paths":["/"]}')
+  ;<  c=(list card)  bind:m
+    (http & 'POST' '/apps/kinora/api/admin/libraries' '{"name":"Same","kind":"movie","paths":["/m"]}')
+  ;<  e=(list card)  bind:m
+    (http & 'POST' '/apps/kinora/api/admin/libraries' '{"name":"Other","kind":"movie","paths":["/mm"]}')
+  %+  ex-equal  !>([(codes a) (codes c) (codes e)])
+  !>(`[(list @ud) (list @ud) (list @ud)]`[~[409] ~[409] ~])
 ++  test-scan
   (eval-mare scanned)
 ::  Iris drops a request on a wire that is in use, so each has its own
