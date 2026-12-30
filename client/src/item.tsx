@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { api, Card, Detail, fmtRun, fmtTime, forget, img, isMusic, isTrack, useApi } from './api'
+import { api, Card, Detail, fmtRun, fmtTime, forget, img, isMusic, isTrack, SHIP, useApi } from './api'
 import { isTv, useRestore } from './focus'
 import { PlayButtons, TrackList } from './musicui'
 import { AddToPlaylist, refsOf } from './playlists'
@@ -109,14 +109,14 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
                 <Icon n="play" />{resume ? `Resume ${fmtTime(resume.pos)}` : d.kind === 'movie' || d.kind === 'episode' ? 'Play' : `Play ${target.kind === 'episode' && target.index != null ? 'episode ' + target.index : target.title}`}
               </a>
             )}
-            {(d.kind === 'movie' || d.kind === 'episode') && <WatchTogether d={d} owner={!!owner} />}
+            {!SHIP && (d.kind === 'movie' || d.kind === 'episode') && <WatchTogether d={d} owner={!!owner} />}
             <button class="btn" aria-pressed={later} onClick={() => toggle('later')}><Icon n={later ? 'laterOn' : 'later'} />{later ? 'On watchlist' : 'Watchlist'}</button>
             {d.download && !isTv() && (
               <a class="btn" href={'/api/download/' + d.ref} download onClick={download}>Download</a>
             )}
             {(!music || isTrack(d)) && <button class="btn" aria-pressed={done} onClick={() => toggle('done')}><Icon n="check" />{done ? 'Watched' : 'Mark watched'}</button>}
             <AddToPlaylist d={d} />
-            {owner && !d.from && <button class="btn" onClick={openEdit}>Edit details</button>}
+            {owner && !d.from && !SHIP && <button class="btn" onClick={openEdit}>Edit details</button>}
           </div>
         </div>
       </div>

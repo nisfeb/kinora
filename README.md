@@ -29,6 +29,8 @@ Kinora runs on an ordinary Vere or on the blob Vere. The install is the same, an
 | Sharing with a ship, and watching what a ship shares | No | Yes |
 | How the video travels | From the gateway to your browser over HTTP | From ship to ship as short-lived pieces granted to your friend's ship, and then to their browser over HTTP |
 
+A third way needs no gateway at all, but it does less. See "Run it without the gateway" below.
+
 **Start with an ordinary Vere if you are not sure.** You can change to the blob Vere later, and your library, profiles and history stay.
 
 If a friend has no blob Vere, you can still make a profile for them on your Kinora and pair their device with it. They then watch from your Kinora, so they must be able to reach it. See "Use it away from home".
@@ -52,11 +54,40 @@ The program is then `zig-out/<your platform>/urbit`. To change a ship over:
 
 The way back is not certain. The blob Vere may store large data outside the event log, and once it has, an ordinary Vere refuses to start that ship. Do not go back to the backup after the ship has talked to others either, because running an old copy of a ship breaks its connections. If you only want to try the blob Vere, use a comet or a moon.
 
+### Run it without the gateway
+
+The ship can do the whole job by itself. A second agent in the same desk, `%kinora-web`, serves the app at `http://<your ship>/apps/kinora`. A media driver inside Vere reads your folders and runs ffmpeg. There is no Node program, no config file and no second port, and you sign in with your ship's own login page.
+
+It needs one more change to Vere, on a branch called `feat/blob-media` that builds on the blob Vere. **That branch is not published yet.**
+
+| | With the gateway | Without it |
+|---|---|---|
+| Films, with conversion while you watch, choice of audio track, resume, playlists, search | Yes | Yes |
+| Share films with a ship, with limits on rating, library, label, streams and end date | Yes | Yes |
+| Watch a friend's film that your browser can play as it is | Yes | Yes |
+| Watch a friend's film that needs conversion, or a share with a height limit | Yes | No |
+| Shows, music, artwork, NFO files, TMDB, editing details | Yes | No |
+| Subtitles, chapters, skipping, downloads, watching together | Yes | No |
+| Profiles for a household, paired phones and TVs | Yes | No. Only the owner of the ship can use it |
+| Scans | By themselves, and when you ask | Only when you ask |
+
+What is not there is left out of the app, or says so. You and your friend must both use the gateway, or both not. The two do not understand each other's films yet.
+
+1. Build the ship's app before you copy the desk: `cd client && npm ci && npm run build:ship && cd ..`. It goes into `desk/web`.
+2. Install the desk as in step 1 of the install below, and skip the other steps.
+3. Start the ship with `--blob-wire --media-dir <folder>`. Give `--media-dir` once for each folder. The ship can read films only inside these folders. ffmpeg and ffprobe must be installed.
+4. Open `/apps/kinora` on your ship, and add a library in the owner area.
+
+Every program on your ship can ask the media driver to read a film in those folders, so name only folders that hold media.
+
+Use one way at a time on a ship. To change over, remove your libraries, change, and add them again. Watch history and edits belong to a library's titles, so they start over.
+
 ### What goes into your ship
 
 Your media stays where it is, in both ways. Kinora reads the files in your folders and never copies a library into the ship or writes to those folders. The ship holds titles, descriptions, profiles, shares and history.
 
 - **On an ordinary Vere** no video goes through the ship at all. In a test, scanning 10 titles and playing seven of them for a few seconds each added 45 KB to the event log.
+- **Without the gateway** the blob store holds a link to each film and no copy of it. Pieces of a converted film lie in a temporary folder while you watch. Each request of the app is a small event in the ship's log. In a test, a scan of ten files and about a minute of playing on two ships added 61 KB to one event log and 41 KB to the other.
 - **On the blob Vere** the pieces of video for a friend lie in the ship's blob store, which is outside the event log, and are cleared a few minutes after their last use. In a test, an hour of watching between two ships added 0.53 MB to one event log and 0.70 MB to the other.
 
 How much a very large collection adds has not been measured. Prepared video is kept in Kinora's own data folder, up to 20 GiB, and you can change that in the settings.
@@ -214,6 +245,7 @@ Run `node gateway/check.js ~/.config/kinora.json` first. The status page in the 
 | Path | What |
 |---|---|
 | `desk/` | The `%kinora` agent, which makes every decision about who may see what |
+| `desk/app/kinora-web.hoon` | The agent that takes the gateway's place, if you run without one |
 | `gateway/` | The program beside the ship: scans, ffmpeg, the blob store, the web server |
 | `client/` | The web client |
 | `docs/DESIGN.md`, `docs/API.md` | How it works, and the contracts between the parts |

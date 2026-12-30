@@ -1,6 +1,6 @@
 import './owner.css'
 import { useEffect, useRef } from 'preact/hooks'
-import type { Me } from '../api'
+import { SHIP, type Me } from '../api'
 import { href, useRoute } from '../route'
 import { Devices } from './devices'
 import { Libraries } from './libraries'
@@ -11,7 +11,7 @@ import { SettingsPage, StatusPage, Streams } from './system'
 const SECTIONS: [string, string][] = [
   ['libraries', 'Libraries'], ['profiles', 'Profiles'], ['sharing', 'Sharing'], ['devices', 'Devices'],
   ['streams', 'Streams'], ['settings', 'Settings'], ['status', 'Status'],
-]
+].filter(([k]) => !SHIP || k === 'libraries' || k === 'sharing') as [string, string][] // the rest needs the gateway
 
 // The owner's area. Only the owner profile on the owner's device gets here.
 export function Owner({ me }: { me: Me }) {

@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # The fleet "blob" kernel: the blob Vere, with --blob-wire added only when it
 # runs a ship. Subcommands (eval, roll, chop, ...) pass through untouched.
+# ~/.cache/kinora-e2e/vere.env may set KINORA_VERE (another binary) and
+# KINORA_MEDIA (a media folder, for the Vere that plays without a gateway). It
+# is a file because the fleet starts ships from a tmux server.
 set -euo pipefail
+E=$HOME/.cache/kinora-e2e/vere.env
+[[ ! -f $E ]] || . "$E"
 V=${KINORA_VERE:-$HOME/software/oss/kinora-spike/vere/zig-out/x86_64-linux-musl/urbit}
+RUN=(--blob-wire ${KINORA_MEDIA:+--media-dir "$KINORA_MEDIA"})
 case ${1:-} in
-  -F|-c) exec "$V" "$@" --blob-wire ;;
+  -F|-c) exec "$V" "$@" "${RUN[@]}" ;;
   -*|"") exec "$V" "$@" ;;
 esac
 # a bare first argument is a pier only if it is one
-if [[ -d $1/.urb ]]; then exec "$V" "$@" --blob-wire; else exec "$V" "$@"; fi
+if [[ -d $1/.urb ]]; then exec "$V" "$@" "${RUN[@]}"; else exec "$V" "$@"; fi

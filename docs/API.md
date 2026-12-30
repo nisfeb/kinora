@@ -212,3 +212,27 @@ Changing quality, audio, version or a burned-in subtitle is a new `POST /api/pla
 `gateway/` runs as `node gateway/main.js <config.json>`. The config has `{"ship":"http://127.0.0.1:8080","port":8480,"host":"0.0.0.0","data":"~/.local/share/kinora","tmdbKey":""}`. Optional: `"hosts":["films.example.com"]` lists the public names that Kinora answers to, `"trustProxy":true` (default false) takes the client address for the login and pairing limits from the right-most `X-Forwarded-For` entry, so set it only behind a proxy that adds that header, and `"scanMinutes":15` is the time between automatic scans, 0 turns them off. Everything else is set in the client. `data` is mode 700 and holds `kinora.db` (libraries and paths, files and their probes, devices, PIN hashes, settings, the ship's session cookie), `cache/` (segments and scaled images, limited in size) and `art/`.
 
 Any request that reaches a file goes from an id to a path through the database. No path ever comes from a request, except in the owner's folder picker.
+
+## 7. Without the gateway
+
+`%kinora-web` answers the client at `/apps/kinora/api`, with the shapes of section 5. A route that is not in this list gives 501 with the error `gateway`.
+
+`GET /me /home /libraries /items /items/<ref> /search /lists /history /rooms`, `PUT|DELETE /lists/<id>`, `POST /profile /watched /later`, `POST /play`, `POST /play/<id>/progress`, `POST /play/<id>/stop`, `DELETE /play/<id>`, and under `/admin`: `GET /folders`, `GET|POST /libraries`, `PUT|DELETE /libraries/<lid>`, `GET|POST /scan`, `GET /shares`, `PUT|DELETE /shares/<ship>`, `GET /friends`, `POST /friends/<ship>`.
+
+Only the owner of the ship gets an answer. Others get 401, and 303 to the login page for a page. Every request that changes something needs the header `X-Kinora: 1`, except the stop of one player.
+
+**To the media driver.** `POST http://media.vere.internal/<op>` with a JSON body, over Iris. An error is `{"error"}` with a status. Without `--media-dir` that is 503.
+
+| Op | Body | Answer |
+|---|---|---|
+| `list` | `{"path"}`, empty for the media folders | `{"path","entries":[{"dir","size","name"}],"more"}` |
+| `link` | `{"path"}` | `{"root","len"}` |
+| `probe` | `{"root"}` | what ffprobe says |
+| `open` | `{"root","type","ttl"}` or `{"xfer","type","ttl"}` as it is, `{"root","ms","start","height","audio","ttl"}` converted | `{"token","url","ttl"}` |
+| `grant` | `{"root","peer","rift","ttl"}` | `{"grant_id","ticket","root","len","expires_ms"}` |
+| `pull` | `{"peer","root","grant_id","ticket","len"}` | `{"id"}` |
+| `close`, `drop`, `cancel`, `revoke` | `{"token"}`, `{"root"}`, `{"id"}`, `{"grant_id"}` | `{}` |
+
+Iris drops a second request on a wire that still waits, so each request has a wire of its own. A root is hex text in all of this. Never put one in a `[%blob ...]` cell, because the event log would pin it.
+
+**Between ships.** `want` in `%open` is `{"whole":true}`. The plan in the answer is `{"probe":<what is in the file>,"whole":{"root","len","grant","ticket"}}`, or `{"why":"height"}` when the share limits the picture below the file's own height.

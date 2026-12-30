@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { forget, useApi } from '../api'
+import { forget, useApi, SHIP } from '../api'
 import { useRestore } from '../focus'
 import { Icon } from '../ui'
 import { adm, Busy, Confirm, Empty, enc, Err, Field, Head, Lib, Modal, useAct } from './common'
@@ -12,11 +12,16 @@ function useScan() {
   const [s, setS] = useState<Scan>({ running: false })
   useEffect(() => {
     adm<Scan>('/scan').then(setS, () => {})
-    if (typeof EventSource === 'undefined') return
+    if (SHIP || typeof EventSource === 'undefined') return
     const es = new EventSource('/api/events')
     es.addEventListener('scan', e => { try { setS(JSON.parse((e as MessageEvent).data)); } catch { /* ignore a bad frame */ } })
     return () => es.close()
   }, [])
+  useEffect(() => { // a ship sends no events, so ask while a scan runs
+    if (!SHIP || !s.running) return
+    const t = window.setInterval(() => { adm<Scan>('/scan').then(setS, () => {}) }, 2000)
+    return () => clearInterval(t)
+  }, [s.running])
   return [s, setS] as const
 }
 
@@ -72,7 +77,7 @@ function LibForm({ lib, done, onClose }: { lib: Lib | null; done: () => void; on
       <form class="stack" onSubmit={save}>
         <h2>{lib ? 'Edit library' : 'Add a library'}</h2>
         <Field label="Name"><input data-autofocus value={name} maxLength={80} required onInput={e => setName(e.currentTarget.value)} /></Field>
-        {!lib && (
+        {!lib && !SHIP && (
           <div class="field" role="radiogroup" aria-label="Kind">
             <span class="lab">What it holds</span>
             <div class="seg">
@@ -127,7 +132,7 @@ export function Libraries() {
             <p><span class="spin" /> Scanning {nameOf(scan.lid) ?? 'every library'}: {scan.seen ?? 0} of {scan.total || '…'} files</p>
             <progress aria-label="Scan progress" max={scan.total || undefined} value={scan.total ? scan.seen ?? 0 : undefined}>{pct}%</progress>
           </>
-        ) : <p class="muted">No scan is running. Libraries are also scanned by themselves from time to time.</p>}
+        ) : <p class="muted">No scan is running. {SHIP ? 'Scan again after you add files.' : 'Libraries are also scanned by themselves from time to time.'}</p>}
       </div>
       {!scan.running && !!scan.errors?.length && (
         <div class="panel bad" role="group" aria-label="Scan problems">
@@ -153,7 +158,7 @@ export function Libraries() {
           </li>
         ))}
       </ul>
-      {form && <LibForm lib={form === 'new' ? null : form} onClose={() => setForm(null)} done={() => { setForm(null); reload() }} />}
+      {form && <LibForm lib={form === 'new' ? null : form} onClose={() => setForm(null)} done={() => { setForm(null); reload(); if (SHIP) adm<Scan>('/scan').then(setScan, () => {}) }} />}
       {del && <Confirm title={'Remove ' + del.name + '?'} yes="Remove library" busy={busy} onNo={() => setDel(null)}
         text="Its titles disappear from Kinora for everyone, including friends who have it shared. Details you edited by hand, such as ratings, are lost. Your files are not touched."
         onYes={() => run(async () => { await adm('/libraries/' + enc(del.lid), 'DELETE'); forget(); setDel(null); reload() }, 'Library removed')} />}

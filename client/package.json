@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:ship": "vite build --mode ship",
     "media": "sh mock/make-media.sh",
     "mock": "node mock/server.js",
     "test": "npm run media && vite build && playwright test"

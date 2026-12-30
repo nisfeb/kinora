@@ -13,6 +13,9 @@ khan() { # pier hoon
     "$VERE" eval --cue -n 2>/dev/null | tail -1
 }
 poke() { khan "$1" "=/  m  (strand ,vase)  ;<  =bowl  bind:m  get-bowl  ;<  ~  bind:m  (poke [our.bowl %hood] $2)  (pure:m !>(1))" | grep -q 'avow 0 %noun 1' || { echo "poke failed on $1: $2" >&2; exit 1; }; }
+# the web app that the ship serves when there is no gateway
+[[ -n ${DESK:-} ]] || (cd client && ../scripts/capped npm run -s build:ship -- --logLevel warn)
+web=$([[ -n ${DESK:-} ]] && echo kinora || echo kinora-web) # an older desk has one agent
 one() {
   local ship=$1 pier=$HOME/fleet/piers/$1 i new=
   if [[ ! -d $pier/kinora ]]; then
@@ -30,7 +33,7 @@ one() {
   [[ -z $new ]] || { sleep 3; poke "$pier" "%kiln-install !>([%kinora our.bowl %kinora])"; }
   sleep 3 # Vere reads the files after the poke. The scry below then waits for the build
   for i in {1..90}; do
-    khan "$pier" "=/  m  (strand ,vase)  ;<  =bowl  bind:m  get-bowl  ;<  r=?  bind:m  (scry ? /gu/kinora/\$)  (pure:m !>(?:(r 1 0)))" | grep -q 'avow 0 %noun 1' && { echo "~$ship: %kinora is running"; return; }
+    khan "$pier" "=/  m  (strand ,vase)  ;<  =bowl  bind:m  get-bowl  ;<  r=?  bind:m  (scry ? /gu/kinora/\$)  ;<  w=?  bind:m  (scry ? /gu/$web/\$)  (pure:m !>(?:(&(r w) 1 0)))" | grep -q 'avow 0 %noun 1' && { echo "~$ship: %kinora is running"; return; }
     sleep 1
   done
   echo "~$ship: %kinora did not start (see its dojo)" >&2; return 1

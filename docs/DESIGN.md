@@ -64,7 +64,17 @@ There are three programs.
 
 A gateway is necessary for three reasons. Grants can only be made over HTTP with the owner's cookie, even when no browser is open. Urbit cannot run ffmpeg. A child's tablet must never hold the owner's cookie, because that cookie controls the whole ship.
 
-Kinora makes no changes to Vere. On an ordinary Vere the right half of the picture and the blob store are not there: the gateway serves the browser straight from the media folder or from its own cache, and only small records go to the agent. For other ships it uses the draft blob stack ([urbit/vere#1325](https://github.com/urbit/vere/pull/1325)) as it is.
+With the gateway, Kinora makes no changes to Vere. On an ordinary Vere the right half of the picture and the blob store are not there: the gateway serves the browser straight from the media folder or from its own cache, and only small records go to the agent. For other ships it uses the draft blob stack ([urbit/vere#1325](https://github.com/urbit/vere/pull/1325)) as it is.
+
+### Without the gateway
+
+The reasons above hold for an ordinary Vere and for the draft blob stack. The Vere branch `feat/blob-media` takes away all three, and then the ship runs Kinora alone.
+
+- **A media driver in Vere.** An agent sends an ordinary Iris request to `http://media.vere.internal/<op>`, and Vere answers it itself. It can list folders, link a file into the blob store without a copy, run ffprobe, open a film for the browser, and make or pull a grant. No packet leaves the machine. Another Vere finds no such host, so the agent hears a failure and says so. The driver is off without `--media-dir`, and it follows no path that leads out of those folders.
+- **ffmpeg stays outside the event log.** It is not a jet. A jet must give the same answer as its Hoon, inside one event, and a film is neither pure nor short. The driver starts ffmpeg as a process, and the browser fetches the pieces from Vere at `/~_~/media/<token>`. The ship only ever sees the request and a short JSON answer.
+- **`%kinora-web`**, a second agent in the same desk. It serves the client, holds the folder paths, scans, and starts playback. It talks to `%kinora` as the gateway does, over `/gateway` and with the same pokes, so the policy, the catalog and the protocol between ships are the same code in both ways. It lets in only the ship's owner, which is why a child's profile still needs the gateway.
+
+A friend's film travels as one whole file under a grant, and not as pieces. The host answers `%open` only when it is asked for `{"whole":true}`, and a gateway answers such a question with its own kind of plan. Each side refuses the other's kind with a plain message.
 
 ## 3. Playback
 
@@ -189,7 +199,7 @@ docs/            this file, API.md, BUILD.md, MUSIC.md, TOGETHER.md, KNOWN.md
 
 | # | Question | What Kinora does |
 |---|---|---|
-| 1 | Is a gateway beside each ship acceptable, including for friends who only watch? | Yes. It is what makes real child profiles and transcoding possible. |
+| 1 | Is a gateway beside each ship acceptable, including for friends who only watch? | It is one way. It gives child profiles and everything else on any Vere. The other way needs a changed Vere and no gateway. |
 | 2 | Is the first client the web app only? | Yes. It has a TV layout, and the Android TV app shows the same pages. |
 | 3 | May the gateway look up titles at TMDB? | Off until you add a key. |
 | 4 | Are unrated items hidden from restricted viewers? | Yes. |

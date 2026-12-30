@@ -7,6 +7,17 @@
 - Very large collections in real use, and media on network mounts.
 - Safari, iPhones, Firefox and real TVs. The tests run in Chromium.
 
+## Without the gateway
+
+- Only films. The app leaves out most buttons that need the gateway. The rest say so when you press them.
+- There are no pictures yet, only titles.
+- Two files of one film are two titles, such as "Harbor Lights (720p)" and "Harbor Lights (1080p)".
+- A friend's film that needs conversion does not play, and neither does one from a friend who uses the gateway.
+- After a restart of Vere an open player must be opened again.
+- An open page does not hear about changes. It asks again when you come back to its tab.
+- Each list reads the whole catalog again. That is untested with large collections, and so is what a long evening adds to the event log.
+- Tested with generated clips on two ships on one machine, like the rest.
+
 ## Known
 
 - Two gateways on one ship are not supported: both get every request of a friend, and one that does not have the film can answer first.

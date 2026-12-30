@@ -27,6 +27,9 @@ export type Me = {
 export type Library = { ref: string; name: string; kind: string; from: string | null; count: number }
 export type Items = { total: number; items: Card[]; genres: string[]; years: number[]; collections: string[] }
 
+// This build is served by the ship itself, with no gateway. See vite.config.js.
+export const SHIP = import.meta.env.MODE === 'ship'
+
 export class ApiError extends Error {
   status: number
   code: string
@@ -53,6 +56,7 @@ export async function api<T>(path: string, o: { method?: string; body?: unknown;
   }
   let data: any = null
   try { data = text ? JSON.parse(text) : null } catch { if (res.ok) throw new ApiError(502, 'bad-answer', 'The server sent an answer that Kinora cannot read.') }
+  if (SHIP && res.status === 401) location.href = '/~/login?redirect=/apps/kinora/'
   if (!res.ok) {
     const err = new ApiError(res.status, data?.error || 'error', data?.message || `Something went wrong (${res.status}).`)
     // a profile that the owner removed is chosen again
@@ -103,6 +107,12 @@ export function useApi<T>(path: string | null) {
 
 // Server-sent events keep lists fresh when something changes elsewhere.
 export function listen(before = false) {
+  if (SHIP) {
+    // A ship sends no events, and each request goes in its log, so nothing asks again by the clock.
+    const f = () => { if (!document.hidden) forget() }
+    document.addEventListener('visibilitychange', f)
+    return () => document.removeEventListener('visibilitychange', f)
+  }
   if (typeof EventSource === 'undefined') return () => {}
   const es = new EventSource('/api/events')
   // The browser comes back by itself after a lost line, but not after an error answer.

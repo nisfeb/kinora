@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { Card, forget, useApi } from '../api'
+import { Card, forget, SHIP as ALONE, useApi } from '../api'
 import { useRestore } from '../focus'
 import { Art } from '../ui'
 import { adm, Busy, Confirm, Empty, enc, Err, Field, Head, Lib, Modal, Switch, useAct, when } from './common'
@@ -49,7 +49,7 @@ function ShareForm({ s, taken, ship, libs, done, onClose, onPreview }: { s: Shar
         <Switch label="They may be a comet" on={comet} onChange={setComet} help="A comet is a ship with no known owner. Off keeps strangers out. On gives a comet a ticket to watch." />
         <LimitsForm share value={lim} onChange={setLim} libs={useLibRefs(ship, libs)} />
         <div class="row-btns">
-          {s && <button type="button" class="btn" onClick={() => onPreview(s.ship)}>Preview what they see</button>}
+          {s && !ALONE && <button type="button" class="btn" onClick={() => onPreview(s.ship)}>Preview what they see</button>}
           <button type="button" class="btn" onClick={onClose}>Cancel</button>
           <button class="btn primary" disabled={busy || !good}><Busy on={busy}>Save share</Busy></button>
         </div>
@@ -86,7 +86,7 @@ export function Sharing({ ship }: { ship: string }) {
                 {!!s.cut && <p class="err">{s.cut.toLocaleString()} titles do not fit in this share and are left out, songs first. Share fewer libraries to change what is left out.</p>}
               </div>
               <div class="row-btns">
-                <button class="btn" data-fk={'sp' + s.ship} aria-label={'Preview what ' + s.ship + ' sees'} onClick={() => setLook(s.ship)}>Preview</button>
+                {!ALONE && <button class="btn" data-fk={'sp' + s.ship} aria-label={'Preview what ' + s.ship + ' sees'} onClick={() => setLook(s.ship)}>Preview</button>}
                 <button class="btn" data-fk={'se' + s.ship} aria-label={'Edit share with ' + s.ship} onClick={() => setForm(s)}>Edit</button>
                 <button class="btn" data-fk={'sr' + s.ship} aria-label={'Revoke share with ' + s.ship} onClick={() => setDel(s)}>Revoke</button>
               </div>

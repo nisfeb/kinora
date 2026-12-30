@@ -50,6 +50,9 @@ Each gate starts its own gateways on the real ships, and drives a real browser w
 | `scripts/e2e/m5-client.mjs` | The client at phone, desktop and TV size. It saves screenshots, and you must look at them |
 | `scripts/e2e/m6-owner.mjs` | The owner's tools, and that each takes effect on the friend's side |
 | `scripts/e2e/m7-upgrade.mjs` | The state of every agent version in the git history loads in this one. It resets `~dur` each time. About 3 minutes |
+| `scripts/e2e/m10-nogateway.mjs` | No gateway: add a library, play, convert, seek, share, and watch from the other ship. About a minute |
+
+The last one needs a Vere with the media driver. Name it in `~/.cache/kinora-e2e/vere.env` before the ships start, with `KINORA_VERE=<the binary>` and `KINORA_MEDIA=<the Movies fixtures>`. The gates `m1-local` and `m2-remote` were also run on that Vere.
 
 Below the gates, `scripts/wire-check.py` and `scripts/pair-wire.py` test the blob wire without Kinora.
 
