@@ -96,7 +96,7 @@ export function Avatar({ name, color }: { name: string; color: string }) {
 // A popup list of choices. Its items trap arrow focus until it closes.
 export function Menu<T extends string | number | null>(p: {
   icon?: string; trigger?: ComponentChildren; label: string; text?: string; value: T; options: { value: T; label: string }[]
-  onPick: (v: T) => void; up?: boolean; class?: string
+  onPick: (v: T) => void; up?: boolean; class?: string; plain?: boolean // plain: links or actions, with no chosen one
 }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -116,9 +116,12 @@ export function Menu<T extends string | number | null>(p: {
       </button>
       {open && (
         <div class={'menu' + (p.up ? ' up' : '')} role="menu" aria-label={p.label} data-trap
-          onKeyDown={e => { if (e.key === 'Escape' || isBack(e)) { e.preventDefault(); close() } }}>
+          onKeyDown={e => {
+            if (e.key === 'Escape' || isBack(e)) { e.preventDefault(); close() }
+            else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); const b = [...e.currentTarget.querySelectorAll<HTMLElement>('button')]; b[e.key === 'Home' ? 0 : b.length - 1]?.focus() }
+          }}>
           {p.options.map(o => (
-            <button type="button" key={String(o.value)} role="menuitemradio" aria-checked={o.value === p.value}
+            <button type="button" key={String(o.value)} role={p.plain ? 'menuitem' : 'menuitemradio'} aria-checked={p.plain ? undefined : o.value === p.value}
               onClick={() => { p.onPick(o.value); close() }}>{o.label}</button>
           ))}
         </div>

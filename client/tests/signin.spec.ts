@@ -22,7 +22,7 @@ test('owner sign-in, profile PIN and sign out', async ({ page }) => {
   await page.reload()
   await expect(page.locator('.hero h1')).toBeVisible()
   await page.locator('.who .trigger').click()
-  await page.getByRole('menuitemradio', { name: /Sign out/ }).or(page.getByRole('menuitem', { name: /Sign out/ })).click()
+  await page.getByRole('menuitem', { name: /Sign out/ }).click()
   await expect(page.getByRole('tab', { name: 'I am the owner' })).toBeVisible()
 })
 

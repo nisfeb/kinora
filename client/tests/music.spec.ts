@@ -221,7 +221,7 @@ test('a film stops the music', async ({ page, csp }) => {
 test('signing out stops the music before the session goes', async ({ page, csp }) => {
   await play(page)
   await page.getByRole('button', { name: 'Profile' }).click()
-  await page.getByRole('menuitemradio', { name: 'Sign out' }).click()
+  await page.getByRole('menuitem', { name: 'Sign out' }).click()
   await expect(page.getByRole('button', { name: 'Profile' })).toHaveCount(0)
   expect(await sessions(page)).toHaveLength(0)
   expect(await sound(page)).toBe(false)
@@ -230,7 +230,7 @@ test('signing out stops the music before the session goes', async ({ page, csp }
 test('changing the profile stops the music', async ({ page, csp }) => {
   await play(page)
   await page.getByRole('button', { name: 'Profile' }).click()
-  await page.getByRole('menuitemradio', { name: 'Switch profile' }).click()
+  await page.getByRole('menuitem', { name: 'Switch profile' }).click()
   await expect(page.locator('.bar, .mbar')).toHaveCount(0)
   expect(await sessions(page)).toHaveLength(0)
   expect(await sound(page)).toBe(false)

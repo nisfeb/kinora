@@ -11,7 +11,7 @@ const names = async (page: any, id: string) => (await lists(page)).playlists.fin
 const time = (page: any) => page.evaluate(() => (window as any).__player?.currentTime ?? -1)
 const fromMenu = async (page: any, name: string) => {
   await page.getByRole('button', { name: 'Profile' }).click()
-  await page.getByRole('menuitemradio', { name }).click()
+  await page.getByRole('menuitem', { name }).click()
 }
 const put = (page: any, id: string, name: string, items: string[]) => page.request.put('/api/lists/' + id, { headers: X, data: { name, items } })
 

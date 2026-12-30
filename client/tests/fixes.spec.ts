@@ -291,7 +291,7 @@ test.describe('hunt 5', () => {
     await page.route('**/api/logout', r => json(r, { error: 'x', message: 'Try again.' }, 500))
     await page.goto('/#/')
     await page.getByRole('button', { name: 'Profile' }).click()
-    await page.getByRole('menuitemradio', { name: 'Sign out' }).click()
+    await page.getByRole('menuitem', { name: 'Sign out' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'You are still signed in' })).toBeVisible()
   })
 
@@ -545,7 +545,7 @@ test('[F6] the profile picker shows the profiles as they are now', async ({ page
   const me = await (await page.request.get('/api/me')).json()
   await page.route('**/api/me', r => json(r, { ...me, profiles: [...me.profiles, { id: 'new', name: 'Newcomer', color: '#336699', pin: false, owner: false }] }))
   await page.getByRole('button', { name: 'Profile' }).click()
-  await page.getByRole('menuitemradio', { name: 'Switch profile' }).click()
+  await page.getByRole('menuitem', { name: 'Switch profile' }).click()
   await expect(page.getByRole('button', { name: 'Newcomer' })).toBeVisible()
 })
 
@@ -573,4 +573,17 @@ test('[U30] the profile menu closes when Tab leaves it', async ({ page }) => {
   await page.locator('.menu button', { hasText: 'Sign out' }).focus()
   await page.keyboard.press('Tab')
   await expect(menu).toHaveCount(0)
+})
+
+test('[U58] the profile menu has plain items and Home and End keys', async ({ page }) => {
+  await owner(page)
+  await page.goto('/#/')
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await expect(page.getByRole('menuitemradio')).toHaveCount(0)
+  const items = page.getByRole('menuitem')
+  await expect(items.first()).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(items.last()).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(items.first()).toBeFocused()
 })

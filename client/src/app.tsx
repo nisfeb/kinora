@@ -60,7 +60,7 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
           {libs?.filter(l => !(SHIP && l.kind === 'music')).map(l => <a key={l.ref} href={href('lib', l.ref)} aria-current={top === 'lib' && r.path[1] === l.ref ? 'page' : undefined}>{l.name}{l.from && <small> {l.from}</small>}</a>)}
           <a href="#/search" aria-current={top === 'search' ? 'page' : undefined} aria-label="Search"><Icon n="search" /><span class="lbl">Search</span></a>
         </nav>
-        <Menu class="who" label="Profile" value={null} trigger={me1 ? <Avatar name={me1.name} color={me1.color} /> : <Icon n="tv" />}
+        <Menu class="who" label="Profile" value={null} plain trigger={me1 ? <Avatar name={me1.name} color={me1.color} /> : <Icon n="tv" />}
           options={[
             { value: '#/later', label: 'Watchlist' },
             { value: '#/history', label: 'History' },

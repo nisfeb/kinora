@@ -118,7 +118,7 @@ test('arrow keys alone: the library year menu, and the watchlist and history pag
     await expect(page.locator('.hero h1')).toBeVisible()
     await reach(page, /^Profile$/, ['ArrowUp', 'ArrowRight'])
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('menuitemradio', { name: 'Watchlist' })).toBeFocused()
+    await expect(page.getByRole('menuitem', { name: 'Watchlist' })).toBeFocused()
     await reach(page, new RegExp('^' + name + '$'), ['ArrowDown'])
     await page.keyboard.press('Enter')
     await expect(page.getByRole('heading', { name: head })).toBeVisible()
