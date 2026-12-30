@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks'
 import { Card, forget, SHIP as ALONE, useApi } from '../api'
 import { useRestore } from '../focus'
 import { Art } from '../ui'
-import { adm, Busy, Confirm, Empty, enc, Err, Field, Head, Lib, Modal, Switch, useAct, when } from './common'
+import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, Switch, useAct, when } from './common'
 import { describe, Limits, LimitsForm, NO_LIMITS, useLibRefs } from './limits'
 
 type Share = { ship: string; limits: Limits; accepted: boolean; comet: boolean; since: number; cut?: number }
@@ -30,10 +30,13 @@ function ShareForm({ s, taken, ship, libs, done, onClose, onPreview }: { s: Shar
   const [who, setWho] = useState(s?.ship ?? '')
   const [lim, setLim] = useState<Limits>(s?.limits ?? NO_LIMITS)
   const [comet, setComet] = useState(s?.comet ?? false)
-  const { busy, run } = useAct()
+  const { busy, run, err } = useAct()
   const name = who.trim()
   const has = !s && taken.includes(name) // saving would replace that share and its limits
-  const good = SHIP.test(name) && name !== ship && !has
+  const refs = useLibRefs(ship, libs)
+  const chosen = lim.libs === null || !!lim.libs.length || !!lim.items.length // an empty share invites with nothing in it
+  const named = SHIP.test(name) && name !== ship && !has
+  const good = named && chosen
   const save = (e: Event) => {
     e.preventDefault()
     run(async () => { await adm('/shares/' + enc(name), 'PUT', { limits: lim, comet }); forget(); done() }, 'Share saved')
@@ -43,11 +46,14 @@ function ShareForm({ s, taken, ship, libs, done, onClose, onPreview }: { s: Shar
       <form class="stack" onSubmit={save}>
         <h2>{s ? 'Share with ' + s.ship : 'Share with a ship'}</h2>
         {!s && <Field label="Ship name" help="For example ~sampel-palnet. They get an invitation and choose whether to accept.">
-          <input data-autofocus value={who} placeholder="~sampel-palnet" autocapitalize="off" autocomplete="off" spellcheck={false} onInput={e => setWho(e.currentTarget.value)} aria-invalid={!!name && !good} />
+          <input data-autofocus value={who} placeholder="~sampel-palnet" autocapitalize="off" autocomplete="off" spellcheck={false} onInput={e => setWho(e.currentTarget.value)} aria-invalid={!!name && !named} />
         </Field>}
-        {name && !good && <p class="err" role="alert">{name === ship ? 'That is your own ship.' : has ? 'You already share with this ship. Edit that share instead.' : 'That is not a ship name. It starts with ~ and has lowercase letters and dashes.'}</p>}
+        {name && !named && <p class="err" role="alert">{name === ship ? 'That is your own ship.' : has ? 'You already share with this ship. Edit that share instead.' : 'That is not a ship name. It starts with ~ and has lowercase letters and dashes.'}</p>}
         <Switch label="They may be a comet" on={comet} onChange={setComet} help="A comet is a ship with no known owner. Off keeps strangers out. On gives a comet a ticket to watch." />
-        <LimitsForm share value={lim} onChange={setLim} libs={useLibRefs(ship, libs)} />
+        <LimitsForm share value={lim} onChange={setLim} libs={refs} />
+        {!chosen && <p class="help">Choose at least one library or title.</p>}
+        {chosen && <p class="help summary">This share: {describe(lim, Object.fromEntries(refs.map(l => [l.ref, l.name])))}.</p>}
+        <Fail err={err} />
         <div class="row-btns">
           {s && !ALONE && <button type="button" class="btn" onClick={() => onPreview(s.ship)}>Preview what they see</button>}
           <button type="button" class="btn" onClick={onClose}>Cancel</button>
@@ -63,6 +69,7 @@ export function Sharing({ ship }: { ship: string }) {
   const given = useApi<Share[]>('/api/admin/shares')
   const got = useApi<Friend[]>('/api/admin/friends')
   const libs = useApi<Lib[]>('/api/admin/libraries').data
+  const wire = useApi<{ wire: string | null }>('/api/admin/status').data?.wire
   const [form, setForm] = useState<Share | null | 'new'>(null)
   const [look, setLook] = useState<string | null>(null)
   const [del, setDel] = useState<Share | Friend | null>(null)
@@ -75,6 +82,7 @@ export function Sharing({ ship }: { ship: string }) {
       <section aria-labelledby="h-given">
         <Head title="Shares you give" id="h-given"><button class="btn primary" data-autofocus onClick={() => setForm('new')}>Share with a ship</button></Head>
         <p class="muted lede">A share lets another ship watch part of your library. You choose what, and you can end it at any time.</p>
+        {wire !== undefined && wire !== 'ok' && <p class="muted lede">Streaming to other ships is not set up on this ship. Only needed to share with other ships. See Status.</p>}
         {given.error && !given.data && <Err e={given.error} retry={given.reload} />}
         {given.data && !given.data.length && <Empty>You are not sharing with anyone.</Empty>}
         <ul class="cards">

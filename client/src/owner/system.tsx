@@ -74,8 +74,8 @@ export function SettingsPage() {
           <Menu label="Video encoder" text={ENCODERS.find(o => o.value === f.encoder)?.label ?? f.encoder} value={f.encoder} options={ENCODERS} onPick={encoder => setMine({ ...mine, encoder })} />
           <span class="help">What converts video that a screen cannot play as it is. Automatic picks the best one that works.</span>
         </div>
-        <Switch label="Look up titles on TMDB" on={f.tmdb && f.tmdbKey} disabled={!f.tmdbKey} onChange={tmdb => setMine({ ...mine, tmdb })}
-          help={f.tmdbKey ? 'On: titles you scan are sent to TMDB to find pictures and summaries, never age ratings. Off: nothing leaves this machine, and what was found is removed. This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.' : 'There is no TMDB key in the gateway config file, so this cannot be switched on. Nothing leaves this machine.'} />
+        <Switch label="Look up posters and descriptions online (TMDB)" on={f.tmdb && f.tmdbKey} disabled={!f.tmdbKey} onChange={tmdb => setMine({ ...mine, tmdb })}
+          help={f.tmdbKey ? 'On: titles you scan are sent to TMDB (an online film database) to find pictures and summaries, never age ratings. Off: nothing leaves this machine, and what was found is removed. This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.' : 'Needs a key set in the config file, so this cannot be switched on yet. Nothing leaves this machine.'} />
         <div class="row-btns"><button class="btn primary" disabled={busy || !(f.cacheGiB >= 1)}><Busy on={busy}>Save settings</Busy></button></div>
       </form>
     </section>
@@ -85,8 +85,8 @@ export function SettingsPage() {
 export function StatusPage() {
   const { data: s, error, reload } = useApi<Status>('/api/admin/status')
   useRestore(!!s)
-  const row = (k: string, ok: boolean, text: string, fix?: string) => (
-    <li class="st" key={k}><span class={'dot ' + (ok ? 'ok' : 'bad')} aria-hidden="true" /><div><b>{k}</b><p class="muted">{ok ? text : fix}</p></div><span class="sr">{ok ? 'Working' : 'Missing'}</span></li>
+  const row = (k: string, ok: boolean, text: string, fix?: string, optional?: boolean) => (
+    <li class="st" key={k}><span class={'dot ' + (ok ? 'ok' : optional ? 'off' : 'bad')} aria-hidden="true" /><div><b>{k}</b><p class="muted">{ok ? text : fix}</p></div><span class="sr">{ok ? 'Working' : optional ? 'Not used' : 'Missing'}</span></li>
   )
   return (
     <section aria-labelledby="h-sta">
@@ -96,7 +96,7 @@ export function StatusPage() {
         <ul class="cards statuslist">
           {row('Ship', s.ship.up, `${s.ship.name} is running.`, `${s.ship.name} is not answering. Start it, then refresh.`)}
           {row('Kinora agent', !!s.agent, s.agent ? `Version ${s.agent.version}, revision ${s.agent.rev}.` : '', 'The Kinora agent does not answer. Install the kinora desk on your ship.')}
-          {row('Streaming between ships', s.wire === 'ok', 'Films and music can go to and come from other ships.', `${s.wire === 'no-wire' ? 'The ship runs without --blob-wire.' : s.wire === 'no-blob' ? 'The ship does not run the blob build of Vere.' : 'The ship did not say if it can stream.'} You can watch your own films and hear your own music, and nothing goes to or comes from other ships.`)}
+          {row('Streaming between ships', s.wire === 'ok', 'Films and music can go to and come from other ships.', `${s.wire === 'no-wire' ? 'The ship runs without --blob-wire.' : s.wire === 'no-blob' ? 'The ship does not run the blob build of Vere.' : 'The ship did not say if it can stream.'} You can watch your own films and hear your own music, and nothing goes to or comes from other ships. This is only needed to share with other ships.`, true)}
           {row('ffmpeg', !!s.ffmpeg, s.ffmpeg ?? '', 'ffmpeg is not installed, or not on the PATH. Without it Kinora cannot read or convert video or music.')}
           {row('Encoder', true, s.encoder === 'auto' ? 'Automatic' : s.encoder)}
           {row('Disk', !!s.disk, s.disk ? `${size(s.disk.free)} free of ${size(s.disk.total)}.` : '', 'The disk of the gateway data folder cannot be read.')}

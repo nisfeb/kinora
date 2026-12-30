@@ -2,7 +2,7 @@ import './owner.css'
 import { useState } from 'preact/hooks'
 import { Detail, forget } from '../api'
 import { toast } from '../ui'
-import { adm, Busy, enc, Field, Modal, useAct } from './common'
+import { adm, Busy, enc, Fail, Field, Modal, useAct } from './common'
 import { Labels } from './limits'
 
 // Fields that are left empty stay as they are: the gateway reads an empty value as "not edited".
@@ -14,7 +14,7 @@ export function ItemEdit({ d, onClose }: { d: Detail & { labels?: string[] }; on
   const [labels, setLabels] = useState<string[]>(d.labels ?? [])
   const [genres, setGenres] = useState<string[]>(d.genres)
   const [summary, setSummary] = useState(d.summary)
-  const { busy, run } = useAct()
+  const { busy, run, err } = useAct()
   const y = year.trim() ? Number(year) : null
   const yearBad = y !== null && !(Number.isInteger(y) && y >= 1800 && y <= 2200)
   const save = (e: Event) => {
@@ -37,6 +37,7 @@ export function ItemEdit({ d, onClose }: { d: Detail & { labels?: string[] }; on
         <Labels label="Labels" help="Words you choose, separated by commas. Profiles and shares can allow or block them." value={labels} onChange={setLabels} />
         <Labels label="Genres" help="Separated by commas." value={genres} onChange={setGenres} />
         <Field label="Summary"><textarea rows={4} value={summary} maxLength={10000} onInput={e => setSummary(e.currentTarget.value)} /></Field>
+        <Fail err={err} />
         <div class="row-btns">
           <button type="button" class="btn" onClick={onClose}>Cancel</button>
           <button class="btn primary" disabled={busy || !title.trim() || yearBad}><Busy on={busy}>Save</Busy></button>

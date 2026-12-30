@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
-import { api, Card } from '../api'
+import { api, Card, SHIP } from '../api'
 import { Icon, Menu } from '../ui'
-import { Field, Lib, Switch } from './common'
+import { Field, Lib, Switch, when } from './common'
 
 // The limits of docs/API.md section 1. One form serves a profile and a share.
 export type Limits = {
@@ -74,6 +74,8 @@ export function LimitsForm({ value: v, onChange, libs, share }: { value: Limits;
         </div>
       )}
       {share && <Titles value={v.items} onChange={items => set({ items })} />}
+      {share && SHIP ? <p class="help">Age ratings, labels and downloads need the Kinora gateway, so they are not offered here.</p> : (
+        <>
       <Switch label="Limit by age rating" on={v.age !== null} onChange={on => set({ age: on ? 12 : null })}
         help="Titles rated for older viewers than the age below are hidden. With an age limit, titles that have no rating are hidden as well, unless you allow them." />
       {v.age !== null && <Field label="Highest age that may be shown"><input type="number" required min={0} max={99} step={1} inputMode="numeric" value={v.age} onInput={e => { const n = e.currentTarget.valueAsNumber; if (Number.isInteger(n) && n >= 0 && n <= 99) set({ age: n }) }} /></Field>}
@@ -82,13 +84,15 @@ export function LimitsForm({ value: v, onChange, libs, share }: { value: Limits;
       <Labels label="Allowed labels" help="Leave empty to allow every title. If you list labels, a title must have at least one of them to be shown. Separate with commas." value={v.allow} onChange={allow => set({ allow })} />
       <Labels label="Blocked labels" help="A title with any of these labels is hidden, whatever its other labels. Separate with commas." value={v.block} onChange={block => set({ block })} />
       <Switch label="Allow downloads" on={v.downloads} onChange={downloads => set({ downloads })} help="Lets them save a copy of a title to their own device." />
+        </>
+      )}
       {share && (
         <>
           <div class="field">
             <span class="lab" id="h-lab">Highest video quality</span>
             <Menu label="Highest video quality" text={v.height ? v.height + 'p' : 'Any'} value={v.height}
               options={HEIGHTS.map(h => ({ value: h, label: h ? h + 'p' : 'Any' }))} onPick={height => set({ height })} />
-            <span class="help">Caps the picture size of what they stream. Lower is easier on your upload.</span>
+            <span class="help">{SHIP ? 'Films taller than this are refused. Without the gateway, nothing is scaled down.' : 'Caps the picture size of what they stream. Lower is easier on your upload.'}</span>
           </div>
           <Field label="Streams at once" help="How many things they may watch at the same time. Empty means no limit.">
             <input type="number" min={1} max={100} step={1} inputMode="numeric" value={v.streams ?? ''} placeholder="No limit"
@@ -97,7 +101,7 @@ export function LimitsForm({ value: v, onChange, libs, share }: { value: Limits;
           <div class="field">
             <span class="lab">Share ends</span>
             <Menu label="Share ends" text={endOpts.find(o => o.value === ends)?.label || 'Never'} value={ends} options={endOpts} onPick={pickEnd} />
-            <span class="help">After this time they lose access by themselves. You can end it sooner by revoking the share.</span>
+            <span class="help">{v.until ? `Ends ${when(v.until)}. ` : ''}After this time they lose access by themselves. You can end it sooner by revoking the share.</span>
           </div>
         </>
       )}

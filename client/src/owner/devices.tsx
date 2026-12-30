@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks'
 import { useApi } from '../api'
 import { useRestore } from '../focus'
-import { adm, Busy, Confirm, Empty, enc, Err, Field, Head, Modal, Prof, Switch, useAct, when } from './common'
+import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Modal, Prof, Switch, useAct, when } from './common'
 
 type Device = { id: string; name: string; owner: boolean; profiles: string[]; profile: string | null; created: number; seen: number }
 
@@ -9,7 +9,7 @@ function Pair({ profiles, done, onClose }: { profiles: Prof[]; done: () => void;
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [ids, setIds] = useState<string[]>([])
-  const { busy, run } = useAct()
+  const { busy, run, err } = useAct()
   const managed = profiles.filter(p => !p.owner)
   const ok = /^[A-Za-z0-9]{6}$/.test(code.trim()) && name.trim() && ids.length
   const save = (e: Event) => { e.preventDefault(); run(async () => { await adm('/pair', 'POST', { code: code.trim(), name: name.trim(), profiles: ids }); done() }, 'Device paired') }
@@ -25,6 +25,7 @@ function Pair({ profiles, done, onClose }: { profiles: Prof[]; done: () => void;
           {managed.map(p => <Switch key={p.id} label={p.name} on={ids.includes(p.id)} onChange={on => setIds(on ? [...ids, p.id] : ids.filter(x => x !== p.id))} />)}
           {!managed.length && <p class="err">There are no profiles to give. Add a profile first. A paired device never gets the owner profile.</p>}
         </div>
+        <Fail err={err} />
         <div class="row-btns">
           <button type="button" class="btn" onClick={onClose}>Cancel</button>
           <button class="btn primary" disabled={busy || !ok}><Busy on={busy}>Pair device</Busy></button>
@@ -61,7 +62,7 @@ export function Devices({ me }: { me: { device?: { id: string } | null } }) {
         ))}
       </ul>
       {pair && <Pair profiles={profiles.data ?? []} onClose={() => setPair(false)} done={() => { setPair(false); reload(); setTimeout(reload, 3000) }} />}
-      {del && <Confirm title={'Remove ' + del.name + '?'} yes="Remove device" busy={busy} onNo={() => setDel(null)}
+      {del && <Confirm title={'Remove ' + (del.name === 'This device' ? 'this device' : del.name) + '?'} yes="Remove device" busy={busy} onNo={() => setDel(null)}
         text={del.id === me.device?.id ? 'This is the device you are using. You will be signed out.' : 'It is signed out at once. It can pair again with a new code.'}
         onYes={() => run(async () => { await adm('/devices/' + enc(del.id), 'DELETE'); setDel(null); reload() }, 'Device removed')} />}
     </section>

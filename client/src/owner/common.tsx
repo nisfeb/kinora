@@ -11,17 +11,21 @@ export type Lib = { lid: string; name: string; kind: 'movie' | 'show' | 'music';
 export type Prof = { id: string; name: string; color: string; owner: boolean; pin: boolean; limits: import('./limits').Limits }
 
 // Runs one action. The busy flag is set before the first await, so a tap shows
-// its answer at once, and an error is said in words and keeps the form open.
+// its answer at once, and an error is said in words, in a toast and in `err`, and keeps the form open.
 export function useAct() {
   const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
   const run = async (f: () => Promise<unknown>, done?: string) => {
-    setBusy(true)
+    setBusy(true); setErr('')
     try { await f(); if (done) toast(done); return true }
-    catch (e) { toast((e as Error).message); return false }
+    catch (e) { toast((e as Error).message); setErr((e as Error).message); return false }
     finally { setBusy(false) }
   }
-  return { busy, run }
+  return { busy, run, err }
 }
+
+// The last error of useAct, kept in the form until the next try.
+export const Fail = ({ err }: { err: string }) => (err ? <p class="err" role="alert">{err}</p> : null)
 
 export const Busy = ({ on, children }: { on: boolean; children: ComponentChildren }) => <>{on && <span class="spin" aria-hidden="true" />}{children}</>
 

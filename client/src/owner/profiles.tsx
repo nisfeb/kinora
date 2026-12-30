@@ -2,18 +2,18 @@ import { useState } from 'preact/hooks'
 import { forget, useApi } from '../api'
 import { useRestore } from '../focus'
 import { Avatar } from '../ui'
-import { adm, Busy, Confirm, Empty, enc, Err, Field, Head, Lib, Modal, Prof, useAct } from './common'
+import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, Prof, useAct } from './common'
 import { describe, everything, Limits, LimitsForm, useLibRefs } from './limits'
 
 const COLOURS = ['#c9733a', '#4f7cac', '#7a6a9c', '#4c9a78', '#b5546b', '#c2a13b', '#5f8f9e', '#8a8f98']
 
-function ProfileForm({ p, ship, libs, done, onClose }: { p: Prof | null; ship: string; libs: Lib[] | undefined; done: () => void; onClose: () => void }) {
+function ProfileForm({ p, ship, libs, used, done, onClose }: { p: Prof | null; ship: string; libs: Lib[] | undefined; used: string[]; done: () => void; onClose: () => void }) {
   const [name, setName] = useState(p?.name ?? '')
-  const [color, setColor] = useState(p?.color ?? COLOURS[1])
+  const [color, setColor] = useState(p?.color ?? COLOURS.find(c => !used.includes(c)) ?? COLOURS[1])
   const [lim, setLim] = useState<Limits>(p?.limits ?? everything)
   const [pin, setPin] = useState<'keep' | 'set' | 'clear'>('keep')
   const [pinText, setPinText] = useState('')
-  const { busy, run } = useAct()
+  const { busy, run, err } = useAct()
   const colours = COLOURS.includes(color) ? COLOURS : [color, ...COLOURS]
   const owner = !!p?.owner
   const pinBad = pin === 'set' && !/^\d{4,8}$/.test(pinText)
@@ -59,6 +59,7 @@ function ProfileForm({ p, ship, libs, done, onClose }: { p: Prof | null; ship: s
             <LimitsForm value={lim} onChange={setLim} libs={useLibRefs(ship, libs)} />
           </>
         )}
+        <Fail err={err} />
         <div class="row-btns">
           <button type="button" class="btn" onClick={onClose}>Cancel</button>
           <button class="btn primary" disabled={busy || !name.trim() || pinBad}><Busy on={busy}>Save</Busy></button>
@@ -97,7 +98,7 @@ export function Profiles({ ship }: { ship: string }) {
           </li>
         ))}
       </ul>
-      {form && <ProfileForm p={form === 'new' ? null : form} ship={ship} libs={libs} onClose={() => setForm(null)} done={() => { setForm(null); reload() }} />}
+      {form && <ProfileForm p={form === 'new' ? null : form} ship={ship} libs={libs} used={(data ?? []).map(x => x.color)} onClose={() => setForm(null)} done={() => { setForm(null); reload() }} />}
       {del && <Confirm title={'Delete ' + del.name + '?'} yes="Delete profile" busy={busy} onNo={() => setDel(null)}
         text="Its watch history, watchlist and playlists are deleted, and devices can no longer use it. This cannot be undone."
         onYes={() => run(async () => { await adm('/profiles/' + enc(del.id), 'DELETE'); forget(); setDel(null); reload() }, 'Profile deleted')} />}

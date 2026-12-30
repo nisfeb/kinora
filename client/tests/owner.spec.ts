@@ -409,6 +409,43 @@ test.describe('owner dialogs, found by the hunt', () => {
     expect(btn.width).toBeLessThan(row.width * 0.2)
   })
 
+  test('U13 a share with nothing chosen cannot be saved', async ({ page }) => {
+    await go(page, 'sharing')
+    await page.getByRole('button', { name: 'Share with a ship' }).click()
+    const dlg = page.getByRole('dialog', { name: 'Share with a ship' })
+    await dlg.getByLabel('Ship name').fill('~zod')
+    await expect(dlg.getByRole('button', { name: 'Save share' })).toBeDisabled()
+    await expect(dlg.getByText('Choose at least one library or title.')).toBeVisible()
+    await dlg.getByRole('switch', { name: 'Movies' }).click()
+    await expect(dlg.getByRole('button', { name: 'Save share' })).toBeEnabled()
+    await expect(dlg.getByText('Choose at least one library or title.')).toHaveCount(0)
+  })
+
+  test('U14 the share form shows the end date and a summary', async ({ page }) => {
+    await go(page, 'sharing')
+    await page.getByRole('button', { name: 'Share with a ship' }).click()
+    const dlg = page.getByRole('dialog', { name: 'Share with a ship' })
+    await dlg.getByLabel('Ship name').fill('~zod')
+    await dlg.getByRole('switch', { name: 'Movies' }).click()
+    await dlg.getByRole('button', { name: 'Share ends' }).click()
+    await page.getByRole('menuitemradio', { name: 'In 1 week' }).click()
+    const day = await page.evaluate(() => new Date(Date.now() + 7 * 86400000).toLocaleString([], { dateStyle: 'medium' }))
+    await expect(dlg.getByText(new RegExp('^Ends ' + day))).toBeVisible()
+    await expect(dlg.locator('.summary')).toContainText('Movies')
+  })
+
+  test('U17 a failed save stays in the dialog as an alert', async ({ page }) => {
+    await page.route('**/api/admin/profiles', r => r.request().method() === 'POST' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }) : r.fallback())
+    await go(page, 'profiles')
+    await page.getByRole('button', { name: 'Add a profile' }).click()
+    const dlg = page.getByRole('dialog', { name: 'Add a profile' })
+    await dlg.getByLabel('Name').fill('Alex')
+    await dlg.getByRole('button', { name: 'Save' }).click()
+    await expect(dlg.getByRole('alert')).toBeVisible()
+    await page.waitForTimeout(4500)
+    await expect(dlg.getByRole('alert')).toBeVisible()
+  })
+
   test('U39 a scan says it is loading, and keeps its problems in a disclosure', async ({ page }) => {
     await page.route('**/api/admin/scan', async r => { if (r.request().method() === 'GET') await new Promise(f => setTimeout(f, 1500)); await r.fallback() })
     await go(page, 'libraries')
@@ -420,6 +457,37 @@ test.describe('owner dialogs, found by the hunt', () => {
     await expect(probs.locator('details')).toHaveCount(1, { timeout: 10000 })
     await expect(probs.locator('details')).toHaveJSProperty('open', false)
     await expect(page.locator('.panel[data-scan=idle]')).toContainText('Last scan')
+  })
+
+  test('U40 a ship without streaming is not shown as broken', async ({ page }) => {
+    await page.route('**/api/admin/status', async r => { const j = await (await r.fetch()).json(); await r.fulfill({ json: { ...j, wire: 'no-wire' } }) })
+    await go(page, 'status')
+    const row = page.locator('.st', { hasText: 'Streaming between ships' })
+    await expect(row.locator('.dot')).not.toHaveClass(/bad/)
+    await expect(row.locator('.sr')).toHaveText('Not used')
+    await go(page, 'sharing')
+    await expect(page.getByText('Streaming to other ships is not set up')).toBeVisible()
+  })
+
+  test('U42 the settings speak plainly', async ({ page }) => {
+    await go(page, 'settings')
+    await expect(page.getByText('Needs a key set in the config file')).toBeVisible()
+  })
+
+  test('U44 a new profile gets a colour that is not used yet, and a device title reads well', async ({ page }) => {
+    await go(page, 'profiles')
+    const used = await page.locator('.oc .avatar').evaluateAll(e => e.map(x => getComputedStyle(x).backgroundColor))
+    await page.getByRole('button', { name: 'Add a profile' }).click()
+    const dlg = page.getByRole('dialog', { name: 'Add a profile' })
+    const on = await dlg.locator('.swatch[aria-checked=true]').evaluate(e => getComputedStyle(e).backgroundColor)
+    expect(used).not.toContain(on)
+    await page.keyboard.press('Escape')
+    await page.request.post('/api/login', { headers: H, data: { code: CODE, name: 'This device' } })
+    await page.request.post('/api/profile', { headers: H, data: { id: 'owner' } })
+    await go(page, 'devices')
+    await page.reload()
+    await page.getByRole('button', { name: 'Remove This device' }).first().click()
+    await expect(page.getByRole('alertdialog', { name: 'Remove this device?' })).toBeVisible()
   })
 
   test('U68 Scan all now is off while there is no library', async ({ page }) => {
