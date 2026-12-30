@@ -1155,3 +1155,14 @@ test('G17 a name that is not UTF-8 is reported, not dropped without a word', asy
   assert.match(st.errors[0], /not valid UTF-8/);
 });
 
+test('G23 subtitle names with a language name or a region give a language', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('Film (2001).mkv');
+  for (const n of ['English.srt', 'pt-BR.srt', 'zh-Hans.ass', 'fr.forced.srt', 'Directors Cut.srt']) s.put(`Film (2001).${n}`);
+  await s.scanner.scan('l');
+  const subs = JSON.parse(s.db.prepare('SELECT subs FROM files').get().subs);
+  assert.deepEqual(subs.map((x) => [x.path.slice(11), x.lang, x.title]), [
+    ['.Directors Cut.srt', '', ''], ['.English.srt', '', 'English'], ['.fr.forced.srt', 'fr', ''], ['.pt-BR.srt', 'pt-br', ''], ['.zh-Hans.ass', 'zh-hans', ''],
+  ]);
+});

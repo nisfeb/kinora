@@ -203,9 +203,13 @@ function subsFor(base, rec, others) {
   const longer = others.map((o) => `${fold(o)}.`).filter((o) => o.length > pre.length && o.startsWith(pre));
   return (rec?.subs ?? []).filter((n) => fold(n).startsWith(pre) && !longer.some((o) => fold(n).startsWith(o))).sort().map((n) => {
     const nn = n.normalize('NFC');
-    const tokens = nn.slice(pre.length, nn.lastIndexOf('.')).toLowerCase().split('.');
-    const lang = tokens.find((t) => /^[a-z]{2,3}$/.test(t) && !['forced', 'sdh', 'hi', 'cc'].includes(t)) ?? '';
-    return { path: n, lang, title: '', codec: extname(n).slice(1).toLowerCase(), forced: tokens.includes('forced'), default: false, kind: 'text' };
+    const words = nn.slice(pre.length, nn.lastIndexOf('.')).split('.');
+    const tokens = words.map((w) => w.toLowerCase());
+    // a code such as en, deu, pt-br or zh-hans. A language name such as English is the title.
+    const flag = (t) => ['forced', 'sdh', 'hi', 'cc', 'default'].includes(t);
+    const lang = tokens.find((t) => /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/.test(t) && !flag(t)) ?? '';
+    const title = lang ? '' : words.find((w) => /^[a-z]{4,}$/i.test(w) && !flag(w.toLowerCase())) ?? '';
+    return { path: n, lang, title, codec: extname(n).slice(1).toLowerCase(), forced: tokens.includes('forced'), default: false, kind: 'text' };
   });
 }
 
