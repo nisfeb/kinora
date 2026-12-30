@@ -82,6 +82,8 @@ const many = (n, name, max, cap) =>
 // unknown the whole is kept as it is, so that it stays unknown and nothing is let through.
 export function cert(s) {
   s = s.replace(/^rated\s+/i, '').trim();
+  const lead = /^(\S{1,8})\s+for\s/i.exec(s)?.[1]; // "R for language": the words after the rating are only a reason
+  if (lead && ageOf(lead) !== null) s = lead;
   if (ageOf(s) === null) return ageOf(s.slice(0, 24)) === null ? s.slice(0, 24) : '?';
   const top = s.split(/[/,;|]/).reduce((a, b) => (ageOf(b) > ageOf(a) ? b : a));
   return top.split(':').pop().trim().replace(/^rated\s+/i, '').slice(0, 24);
@@ -115,7 +117,7 @@ export function parseNfo(text) {
     year,
     rating: cert(one(n, 'mpaa') || one(n, 'certification')),
     genres: many(n, 'genre', 100, 20),
-    labels: many(n, 'tag', 100, 50),
+    labels: many(n, 'tag', 100, 200),
     collections: set ? [one(set, 'name') || clip(set.text, 100)].filter(Boolean) : [],
     people: people.slice(0, 60),
     studio: one(n, 'studio') || one(n, 'label'),

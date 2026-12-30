@@ -88,5 +88,17 @@ test('a certificate with several parts keeps the strictest one, and an unknown p
   assert.equal(rated('Rated R|UK:12'), 'R');
   assert.equal(rated('United States:PG | Germany:FSK 16'), 'FSK 16');
   assert.equal(rated('US:R'), 'R');
-  for (const s of ['US:R:G', 'US:R / G / nonsense', 'nonsense|G', `PG${' '.repeat(30)}x`, 'Rated R for strong language and G']) assert.equal(ageOf(rated(s)), null, s);
+  for (const s of ['US:R:G', 'US:R / G / nonsense', 'nonsense|G', `PG${' '.repeat(30)}x`, 'Rated Banana for strong language']) assert.equal(ageOf(rated(s)), null, s);
+});
+
+test('long Kodi text after a known rating keeps only the rating', () => {
+  const rated = (s) => parseNfo(`<movie><title>x</title><mpaa>${s}</mpaa></movie>`).rating;
+  assert.equal(rated('Rated R for language'), 'R');
+  assert.equal(rated('Rated PG-13 for intense violence'), 'PG-13');
+  assert.equal(rated('Rated R for strong language and G'), 'R');
+});
+
+test('every tag up to the edit form limit is kept', () => {
+  const tags = Array.from({ length: 60 }, (_, i) => `<tag>${i === 55 ? 'gore' : 't' + i}</tag>`).join('');
+  assert.ok(parseNfo(`<movie><title>x</title>${tags}</movie>`).labels.includes('gore'));
 });
