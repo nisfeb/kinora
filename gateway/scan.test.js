@@ -1097,6 +1097,26 @@ test('F15 an album keeps its id when a track changes the most common year', asyn
   assert.deepEqual(s.kids(s.of('album')[0]).map((k) => k.id).slice(0, 2), tracks);
 });
 
+test('G8 an nfo in UTF-16 is read, and one that cannot be read is reported', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  const text = '<movie><title>Wide</title><mpaa>R</mpaa><tag>gore</tag></movie>';
+  s.put('Wide (2001).mkv');
+  writeFileSync(join(s.root, 'Wide (2001).nfo'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]));
+  s.put('Big (2002).mkv');
+  s.put('Big (2002).nfo', `<movie><title>Big</title><mpaa>R</mpaa><plot>${'x'.repeat(300000)}</plot></movie>`);
+  s.put('Broken (2003).mkv');
+  s.put('Broken (2003).nfo', '<html><body>not an nfo</body></html>');
+  s.put('Scene (2004).mkv');
+  s.put('Scene (2004).nfo', 'ASCII art of a release group');
+  const st = await s.scanner.scan('l');
+  assert.equal(s.byTitle('Wide').rating, 'R');
+  assert.deepEqual(s.byTitle('Wide').labels, ['gore']);
+  assert.equal(st.errors.length, 2);
+  assert.match(st.errors.join('\n'), /Big \(2002\)\.nfo: .*too big/);
+  assert.match(st.errors.join('\n'), /Broken \(2003\)\.nfo: /);
+});
+
 test('G10 a zero-width non-joiner and joiner stay in a music title', async (t) => {
   const s = music({ 'a/b/01.flac': { title: 'می\u200cخواهم \u0915\u094d\u200d\u0937', artist: 'A', album: 'B', track: '1' } });
   t.after(s.done);

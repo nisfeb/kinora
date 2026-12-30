@@ -158,14 +158,21 @@ async function walk(root, kind, sig, { readdir, realpath, stat }) {
 
 // Reads at most MAX_NFO bytes of a regular file. A fifo or a huge file gives null. A disk
 // error throws: without its NFO a film would lose its rating, and the labels that hide it.
-async function readNfo(path) {
+async function readNfo(path, bad) {
   let h;
   try {
     h = await fsp.open(path, constants.O_RDONLY | constants.O_NONBLOCK);
     if (!(await h.stat()).isFile()) return null;
     const buf = Buffer.alloc(MAX_NFO + 1);
     const { bytesRead } = await h.read(buf, 0, buf.length, 0);
-    return bytesRead > MAX_NFO ? null : parseNfo(buf.toString('utf8', 0, bytesRead));
+    if (bytesRead > MAX_NFO) return void bad?.('too big to read');
+    let text = buf.toString('utf8', 0, bytesRead);
+    // Notepad saves "Unicode" as UTF-16 with a mark
+    if (buf[0] === 0xff && buf[1] === 0xfe) text = buf.toString('utf16le', 2, bytesRead);
+    else if (buf[0] === 0xfe && buf[1] === 0xff) text = Buffer.from(buf.subarray(2, bytesRead - (bytesRead % 2))).swap16().toString('utf16le');
+    const n = parseNfo(text);
+    if (!n && text.trimStart().replace(/^\uFEFF/, '').startsWith('<')) bad?.('cannot be read as an NFO');
+    return n;
   } catch (e) {
     if (['ENOENT', 'ELOOP', 'EISDIR', 'ENXIO', 'ENOTDIR'].includes(e.code)) return null;
     throw e;
@@ -262,7 +269,7 @@ export class Scanner extends EventEmitter {
   }
 
   #err(msg) {
-    if (this.#st.errors.length < 100) this.#st.errors.push(msg);
+    if (this.#st.errors.length < 100 && !this.#st.errors.includes(msg)) this.#st.errors.push(msg);
   }
 
   #tick(force) {
@@ -349,7 +356,10 @@ export class Scanner extends EventEmitter {
     // 1. Look at the disk. Anything odd stops the scan before it can delete.
     const files = [];
     const dirs = new Map();
-    dirs.nfo = (p) => this.#io(roots.find((r) => p.startsWith(r + sep)), () => readNfo(p));
+    dirs.nfo = (p) => {
+      const root = roots.find((r) => p.startsWith(r + sep));
+      return this.#io(root, () => readNfo(p, (why) => this.#err(`${p.slice(root.length + 1)}: ${why}`)));
+    };
     const failed = [];
     for (const root of roots) {
       let w;
