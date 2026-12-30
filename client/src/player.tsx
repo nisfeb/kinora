@@ -39,6 +39,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   const { data: card, error: cardError } = useApi<Detail>('/api/items/' + ref0)
   const [phase, setPhase] = useState<'wait' | 'ask' | 'ok' | 'error'>('wait')
   const [err, setErr] = useState('')
+  const [retry, setRetry] = useState(true)
   const [s, setS] = useState<Session | null>(null)
   const [subSel, setSubSel] = useState<number | null>(null)
   const [shown, setShown] = useState(true)
@@ -80,13 +81,13 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   }
   // The end of this session. The server says why only once, so a player that went
   // on asking would hear 404 next and open the stream that the owner just stopped.
-  const fail = (msg: string) => {
+  const fail = (msg: string, can = true) => {
     const mm = m.current
     video.current?.pause()
     mm.gen++; mm.opening = false; mm.hls?.destroy(); mm.hls = null
     if (mm.sid) api(`/api/play/${mm.sid}`, { method: 'DELETE' }).catch(() => {})
     mm.sid = ''
-    setErr(msg); setPhase('error'); setShown(true)
+    setErr(msg); setRetry(can); setPhase('error'); setShown(true)
   }
 
   // Progress goes to the server every 30 seconds, on pause and on seek. The server
@@ -97,10 +98,12 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     return api(`/api/play/${sid}/progress`, { method: 'POST', body: { pos: Math.round(mm.pos * 1000), state } }).then(() => {}, (e: ApiError) => {
       // While another stream opens, the old one may already be gone, and that is no news. After the end nothing is missed until someone plays again.
       if (sid !== mm.sid || mm.opening) return
-      if (e.status === 403) fail(e.message)
+      if (e.status === 403) fail(e.message, canRetry(e))
       else if (e.status === 404 && !video.current?.ended) recover()
     })
   }
+  // A refusal that asking again cannot change. A stopped stream or a full house is not one.
+  const canRetry = (e: unknown) => !(e instanceof ApiError && (e.status === 404 || e.status === 501 || (e.status === 403 && e.code !== 'stopped' && e.code !== 'streams')))
   // A plain file says nothing about why it broke, so ask before opening it again.
   const broken = () => { const { sid, gen } = m.current; report('paused').then(() => { if (sid && sid === m.current.sid && gen === m.current.gen && !m.current.opening) recover() }) }
   // A session that vanished (server restart, expiry) is reopened where we were, a few times.
@@ -183,8 +186,8 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
       try { r = await api<Session>('/api/play', { method: 'POST', body: { ref: ref0, caps: capabilities(), ...pick, at: at && Math.round(at) } }); break }
       catch (e) {
         if (gen !== mm.gen) return
-        const again = !(e instanceof ApiError) || e.status === 503 || e.status === 0
-        if (!again || Date.now() > until) return fail((e as Error).message)
+        const wait = !(e instanceof ApiError) || e.status === 503 || e.status === 0
+        if (!wait || Date.now() > until) return fail(ref0.startsWith('~') && (e as ApiError).status === 404 ? 'This is not shared with you any more.' : (e as Error).message, canRetry(e))
         await new Promise(ok => setTimeout(ok, 1500))
         if (gen !== mm.gen) return
       }
@@ -478,7 +481,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
       {count !== null && nxt && (
         <Dialog class="upnext" label="Up next">
           <div class="up-art"><img src={img(nxt.art.thumb || nxt.art.backdrop || nxt.art.poster, 320)} alt="" /></div>
-          <div><small>Up next in {count}</small><b>{nxt.title}</b>
+          <div><small>Up next in {count} s</small><b>{nxt.title}</b>
             <div class="actions"><button class="btn primary" data-autofocus onClick={goNext}><Icon n="play" />Play now</button><button class="btn" onClick={() => setCount(null)}>Cancel</button></div>
           </div>
         </Dialog>

@@ -87,7 +87,23 @@ test('a revoked share shows an error with retry', async ({ page, request, mock }
   await request.post(mock.url + '/mock/revoke', { headers: { 'X-Kinora': '1' } })
   await page.keyboard.press('k')
   await expect(page.getByRole('alertdialog', { name: 'Playback problem' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /retry|try again/i })).toBeVisible()
+  // asking again cannot give the share back, so the way out is the one button
+  await expect(page.getByRole('button', { name: /retry|try again/i })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Go back' })).toBeFocused()
+})
+
+const refuse = (page: any, status: number, body: object) =>
+  page.route('**/api/play', (r: any) => (r.request().method() === 'POST' ? r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }) : r.fallback()))
+
+test('a title that is gone from another ship says so and offers no retry, a server error does', async ({ page }) => {
+  await refuse(page, 404, { error: 'missing', message: 'There is no such title.' })
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect(page.getByRole('alert')).toHaveText('This is not shared with you any more.')
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+  await page.unroute('**/api/play')
+  await refuse(page, 500, { error: 'error', message: 'Something broke.' })
+  await page.goto(play('~fed:orchard', '?at=0'))
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
 })
 
 for (const [kind, ref] of [['hls', '~fed:vesper'], ['a plain file', '~fed:orchard']])

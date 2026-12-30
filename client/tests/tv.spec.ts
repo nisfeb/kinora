@@ -107,3 +107,4 @@ test('details that arrive late do not take the focus from someone who has moved 
   await page.waitForTimeout(200)
   await expect(later).toBeFocused()
 })
+
