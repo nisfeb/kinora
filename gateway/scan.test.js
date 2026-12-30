@@ -981,3 +981,22 @@ test('F44 a subtitle of a longer film name is not added to the shorter film', as
   assert.deepEqual(subs, [['Alien (1979).Directors Cut.mkv', ['Alien (1979).Directors Cut.en.srt']], ['Alien (1979).mkv', ['Alien (1979).en.srt']]]);
 });
 
+test('F15 an album keeps its id when a track changes the most common year', async (t) => {
+  const s = music({
+    'VA/Hits/01 a.flac': { title: 'A', artist: 'X', albumartist: 'VA', album: 'Hits', date: '1990' },
+    'VA/Hits/02 b.flac': { title: 'B', artist: 'Y', albumartist: 'VA', album: 'Hits', date: '1991' },
+  });
+  t.after(s.done);
+  s.put('VA/Hits/01 a.flac');
+  s.put('VA/Hits/02 b.flac');
+  await s.scanner.scan('l');
+  const [al] = s.of('album');
+  const tracks = s.kids(al).map((k) => k.id);
+  s.tags['VA/Hits/03 c.flac'] = { title: 'C', artist: 'Z', albumartist: 'VA', album: 'Hits', date: '1991' };
+  s.put('VA/Hits/03 c.flac');
+  s.tags['VA/Hits/04 d.flac'] = { title: 'D', artist: 'Z', albumartist: 'VA', album: 'Hits', date: '1991' };
+  s.put('VA/Hits/04 d.flac');
+  await s.scanner.scan('l');
+  assert.deepEqual(s.of('album').map((a) => a.id), [al.id]);
+  assert.deepEqual(s.kids(s.of('album')[0]).map((k) => k.id).slice(0, 2), tracks);
+});

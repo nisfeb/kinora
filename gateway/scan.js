@@ -504,8 +504,8 @@ export class Scanner extends EventEmitter {
     return wants;
   }
 
-  async #build(lid, kind, roots, rows, dirs, since) {
-    if (kind === 'music') return buildMusic(lid, roots, rows, dirs, since);
+  async #build(lid, kind, roots, rows, dirs, since, known) {
+    if (kind === 'music') return buildMusic(lid, roots, rows, dirs, since, known);
     const recs = new Map();
     const get = (iid, init) => {
       let r = recs.get(iid);
@@ -674,7 +674,7 @@ const VARIOUS = 'Various Artists';
 
 // Music: artists, albums and tracks, from the tags of the files first and the path second.
 // Each album is judged by its own files, so a change in another album never moves its ids.
-async function buildMusic(lid, roots, rows, dirs, since) {
+async function buildMusic(lid, roots, rows, dirs, since, known) {
   const files = [];
   for (const row of rows) {
     const root = roots.find((r) => row.path.startsWith(r + sep));
@@ -714,7 +714,12 @@ async function buildMusic(lid, roots, rows, dirs, since) {
     const artist = g.find((f) => f.albumArtist)?.albumArtist
       ?? (named.length && new Set(named.map(nk)).size === 1 ? named[0] : named.length ? VARIOUS : UNKNOWN);
     const year = most(g.map((f) => f.year).filter(Boolean));
-    const key = `b|${nk(artist)}|${nk(g[0].album)}|${year ?? ''}`;
+    // The year is part of the key. An album that was sent keeps the key of its year, or a track with
+    // another year could change the most common one and so every id of the album.
+    const keyOf = (q, y) => `b|${q(artist)}|${q(g[0].album)}|${y ?? ''}`;
+    const years = [...new Set([year, ...g.map((f) => f.year).filter(Boolean).sort()])];
+    let key = keyOf(nk, year);
+    outer: for (const y of years) for (const q of [nk, nkOld]) if (known.has(makeId(lid, keyOf(q, y)))) { key = keyOf(q, y); break outer; }
     const a = albums.get(key) ?? albums.set(key, { key, id: makeId(lid, key), artist, title: g[0].album, year, files: [] }).get(key);
     g.forEach((f) => (f.al = a, a.files.push(f)));
   }
