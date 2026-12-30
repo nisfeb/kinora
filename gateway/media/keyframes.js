@@ -6,6 +6,7 @@ import { exec, input } from './probe.js';
 import { boxes } from './fmp4.js';
 
 const MAX_TABLE = 64 << 20;
+const FULL_READ = (Number(process.env.KINORA_FULL_READ_MB) || Infinity) * 1e6; // for media on a slow or shared network link
 const MAX_SAMPLES = 5e6; // a film has well under a million frames
 
 async function readAt(fh, pos, len) {
@@ -247,6 +248,8 @@ export async function keyframes(path, info, signal) {
     } catch { // a file the fast reader does not understand goes to ffprobe
     }
   }
+  // Without its keyframes a film still plays. It is transcoded where it could have been copied.
+  if (info.size > FULL_READ) throw new Error('too big to read whole');
   return clean(await packets(path, info, signal), info);
 }
 
