@@ -5,8 +5,8 @@ The state of the bug hunt on the branch `fix/swarm`, started 2026-12-30, so that
 | Phase | State |
 |---|---|
 | 1. Find | 45 agents done, 85 claims. Permissions, library, playback, two modes and tests still gave new claims in round 5, so more rounds are running there |
-| 2. UI and speed | speed measured, people and audits running |
-| 3. Verify | F1 to F85, S1, S2 and S5 are checked. The UI findings are next |
+| 2. UI and speed | done, 69 findings (U1 to U69) after merging. U1 is S5 |
+| 3. Verify | F1 to F85, S1, S2 and S5 are checked. U2 to U69 are being checked |
 | 4. Fix | not started |
 
 ## Speed before any fix
@@ -42,13 +42,22 @@ What this says:
 - A film takes 1.4 to 3 s to start, and a far seek about 1.1 s.
 - A search takes about 0.3 s, of which 0.25 s is a fixed wait for a pause in the typing. On the slow line it takes up to 4.4 s.
 
+Without the gateway, on a real test ship with a few titles, measured by hand on a normal line: first cards 285 to 306, Films tab 30, All titles 280, title page 43, search about 450 after the last key.
+
+| Film, no gateway | First picture | Seek near/far/back |
+|---|---|---|
+| direct | 724 | 454/456/346 |
+| copied | 1221 | 292/745/30586 (S5) |
+| converted | 1374 | 406/393/342 |
+| direct, from a friend | 931 | |
+
 ## Findings from the measurements
 
 - **S1, high, reproduced.** The client sends the height of its screen as `caps.maxHeight` (`client/src/caps.ts`), and `decide` (`gateway/media/decide.js`) treats it as a hard limit. A laptop with a screen 900 or 768 pixels high makes the gateway re-encode every 1080p film that it could copy. That costs the owner's CPU, picture quality and time. With only the screen changed from 900 to 1080 pixels, at 100 titles, the first picture came after 391 ms instead of 1,868 ms and a far seek took 162 ms instead of 1,212 ms.
 - **S2, medium.** A converted film takes 2 to 3 s to start, because the first segment is a whole 6 s and is served only once it is complete.
 - **S3, medium.** Home jumps while it loads, with a layout shift of up to 0.16.
 - **S4, low.** Search always waits 250 ms after the last key (`client/src/search.tsx`).
-- **S5, high.** Without the gateway, a second seek within about a second of the first freezes a copied or converted film for 30 s. The media driver is the suspect: an abandoned request and the new one take turns killing each other's encoder until the old one times out.
+- **S5, high, reproduced.** Without the gateway, a second seek within about a second of the first freezes a copied or converted film for 30 s. The first seek takes 1.1 s, and the next two take 30.7 s and 30.8 s each time it is run. The cause is in the media driver (`pkg/vere/io/media.c`). A request for a piece that is not ready waits in a list, and every 100 ms each waiting request may point the encoder at its own piece. When the player gives up on a piece and asks for another, both stay in the list and kill each other's encoder until the older one times out.
 
 ## Claims from the finders
 
@@ -58,7 +67,7 @@ Each claim was checked by an agent that did not make it, and the ones marked hig
 |---|---|---|---|---|
 | F13 | confirmed | high | library | Gateway-less scan deletes every film of a library when its folder lists as empty (unmounted drive), and ids are lost |
 | F32 | confirmed | high | hoon-agents | kinora-web gives films random ids, so an emptied or unmounted library loses all watch history and edits |
-| S5 | one path traced, two unproven, reproduce first | high | media-driver | A second seek within about a second of another seek freezes playback for 30 s (copied and converted films) |
+| S5 | confirmed | high | media-driver | A second seek within about a second of another seek freezes playback for 30 s (copied and converted films) |
 | F1 | confirmed | medium | docs | README 'Update it' never rebuilds the ship's own app, so a no-gateway ship keeps the old web app |
 | F6 | confirmed | medium | client | Profile list in the avatar menu and the profile picker is never refreshed after owner edits |
 | F14 | confirmed | medium | library | Titles in kana, Indic and Thai scripts that differ only by a combining mark can get the same id and merge into one item |
