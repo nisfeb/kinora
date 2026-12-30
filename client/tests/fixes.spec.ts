@@ -694,3 +694,19 @@ for (const [what, hash, sk, ready, box] of [['library', '/#/all', '.grid .sk-car
     expect(Math.abs(b.y - a.y)).toBeLessThan(2)
     if (what === 'title page') expect(Math.abs(b.height - a.height)).toBeLessThan(2)
   })
+
+test('[U21] an episode opened from a card keeps its layout when the show art arrives', async ({ page }) => {
+  await owner(page)
+  await page.route('**/api/home', async r => {
+    const a = await r.fetch(), b = await a.json()
+    await r.fulfill({ response: a, json: { rows: b.rows.map((row: any) => ({ ...row, items: row.items.map((c: any) => ({ ...c, art: { thumb: c.art?.thumb } })) })) } })
+  })
+  await page.route('**/api/items/*', async r => { await new Promise(ok => setTimeout(ok, 1200)); await r.fallback() })
+  await page.goto('/#/')
+  await page.locator('.row:has(h2:text("Up next")) .card').first().click()
+  const item = page.locator('section.item')
+  await expect(item).toBeVisible()
+  await expect(item).not.toHaveClass(/plain/) // while it waits
+  await expect(page.locator('.crumbs')).toBeVisible()
+  await expect(item).not.toHaveClass(/plain/)
+})

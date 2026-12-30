@@ -62,6 +62,7 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
   const directors = d.people.filter(p => p.job === 'director').map(p => p.name)
   const cast = d.people.filter(p => p.job === 'actor')
   const loaded = !!(d.children || d.related || d.parents)
+  const waits = (d.kind === 'episode' || d.kind === 'season') && !d.parents // the show's art comes with the answer
 
   // Optimistic: flip at once, undo with a message if the server says no.
   const toggle = (k: 'later' | 'done') => {
@@ -79,7 +80,7 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
   const meta = [season && d.index != null ? `Season ${season.index} \u00b7 Episode ${d.index}` : '', d.year, d.duration ? (isTrack(d) ? fmtTime(d.duration) : fmtRun(d.duration)) : '', d.genres.slice(0, 3).join(', '), d.studio, d.height && (d.kind === 'movie' || d.kind === 'episode') ? (d.height >= 2160 ? '4K' : d.height + 'p') : ''].filter(Boolean)
 
   return (
-    <section class={'item' + (art.backdrop ? '' : ' plain') + (music ? ' sq' : '')}>
+    <section class={'item' + (art.backdrop || waits ? '' : ' plain') + (music ? ' sq' : '')}>
       <div class="backdrop" style={{ '--h': hue(d.title) }}>{art.backdrop && <img src={img(art.backdrop, 1600)} alt="" decoding="async" />}</div>
       <div class="info">
         <div class="poster"><Art c={{ ...d, art }} kind="poster" w={480} /></div>
