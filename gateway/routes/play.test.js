@@ -426,3 +426,20 @@ test('a file with two episodes is seen as both, once', async () => {
   await prog(13999, 'ended');
   assert.deepEqual(t.pokes.slice(2), [{ watched: { pid: 'p1', refs: ['~fed:secondepisode'], done: true } }]);
 });
+test('a player that reports every 30 s has each report saved', async () => {
+  const t = await build(mkv);
+  let now = Date.now();
+  mock.method(Date, 'now', () => now);
+  const { id } = await begin(t);
+  const prog = (pos) => t.r('POST', '/api/play/:id/progress')({ who: DEV, params: { id }, body: { pos, state: 'playing' } });
+  now += 30000;
+  await prog(1000);
+  for (let i = 2; i < 6; i++) {
+    now += 29990; // the ship took a moment to answer the last poke
+    await prog(i * 1000);
+  }
+  assert.equal(t.pokes.length, 5);
+  now += 10000;
+  await prog(9000);
+  assert.equal(t.pokes.length, 5, 'but not every few seconds');
+});

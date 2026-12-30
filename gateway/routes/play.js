@@ -13,7 +13,8 @@ import { interval } from '../media/thumbs.js';
 
 const REF = /^(~[a-z-]{3,60}):([a-z0-9]{8,32})$/;
 const ID = /^[0-9a-f]{32}$/;
-const POKE_MS = 30000, GAP_MS = 1000, FREED_MS = 3000;
+// the player reports every 30 s. The poke is noted when it ends, so the next report comes a few ms short of 30 s
+const POKE_MS = 28000, GAP_MS = 1000, FREED_MS = 3000;
 // A player reports every 30 s, even when paused, and a hidden tab at least every
 // minute. A tab that was killed sends no stop, and its slot on a friend's ship
 // must come free soon.
