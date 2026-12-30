@@ -414,7 +414,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
 
   return (
     <div class="playshell" ref={shell} data-hide={!shown || undefined} onPointerMove={poke}>
-      <video ref={video} playsInline preload="auto"
+      <video ref={video} aria-label={card?.title} playsInline preload="auto"
         onClick={() => (shown ? toggle() : poke())}
         onPlay={() => { sync(); setCount(null) }} onSeeking={() => { sync(); setCount(null) }} onPause={() => { sync(); if (!video.current!.ended && m.current.sid) report('paused') }}
         onTimeUpdate={sync} onProgress={sync} onDurationChange={sync} onRateChange={() => { if (!rm.on) setRate(video.current!.playbackRate) }} onVolumeChange={() => { sync(); localStorage.setItem(VOL, String(video.current!.volume)) }}
@@ -459,7 +459,8 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
           {play && play.heights.length > 1 && <Menu up icon="gear" label="Quality" value={m.current.pick.height} options={[{ value: null as number | null, label: 'Auto' }, ...play.heights.map(h => ({ value: h as number | null, label: h + 'p' }))]}
             onPick={h => open(m.current.pos * 1000, { height: h })} />}
           {play && play.versions.length > 1 && <Menu up icon="layers" label="Version" value={curVersion} options={play.versions.map(v => ({ value: v.n as number | null, label: `${v.height}p ${v.codec.toUpperCase()}` }))}
-            onPick={n => open(m.current.pos * 1000, { version: n })} />}
+            // the tracks are numbered by file, so those of the old one mean nothing in the new one
+            onPick={n => open(m.current.pos * 1000, { version: n, audio: null, sub: null })} />}
           {play && play.chapters.length > 0 && (steerOff ? <button class="btn round" disabled title={why} aria-label="Chapters"><Icon n="chapters" /></button> : <Menu up icon="chapters" label="Chapters" value={curChapter?.at ?? null} options={play.chapters.map(c => ({ value: c.at as number | null, label: `${fmtTime(c.at)}  ${c.title}` }))}
             onPick={n => seek((n ?? 0) / 1000)} />)}
           {rm.on ? <button class="btn round" disabled title="Everybody in a room plays at normal speed." aria-label="Speed"><Icon n="speed" /></button>
@@ -485,8 +486,8 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
         <div class="scrim"><Dialog label="Playback problem" role="alertdialog">
           <h2>Cannot play this</h2>
           <p class="err" role="alert">{err}</p>
-          <button class="btn primary" data-autofocus onClick={() => { m.current.reopens = []; open(m.current.pos > 1 ? m.current.pos * 1000 : atParam !== null ? Number(atParam) : null) }}><Icon n="retry" />Try again</button>
-          <button class="btn" onClick={leave}>Go back</button>
+          {retry && <button class="btn primary" data-autofocus onClick={() => { m.current.reopens = []; open(m.current.pos > 1 ? m.current.pos * 1000 : atParam !== null ? Number(atParam) : null) }}><Icon n="retry" />Try again</button>}
+          <button class={'btn' + (retry ? '' : ' primary')} data-autofocus={retry ? undefined : true} onClick={leave}>Go back</button>
         </Dialog></div>
       )}
       {help && (

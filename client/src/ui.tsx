@@ -115,10 +115,11 @@ export function Menu<T extends string | number | null>(p: {
     addEventListener('pointerdown', away)
     return () => removeEventListener('pointerdown', away)
   }, [open])
+  const now = p.options.find(o => o.value === p.value)?.label
   const close = () => { setOpen(false); root.current?.querySelector<HTMLElement>('.trigger')?.focus() }
   return (
     <div class={'menuwrap ' + (p.class || '')} ref={root} onFocusOut={e => { const t = e.relatedTarget as Node | null; if (t && !root.current?.contains(t)) setOpen(false) }}>
-      <button type="button" class="btn trigger" aria-haspopup="menu" aria-expanded={open} aria-label={p.label} title={p.label} onClick={() => setOpen(!open)}>
+      <button type="button" class="btn trigger" aria-haspopup="menu" aria-expanded={open} aria-label={p.label} aria-description={now} title={p.label} onClick={() => setOpen(!open)}>
         {p.icon && <Icon n={p.icon} />}{p.trigger}{p.text !== undefined && <span>{p.text}</span>}
       </button>
       {open && (

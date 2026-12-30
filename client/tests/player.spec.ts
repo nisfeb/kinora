@@ -162,6 +162,19 @@ test('Escape closes the Up next card and stays in the player', async ({ page }) 
   expect(page.url()).toContain('/play/')
 })
 
+test('the controls say what is chosen, and so does the video', async ({ page }) => {
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.mouse.move(50, 50)
+  await expect(page.locator('video')).toHaveAttribute('aria-label', /\S/)
+  const speed = page.getByRole('button', { name: 'Speed', exact: true })
+  await expect(speed).toHaveAttribute('aria-description', 'Normal')
+  await speed.click()
+  await page.getByRole('menuitemradio', { name: '2\u00d7' }).click()
+  await expect(speed).toHaveAttribute('aria-description', '2\u00d7')
+  await expect(speed).toContainText('2\u00d7')
+})
+
 test('the page of a film with a place offers Resume at once and From the start, also after a second viewing', async ({ page }) => {
   let watch: object = { pos: 30000, duration: 60000, done: false }
   await page.route('**/api/items/~fed*lantern', async r => { const j = await (await r.fetch()).json(); await r.fulfill({ json: { ...j, watch } }) })
