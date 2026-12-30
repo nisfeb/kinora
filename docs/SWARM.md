@@ -4,9 +4,9 @@ The state of the bug hunt on the branch `fix/swarm`, started 2026-12-30, so that
 
 | Phase | State |
 |---|---|
-| 1. Find | 45 agents done, 85 claims. Permissions, library, playback, two modes and tests still gave new claims in round 5, so they need more rounds |
+| 1. Find | 45 agents done, 85 claims. Permissions, library, playback, two modes and tests still gave new claims in round 5, so more rounds are running there |
 | 2. UI and speed | speed measured, people and audits running |
-| 3. Verify | running on the claims F1 to F85, S1, S2 and S5 |
+| 3. Verify | F1 to F85, S1, S2 and S5 are checked. The UI findings are next |
 | 4. Fix | not started |
 
 ## Speed before any fix
@@ -52,92 +52,95 @@ What this says:
 
 ## Claims from the finders
 
-Not checked yet. The severity is the finder's.
+Each claim was checked by an agent that did not make it, and the ones marked high by three. The severity is the checker's. Still to fix unless a commit names the id.
 
-| Id | Severity | Area | File | Claim |
+| Id | Verdict | Severity | Area | Claim |
 |---|---|---|---|---|
-| F1 | medium | docs | `README.md` | README 'Update it' never rebuilds the ship's own app, so a no-gateway ship keeps the old web app |
-| F2 | low | docs | `TESTING.md` | TESTING.md client test command fails on a fresh clone: it omits the mock media and the dist build |
-| F3 | low | docs | `TESTING.md` | TESTING.md gate table omits several gate scripts and does not say which are run when |
-| F4 | low | docs | `docs/API.md` | API.md section 7 does not list the thumbs.json route that %kinora-web answers |
-| F5 | low | gateway | `gateway/auth.js` | Rate-limit refund after a successful PIN or login is lost whenever another try happens in between |
-| F6 | medium | client | `client/src/app.tsx` | Profile list in the avatar menu and the profile picker is never refreshed after owner edits |
-| F7 | low | client | `client/src/api.ts` | Search page keeps a stale error after the box is cleared |
-| F8 | medium | two-modes | `desk/app/kinora-web.hoon` | A gateway viewer opening a film from a no-gateway friend gets a misleading 'cannot play now' after a retry loop |
-| F9 | medium | two-modes | `desk/app/kinora-web.hoon` | Switching between gateway and no-gateway leaves stale or duplicate libraries and loses history, lists and edits |
-| F10 | low | two-modes | `desk/app/kinora-web.hoon` | A friend's music library shows as an empty tab in the no-gateway app, with no note that it needs the gateway |
-| F11 | low | docs | `scripts/deploy.sh` | deploy.sh never installs the desk after a failed first run |
-| F12 | low | docs | `README.md` | README start-then-systemd and Remove steps ignore a second run and a leftover unit |
-| F13 | high | library | `desk/app/kinora-web.hoon` | Gateway-less scan deletes every film of a library when its folder lists as empty (unmounted drive), and ids are lost |
-| F14 | medium | library | `gateway/scan.js` | Titles in kana, Indic and Thai scripts that differ only by a combining mark can get the same id and merge into one item |
-| F15 | medium | library | `gateway/scan.js` | An album's id depends on the most common year tag, so adding one track can change every id in the album |
-| F16 | medium | library | `gateway/scan.js` | A rescan asked for while the same library is scanning is joined to the running scan, so a folder added meanwhile is missed |
-| F17 | low | permissions | `gateway/routes/admin.js` | PIN with leading or trailing spaces is stored trimmed but checked untrimmed |
-| F18 | medium | media-driver | `pkg/vere/blob/store.c` | Linking identical bytes from a second path repoints the shared link, so deleting that copy breaks the film at the first path |
-| F19 | low | docs | `install/kinora.service` | Older gateway on a newer database crash-loops forever under the shipped unit |
-| F20 | low | gateway | `gateway/auth.js` | A device is created and its token handed over once, so a lost poll response leaves an unusable device |
-| F21 | medium | two-modes | `desk/app/kinora-web.hoon` | Scan lists the same folder twice, so one file becomes two films |
-| F22 | low | two-modes | `client/src/app.tsx` | Sign out in the no-gateway app is a dead button with a misleading message |
-| F23 | low | client | `client/src/player.tsx` | Player decides Resume dialog from a cached, possibly old, item detail and never looks at the fresh one |
-| F24 | low | media-driver | `pkg/vere/io/media.c` | ffmpeg encoders outlive a crashed or killed Vere and keep writing the whole film into the pier |
-| F25 | medium | media-driver | `pkg/vere/io/cttp.c` | Any app on the ship can use the media driver, not only Kinora |
-| F26 | medium | two-modes | `desk/app/kinora-web.hoon` | No-gateway scan follows folder symlinks with no loop check, so one link gives dozens of copies of every film |
-| F27 | medium | two-modes | `desk/app/kinora-web.hoon` | Search in the no-gateway app is a plain ASCII substring match cut at 40 alphabetical hits, so short or accented titles are missed |
-| F28 | low | two-modes | `desk/app/kinora-web.hoon` | No-gateway scan reads only 2,000 entries per folder, arbitrary ones, and the folder picker hides the cut |
-| F29 | medium | library | `gateway/scan.js` | A keyframe scan that times out or fails is saved as 'no keyframes' and never retried, so the film is transcoded for good |
-| F30 | medium | hoon-agents | `desk/app/kinora.hoon` | Every %edit and %library poke pushes the whole shelf to every friend |
-| F31 | low | hoon-agents | `desk/app/kinora.hoon` | Each scanned film is a separate %items poke that costs O(catalog): a 20,000-film scan is quadratic |
-| F32 | medium | hoon-agents | `desk/app/kinora-web.hoon` | kinora-web gives films random ids, so an emptied or unmounted library loses all watch history and edits |
-| F33 | low | hoon-agents | `desk/app/kinora-web.hoon` | scan-end is quadratic in the number of vanished films |
-| F34 | low | hoon-agents | `desk/app/kinora-web.hoon` | Asks that arrive while kinora-web has no films stay in serving forever and can lock a friend out |
-| F35 | low | client | `client/src/ui.tsx` | Profile avatar shows a broken character when a profile name starts with an emoji |
-| F36 | medium | library | `gateway/names.js` | Release names that mix spaces and dots lose their year and put it in the title |
-| F37 | medium | permissions | `gateway/scan.js` | An unreadable NFO (EACCES/EPERM) silently drops a film's labels and rating, so a blocked-label film becomes visible |
-| F38 | low | permissions | `gateway/auth.js` | A pairing token is lost when the first poll response does not arrive, leaving an orphan device and an 'expired' message |
-| F39 | medium | two-modes | `desk/lib/kinora-web.hoon` | No-gateway scan titles only read "Name (YYYY)", so scene-named, generic-named and sample files become junk films |
-| F40 | medium | two-modes | `desk/lib/kinora-web.hoon` | Without the gateway every MKV, AVI and similar film is fully re-encoded with libx264, even when its codecs play as they are |
-| F41 | medium | playback | `gateway/media/decide.js` | Interlaced H.264 is copied as it is, so the browser shows combing |
-| F42 | low | playback | `client/src/player.tsx` | hls.js fatal-error counters never reset, so the third network drop in a session ends playback |
-| F43 | low | library | `gateway/routes/admin.js` | Library folders may be nested inside each other within one library, so the outer root's layout wins and files are probed twice |
-| F44 | low | library | `gateway/scan.js` | A sidecar subtitle is also attached to any film whose name starts with the file's name plus a dot |
-| F45 | medium | media-driver | `pkg/vere/main.c` | Vere refuses to start when a --media-dir folder is missing, such as an unmounted drive |
-| F46 | low | media-driver | `pkg/vere/io/media.c` | A pier path that holds a printf sequence such as %d makes every HLS conversion fail |
-| F47 | low | media-driver | `pkg/vere/io/media.c` | Files and folders with names that are not valid UTF-8 are dropped from folder listings without a word |
-| F48 | low | media-driver | `pkg/vere/io/media.c` | A folder with more than 2000 entries is cut at a random subset, and the cap counts posters and subtitles |
-| F49 | low | two-modes | `gateway/host.js` | A gateway host starts a real encode for a no-gateway friend's play, which the friend then throws away |
-| F50 | medium | permissions | `gateway/nfo.js` | Common Kodi rating text such as "Rated R for language" is stored as an unknown rating, so a profile that allows unrated titles can play R-rated films |
-| F51 | medium | permissions | `gateway/nfo.js` | An NFO with more than 50 <tag> entries silently loses the later ones, so a blocked label can be missing and the film shows |
-| F52 | low | hoon-agents | `desk/app/kinora-web.hoon` | Any ship can open subscriptions on kinora-web at no cost |
-| F53 | low | hoon-agents | `desk/app/kinora-web.hoon` | Scan error blames the media driver when a Vere restart or driver failure cancelled the request |
-| F54 | medium | playback | `gateway/media/play.js` | A transcode or sound run that ends early on a short or unreadable file saves the cut segment as whole and keeps it |
-| F55 | low | playback | `client/src/player.tsx` | A direct play whose first file request fails shows a spinner for ever and no error |
-| F56 | medium | permissions | `gateway/scan.js` | Show/season poster falls back to a frame of a hidden episode |
-| F57 | low | media-driver | `pkg/vere/io/media.c` | Two failed ffmpeg runs make a conversion token return 502 for every piece that is not on disk, for the rest of its life |
-| F58 | low | playback | `gateway/media/play.js` | A transcoded film over about 22 hours cannot start: the key-frame list overflows the command line |
-| F59 | medium | hoon-agents | `desk/app/kinora-web.hoon` | No-gateway Home page blocks the ship for tens of seconds at 20,000 films (a text-number parser runs inside sort comparators) |
-| F60 | medium | playback | `gateway/media/play.js` | HDR transcode tone-maps at full source size and scales afterwards, so 4K HDR films cannot keep up in real time |
-| F61 | low | playback | `gateway/media/play.js` | Open-GOP copy: a segment made by a seeking run lacks the leading frames, so the join with the previous segment loses frames |
-| F62 | high | tests | `gateway/mirror.js` | Profile-change cache invalidation in the Mirror is unguarded: a narrowed profile keeps seeing films |
-| F63 | medium | tests | `gateway/host.js` | Host side: closing one stream of a friend closes all that friend's streams, and no test notices |
-| F64 | medium | tests | `desk/lib/kinora-web.hoon` | Direct-play decision for 4:2:2 and 4:4:4 H.264, and for a client that has no H.264, is unguarded |
-| F65 | low | tests | `gateway/auth.js` | Pairing code expiry is not tested: an expired code can still be approved and polled |
-| F66 | low | tests | `gateway/routes/play.js` | The play route's height cap for a friend's film is untested |
-| F67 | medium | tests | `gateway/remote.js` | Retry deadline for a friend's film parts is untested: a part that keeps failing could be retried forever |
-| F68 | medium | tests | `gateway/remote.js` | Viewer side: art from a friend is not checked as JPEG or for overlap, and nothing tests it |
-| F69 | medium | tests | `gateway/remote.js` | Viewer side: stream failure and recovery paths are unguarded (reopen, keepalive, failed segment, up event, revoke by other ship) |
-| F70 | medium | tests | `gateway/rooms.js` | Rooms: recovery from lost facts and a failed first read are unguarded |
-| F71 | low | tests | `gateway/routes/rooms.js` | Rooms route: timing and cleanup behaviour is unguarded (agent that never answers, nack, leave, caches, end limit) |
-| F72 | low | playback | `client/src/caps.ts` | Low-resolution screens get a full transcode of every 1080p film that would otherwise play as it is |
-| F73 | medium | tests | `gateway/scan.js` | A film whose probe failed once is never retried: no test for it |
-| F74 | low | tests | `gateway/scan.js` | Scan input limits and filters are unguarded: hidden files, huge pictures, error cap, future mtime, late subtitles |
-| F75 | low | tests | `gateway/scan.js` | Walk guard against symlink loops may be untested (hangs when removed) |
-| F76 | medium | tests | `gateway/routes/session.js` | Event stream cleanup is unguarded: a leaked slot or listener passes the suite |
-| F77 | medium | tests | `gateway/routes/session.js` | Room events to a profile that cannot see the film are unguarded |
-| F78 | high | tests | `gateway/routes/browse.js` | Browse routes: the hidden-title filter is unguarded in 'Next up', in detail 'next', and in 'related' |
-| F79 | medium | tests | `gateway/wire.js` | wire.js has no test of its own: pull length checks, idle timeout, revoke by sid, grant revoke call, blob expiry and lot limits are unguarded |
-| F80 | low | tests | `gateway/media/kit.js` | Playback tests are skipped without a word when ~/.cache/kinora-fixtures is missing, and the suite stays green |
-| F81 | medium | tests | `gateway/media/decide.js` | decide.js: audio-track, codec and container branches are unguarded; a wrong track or codec plays and the suite stays green |
-| F82 | medium | tests | `client/src/caps.ts` | Client capability report (caps.ts) is not asserted by any test |
-| F83 | low | tests | `gateway/art.js` | art.js: failure back-off and the non-square-pixel frame scaling are unguarded |
-| F84 | low | tests | `gateway/check.js` | check.js (the preflight) is mostly unguarded: warnings, exit code and Node version check can break unseen |
-| F85 | low | tests | `client/tests/fixes.spec.ts` | Flaky client test: 'Back finds a title far down a long list' fails now and then, also on clean code |
+| F13 | confirmed | high | library | Gateway-less scan deletes every film of a library when its folder lists as empty (unmounted drive), and ids are lost |
+| F32 | confirmed | high | hoon-agents | kinora-web gives films random ids, so an emptied or unmounted library loses all watch history and edits |
+| S5 | one path traced, two unproven, reproduce first | high | media-driver | A second seek within about a second of another seek freezes playback for 30 s (copied and converted films) |
+| F1 | confirmed | medium | docs | README 'Update it' never rebuilds the ship's own app, so a no-gateway ship keeps the old web app |
+| F6 | confirmed | medium | client | Profile list in the avatar menu and the profile picker is never refreshed after owner edits |
+| F14 | confirmed | medium | library | Titles in kana, Indic and Thai scripts that differ only by a combining mark can get the same id and merge into one item |
+| F15 | confirmed | medium | library | An album's id depends on the most common year tag, so adding one track can change every id in the album |
+| F16 | confirmed | medium | library | A rescan asked for while the same library is scanning is joined to the running scan, so a folder added meanwhile is missed |
+| F18 | confirmed | medium | media-driver | Linking identical bytes from a second path repoints the shared link, so deleting that copy breaks the film at the first path |
+| F21 | confirmed | medium | two-modes | Scan lists the same folder twice, so one file becomes two films |
+| F26 | confirmed | medium | two-modes | No-gateway scan follows folder symlinks with no loop check, so one link gives dozens of copies of every film |
+| F27 | confirmed | medium | two-modes | Search in the no-gateway app is a plain ASCII substring match cut at 40 alphabetical hits, so short or accented titles are missed |
+| F29 | confirmed | medium | library | A keyframe scan that times out or fails is saved as 'no keyframes' and never retried, so the film is transcoded for good |
+| F37 | confirmed | medium | permissions | An unreadable NFO (EACCES/EPERM) silently drops a film's labels and rating, so a blocked-label film becomes visible |
+| F40 | confirmed | medium | two-modes | Without the gateway every MKV, AVI and similar film is fully re-encoded with libx264, even when its codecs play as they are |
+| F41 | confirmed | medium | playback | Interlaced H.264 is copied as it is, so the browser shows combing |
+| F45 | confirmed | medium | media-driver | Vere refuses to start when a --media-dir folder is missing, such as an unmounted drive |
+| F50 | confirmed | medium | permissions | Common Kodi rating text such as "Rated R for language" is stored as an unknown rating, so a profile that allows unrated titles can play R-rated films |
+| F51 | confirmed | medium | permissions | An NFO with more than 50 <tag> entries silently loses the later ones, so a blocked label can be missing and the film shows |
+| F56 | confirmed | medium | permissions | Show/season poster falls back to a frame of a hidden episode |
+| F59 | confirmed | medium | hoon-agents | No-gateway Home page blocks the ship for tens of seconds at 20,000 films (a text-number parser runs inside sort comparators) |
+| F60 | confirmed | medium | playback | HDR transcode tone-maps at full source size and scales afterwards, so 4K HDR films cannot keep up in real time |
+| F62 | confirmed | medium | tests | Profile-change cache invalidation in the Mirror is unguarded: a narrowed profile keeps seeing films |
+| F65 | confirmed | medium | tests | Pairing code expiry is not tested: an expired code can still be approved and polled |
+| F68 | confirmed | medium | tests | Viewer side: art from a friend is not checked as JPEG or for overlap, and nothing tests it |
+| F76 | confirmed | medium | tests | Event stream cleanup is unguarded: a leaked slot or listener passes the suite |
+| F77 | confirmed | medium | tests | Room events to a profile that cannot see the film are unguarded |
+| F78 | confirmed | medium | tests | Browse routes: the hidden-title filter is unguarded in 'Next up', in detail 'next', and in 'related' |
+| F79 | confirmed | medium | tests | wire.js has no test of its own: pull length checks, idle timeout, revoke by sid, grant revoke call, blob expiry and lot limits are unguarded |
+| F81 | confirmed | medium | tests | decide.js: audio-track, codec and container branches are unguarded; a wrong track or codec plays and the suite stays green |
+| F82 | confirmed | medium | tests | Client capability report (caps.ts) is not asserted by any test |
+| S1 | confirmed | medium | playback | A laptop screen lower than 1080 pixels makes the gateway re-encode every 1080p film it could copy |
+| F2 | confirmed | low | docs | TESTING.md client test command fails on a fresh clone: it omits the mock media and the dist build |
+| F3 | confirmed | low | docs | TESTING.md gate table omits several gate scripts and does not say which are run when |
+| F4 | confirmed | low | docs | API.md section 7 does not list the thumbs.json route that %kinora-web answers |
+| F5 | confirmed | low | gateway | Rate-limit refund after a successful PIN or login is lost whenever another try happens in between |
+| F7 | confirmed | low | client | Search page keeps a stale error after the box is cleared |
+| F9 | confirmed | low | two-modes | Switching between gateway and no-gateway leaves stale or duplicate libraries and loses history, lists and edits |
+| F10 | confirmed | low | two-modes | A friend's music library shows as an empty tab in the no-gateway app, with no note that it needs the gateway |
+| F11 | confirmed | low | docs | deploy.sh never installs the desk after a failed first run |
+| F12 | confirmed | low | docs | README start-then-systemd and Remove steps ignore a second run and a leftover unit |
+| F17 | confirmed | low | permissions | PIN with leading or trailing spaces is stored trimmed but checked untrimmed |
+| F19 | confirmed | low | docs | Older gateway on a newer database crash-loops forever under the shipped unit |
+| F22 | confirmed | low | two-modes | Sign out in the no-gateway app is a dead button with a misleading message |
+| F23 | confirmed | low | client | Player decides Resume dialog from a cached, possibly old, item detail and never looks at the fresh one |
+| F24 | confirmed | low | media-driver | ffmpeg encoders outlive a crashed or killed Vere and keep writing the whole film into the pier |
+| F28 | confirmed | low | two-modes | No-gateway scan reads only 2,000 entries per folder, arbitrary ones, and the folder picker hides the cut |
+| F30 | confirmed | low | hoon-agents | Every %edit and %library poke pushes the whole shelf to every friend |
+| F31 | confirmed | low | hoon-agents | Each scanned film is a separate %items poke that costs O(catalog): a 20,000-film scan is quadratic |
+| F33 | confirmed | low | hoon-agents | scan-end is quadratic in the number of vanished films |
+| F34 | confirmed | low | hoon-agents | Asks that arrive while kinora-web has no films stay in serving forever and can lock a friend out |
+| F35 | confirmed | low | client | Profile avatar shows a broken character when a profile name starts with an emoji |
+| F36 | confirmed | low | library | Release names that mix spaces and dots lose their year and put it in the title |
+| F38 | confirmed | low | permissions | A pairing token is lost when the first poll response does not arrive, leaving an orphan device and an 'expired' message |
+| F39 | confirmed | low | two-modes | No-gateway scan titles only read "Name (YYYY)", so scene-named, generic-named and sample files become junk films |
+| F42 | confirmed | low | playback | hls.js fatal-error counters never reset, so the third network drop in a session ends playback |
+| F43 | confirmed | low | library | Library folders may be nested inside each other within one library, so the outer root's layout wins and files are probed twice |
+| F44 | confirmed | low | library | A sidecar subtitle is also attached to any film whose name starts with the file's name plus a dot |
+| F46 | confirmed | low | media-driver | A pier path that holds a printf sequence such as %d makes every HLS conversion fail |
+| F47 | confirmed | low | media-driver | Files and folders with names that are not valid UTF-8 are dropped from folder listings without a word |
+| F48 | confirmed | low | media-driver | A folder with more than 2000 entries is cut at a random subset, and the cap counts posters and subtitles |
+| F49 | confirmed | low | two-modes | A gateway host starts a real encode for a no-gateway friend's play, which the friend then throws away |
+| F52 | confirmed | low | hoon-agents | Any ship can open subscriptions on kinora-web at no cost |
+| F53 | confirmed | low | hoon-agents | Scan error blames the media driver when a Vere restart or driver failure cancelled the request |
+| F55 | confirmed | low | playback | A direct play whose first file request fails shows a spinner for ever and no error |
+| F57 | confirmed | low | media-driver | Two failed ffmpeg runs make a conversion token return 502 for every piece that is not on disk, for the rest of its life |
+| F58 | confirmed | low | playback | A transcoded film over about 22 hours cannot start: the key-frame list overflows the command line |
+| F61 | confirmed | low | playback | Open-GOP copy: a segment made by a seeking run lacks the leading frames, so the join with the previous segment loses frames |
+| F63 | confirmed | low | tests | Host side: closing one stream of a friend closes all that friend's streams, and no test notices |
+| F64 | confirmed | low | tests | Direct-play decision for 4:2:2 and 4:4:4 H.264, and for a client that has no H.264, is unguarded |
+| F66 | confirmed | low | tests | The play route's height cap for a friend's film is untested |
+| F67 | confirmed | low | tests | Retry deadline for a friend's film parts is untested: a part that keeps failing could be retried forever |
+| F69 | confirmed | low | tests | Viewer side: stream failure and recovery paths are unguarded (reopen, keepalive, failed segment, up event, revoke by other ship) |
+| F70 | confirmed | low | tests | Rooms: recovery from lost facts and a failed first read are unguarded |
+| F73 | confirmed | low | tests | A film whose probe failed once is never retried: no test for it |
+| F74 | confirmed | low | tests | Scan input limits and filters are unguarded: hidden files, huge pictures, error cap, future mtime, late subtitles |
+| F80 | confirmed | low | tests | Playback tests are skipped without a word when ~/.cache/kinora-fixtures is missing, and the suite stays green |
+| F83 | confirmed | low | tests | art.js: failure back-off and the non-square-pixel frame scaling are unguarded |
+| F84 | confirmed | low | tests | check.js (the preflight) is mostly unguarded: warnings, exit code and Node version check can break unseen |
+| F85 | confirmed | low | tests | Flaky client test: 'Back finds a title far down a long list' fails now and then, also on clean code |
+| F8 | by design | low | two-modes | A gateway viewer opening a film from a no-gateway friend gets a misleading 'cannot play now' after a retry loop |
+| F20 | by design | low | gateway | A device is created and its token handed over once, so a lost poll response leaves an unusable device |
+| F25 | by design | low | media-driver | Any app on the ship can use the media driver, not only Kinora |
+| F54 | by design | low | playback | A transcode or sound run that ends early on a short or unreadable file saves the cut segment as whole and keeps it |
+| F71 | unproven | low | tests | Rooms route: timing and cleanup behaviour is unguarded (agent that never answers, nack, leave, caches, end limit) |
+| F72 | duplicate | low | playback | Low-resolution screens get a full transcode of every 1080p film that would otherwise play as it is |
+| F75 | refuted | low | tests | Walk guard against symlink loops may be untested (hangs when removed) |
+| S2 | by design | low | playback | A converted film takes 2 to 3 s to start, because the first segment is a whole 6 s and is served only when complete |
