@@ -396,3 +396,64 @@ test('a room that ends while the rooms are read stays ended', async () => {
   assert.equal((await again).length, 1);
   assert.equal(rooms.get(PEL, FAR).id, FAR);
 });
+
+// ---- the copy of the agent's rooms, without a server
+
+const fact = (over = {}) => ({ room: { host: '~pel', id: FAR, ref: FILM, by: null, open: true, play: false, pos: 3, seats: [], hold: [], ...over } });
+function copy(scry) {
+  const ship = Object.assign(new EventEmitter(), { scry });
+  return { ship, rooms: new Rooms(ship) };
+}
+
+test('a lost fact empties the copy, and the rooms are read again', async () => {
+  const { ship, rooms } = copy(async () => []);
+  ship.emit('fact', fact());
+  assert.equal(rooms.get('~pel', FAR).pos, 3);
+  ship.emit('missed');
+  assert.equal(rooms.get('~pel', FAR), null);
+  ship.emit('fact', fact());
+  ship.emit('up', false);
+  assert.ok(rooms.get('~pel', FAR), 'a subscription that lost nothing keeps it');
+  ship.emit('up', true);
+  assert.equal(rooms.get('~pel', FAR), null);
+});
+
+test('a first read that fails is tried again, and an unknown profile has no rooms', async () => {
+  let n = 0;
+  const { rooms } = copy(async (path) => {
+    if (path === '/rooms/ghost') throw Object.assign(new Error('no'), { status: 404 });
+    if (n++ === 0) throw new Error('the ship is busy');
+    return [fact().room];
+  });
+  assert.deepEqual(await rooms.list('ghost'), []);
+  await assert.rejects(rooms.ensure('kid'), /busy/);
+  assert.equal((await rooms.ensure('kid')).length, 1);
+  assert.equal(await rooms.ensure('kid') === await rooms.ensure('kid'), true, 'a read that worked is kept');
+  assert.equal(n, 2);
+});
+
+test('a fact that comes while the rooms are read is newer than the read', async () => {
+  const gate = Promise.withResolvers();
+  const { ship, rooms } = copy(async () => { await gate.promise; return [fact().room, fact({ id: 'otherroom0000001' }).room]; });
+  const read = rooms.list('kid');
+  await nap(10);
+  ship.emit('fact', fact({ pos: 77 }));
+  ship.emit('fact', { 'room-over': { host: '~pel', id: 'otherroom0000001' } });
+  gate.resolve();
+  const out = await read;
+  assert.deepEqual(out.map((r) => r.id), [FAR], 'a room that ended meanwhile is not listed');
+  assert.equal(rooms.get('~pel', FAR).pos, 77);
+  assert.equal(rooms.get('~pel', 'otherroom0000001'), null);
+});
+
+test('waiting for a room fact leaves no listener behind', async () => {
+  const { ship, rooms } = copy(async () => []);
+  assert.equal(await rooms.after('~pel', FAR, 20), null);
+  assert.equal(rooms.listenerCount('room'), 0);
+  const p = rooms.after('~pel', FAR, 5000);
+  assert.equal(rooms.listenerCount('room'), 1);
+  ship.emit('fact', fact({ id: 'other0000000000x' }));
+  ship.emit('fact', fact());
+  assert.equal((await p).id, FAR);
+  assert.equal(rooms.listenerCount('room'), 0);
+});
