@@ -108,3 +108,21 @@ test('details that arrive late do not take the focus from someone who has moved 
   await expect(later).toBeFocused()
 })
 
+test('on a TV Enter pauses while the controls are hidden, and Up from the buttons reaches the seek bar, which says what it does when armed', async ({ page }) => {
+  await tvMode(page)
+  await owner(page)
+  await page.goto('/#/play/' + encodeURIComponent('~fed:orchard') + '?at=14000')
+  const paused = () => page.evaluate(() => (window as any).__player.paused)
+  await expect.poll(() => page.evaluate(() => (window as any).__player?.currentTime ?? -1)).toBeGreaterThan(0.5)
+  await expect(page.locator('.playshell[data-hide]')).toHaveCount(1, { timeout: 9000 })
+  await page.keyboard.press('Enter')
+  await expect.poll(paused).toBe(true)
+  await page.keyboard.press('ArrowUp')
+  await expect(page.getByRole('button', { name: 'Play' })).toBeFocused()
+  await page.keyboard.press('ArrowUp')
+  const seek = page.getByRole('slider', { name: 'Seek' })
+  await expect(seek).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.tip')).toContainText('Left and Right')
+})
+

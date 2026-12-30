@@ -350,7 +350,11 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
       case 'ArrowLeft': case 'ArrowRight':
         if (inBar || phase !== 'ok') return
         e.preventDefault(); skip(e.key === 'ArrowLeft' ? -10 : 10); return
+      case 'Enter': if (isTv() && (t === document.body || t instanceof HTMLVideoElement) && phase === 'ok') { e.preventDefault(); toggle() } return
       case 'ArrowUp': case 'ArrowDown':
+        // from the buttons the seek bar is the next stop up, not the Back button that stands above them
+        // and from the seek bar, which is wider than the Back button and so out of its line, the next stop is the top
+        if (isTv() && e.key === 'ArrowUp' && (t.closest('.buttons') || t.closest('.seek'))) { e.preventDefault(); focusEl(shell.current!.querySelector<HTMLElement>(t.closest('.buttons') ? '.seek' : '.topbar button')!); return }
         if (inBar || phase !== 'ok') return
         e.preventDefault()
         if (isTv()) setTimeout(() => focusEl(shell.current!.querySelector<HTMLElement>('.controls button:not(:disabled)')!), 60)

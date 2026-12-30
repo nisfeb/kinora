@@ -147,7 +147,7 @@ export function Slider(p: {
   const [drag, setDrag] = useState<number | null>(null)
   const [hover, setHover] = useState<number | null>(null)
   // On a TV the arrows move focus. Enter lets them change the value, until Enter, Escape, up, down or blur.
-  const arm = (on: boolean) => el.current?.toggleAttribute('data-armed', on)
+  const [armed, arm] = useState(false)
   const at = (e: PointerEvent) => {
     const r = el.current!.getBoundingClientRect()
     return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))
@@ -155,7 +155,7 @@ export function Slider(p: {
   const v = drag ?? p.value
   const pct = p.max > 0 ? (v / p.max) * 100 : 0
   return (
-    <div class={'slider ' + (p.class || '')} ref={el} role="slider" tabIndex={0} aria-label={p.label} aria-disabled={p.off ? true : undefined} title={p.off} data-off={p.off ? '' : undefined}
+    <div class={'slider ' + (p.class || '')} ref={el} role="slider" data-armed={armed || undefined} tabIndex={0} aria-label={p.label} aria-disabled={p.off ? true : undefined} title={p.off} data-off={p.off ? '' : undefined}
       aria-valuemin={0} aria-valuemax={Math.round(p.max)} aria-valuenow={Math.round(v)} aria-valuetext={p.text}
       onPointerDown={e => { if (p.off) return; el.current!.setPointerCapture(e.pointerId); const f = at(e) * p.max; setDrag(f); if (p.live) p.onChange(f) }}
       onPointerMove={e => { const f = at(e); setHover(f); if (drag !== null) { setDrag(f * p.max); if (p.live) p.onChange(f * p.max) } }}
@@ -166,7 +166,6 @@ export function Slider(p: {
         const k = e.key
         if (p.off) return
         if (isTv()) {
-          const armed = el.current!.hasAttribute('data-armed')
           if (k === 'Enter' || (armed && k === 'Escape')) { e.preventDefault(); arm(!armed); return }
           if (!armed || k === 'ArrowUp' || k === 'ArrowDown') { arm(false); return }
         }
@@ -180,7 +179,7 @@ export function Slider(p: {
         {p.marks?.map(m => <i key={m} class="mark" style={{ left: (m / p.max) * 100 + '%' }} />)}
       </div>
       <i class="knob" style={{ left: pct + '%' }} />
-      {p.tip && hover !== null && <div class="tip" style={{ left: hover * 100 + '%' }}>{p.tip(hover * p.max)}</div>}
+      {p.tip && (hover ?? (armed && p.max > 0 ? p.value / p.max : null)) !== null && <div class="tip" style={{ left: (hover ?? p.value / p.max) * 100 + '%' }}>{p.tip((hover ?? p.value / p.max) * p.max)}{armed && <small>Left and Right to seek, OK to finish</small>}</div>}
     </div>
   )
 }
