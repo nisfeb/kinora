@@ -129,7 +129,7 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
         {d.kind === 'episode' && d.next && <Strip title="Up next"><CardView c={d.next} wide /></Strip>}
         {cast.length > 0 && (
           <section class="row"><h2>Cast</h2>
-            <div class="strip">{cast.map(p => <a key={p.name} class="person" href={href('p', p.name)} data-fk={'c' + p.name}><span class="avatar" style={{ '--c': `hsl(${hue(p.name)} 30% 28%)` }}>{p.name.slice(0, 1)}</span><b>{p.name}</b><small>{p.role}</small></a>)}</div>
+            <div class="strip">{cast.map(p => <a key={p.name} class="person" href={href('p', p.name)} data-fk={'c' + p.name}><span class="avatar" style={{ '--c': `hsl(${hue(p.name)} 30% 28%)` }} aria-hidden="true">{Array.from(p.name)[0]}</span><b>{p.name}</b><small>{p.role}</small></a>)}</div>
           </section>
         )}
         {d.related && d.related.length > 0 && <Strip title="More like this">{d.related.map(c => <CardView key={c.ref} c={c} />)}</Strip>}

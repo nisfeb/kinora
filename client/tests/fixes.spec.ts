@@ -622,3 +622,18 @@ test('[U33] a title card is not read twice and a count has a unit', async ({ pag
   await page.goto('/#/lib/' + encodeURIComponent('~fed:shows'))
   await expect(page.locator('.card .count').first()).toHaveText(/\d+\s*unwatched/)
 })
+
+test('[U59] a cast link does not read the initial', async ({ page }) => {
+  await owner(page)
+  await page.goto('/#/i/' + encodeURIComponent('~fed:harbor'))
+  await expect(page.locator('a.person').first()).toBeVisible()
+  expect(await page.locator('a.person .avatar').first().getAttribute('aria-hidden')).toBe('true')
+})
+
+test('[F35] a profile name that starts with an emoji gives the whole emoji', async ({ page }) => {
+  await owner(page)
+  const me = await (await page.request.get('/api/me')).json()
+  await page.route('**/api/me', r => json(r, { ...me, profiles: me.profiles.map((p: any) => ({ ...p, name: '\u{1F3AC} ' + p.name })) }))
+  await page.goto('/#/')
+  await expect(page.locator('.who .avatar')).toHaveText('\u{1F3AC}')
+})

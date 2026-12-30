@@ -90,7 +90,7 @@ export const SkStrip = ({ wide }: { wide?: boolean }) => (
 )
 
 export function Avatar({ name, color }: { name: string; color: string }) {
-  return <span class="avatar" style={{ '--c': color }}>{name.slice(0, 1).toUpperCase()}</span>
+  return <span class="avatar" style={{ '--c': color }} aria-hidden="true">{(Array.from(name)[0] ?? '').toUpperCase()}</span>
 }
 
 // A popup list of choices. Its items trap arrow focus until it closes.
