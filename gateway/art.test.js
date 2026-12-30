@@ -5,6 +5,7 @@ import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Art, WIDTHS } from './art.js';
+import { openDb } from './db.js';
 import { testDb } from './testdb.js';
 
 const ff = (...a) => execFileSync('flock', [process.env.KINORA_LOCK ?? '/tmp/kinora-heavy-2', 'ffmpeg', '-nostdin', '-v', 'error', '-y', ...a], { stdio: 'pipe' });
@@ -121,4 +122,12 @@ test('prune removes what no tag points to', async () => {
   assert.deepEqual(readdirSync(join(dir, 'data', 'cache', 'img')), []);
   assert.deepEqual(readdirSync(join(dir, 'data', 'art')).sort(), ['999999999999.jpg', 'aaaaaaaaaaaa.jpg', 'bbbbbbbbbbbb.jpg']);
   assert.ok(existsSync(join(dir, 'data', 'art', 'aaaaaaaaaaaa.jpg')));
+});
+
+test('a picture is found by its tag with an index, not a scan of the table', () => {
+  const real = openDb(join(dir, 'real'));
+  const plan = (sql) => real.prepare('EXPLAIN QUERY PLAN ' + sql).all('x').map((r) => r.detail).join();
+  assert.match(plan('SELECT path FROM art WHERE tag = ? LIMIT 1'), /SEARCH art USING (COVERING )?INDEX art_tag/);
+  assert.match(plan('SELECT f.* FROM files f JOIN file_items i ON i.file = f.id WHERE i.iid = ? AND f.error IS NULL'), /SEARCH i USING (COVERING )?INDEX file_items_iid/);
+  real.close();
 });

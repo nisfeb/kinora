@@ -19,7 +19,7 @@ test('creates a private directory and file with the schema', () => {
   for (const t of ['libraries', 'paths', 'files', 'file_items', 'pushed', 'art', 'devices', 'pins', 'settings', 'tmdb']) {
     assert.ok(tables.includes(t), t);
   }
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 5);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 6);
   db.close();
 });
 
@@ -60,7 +60,7 @@ test('the first-seen column is added to an older database, filled from the file 
   db.prepare("INSERT INTO files (lid, path, size, mtime) VALUES ('l', '/a', 1, 1234)").run();
   db.close();
   const again = openDb(dir);
-  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 5);
+  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 6);
   assert.equal(again.prepare("SELECT seen FROM files WHERE path = '/a'").get().seen, 1234);
   again.close();
 });

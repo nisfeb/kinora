@@ -25,6 +25,9 @@ const steps = [`
   CREATE TABLE tmdb (key TEXT PRIMARY KEY, at INTEGER, data TEXT);
 `, `
   CREATE TABLE added (iid TEXT PRIMARY KEY, lid TEXT, at INTEGER, gone INTEGER);
+`, `
+  CREATE INDEX IF NOT EXISTS art_tag ON art (tag);
+  CREATE INDEX IF NOT EXISTS file_items_iid ON file_items (iid);
 `];
 
 export function openDb(dir) {
