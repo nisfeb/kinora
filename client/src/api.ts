@@ -80,7 +80,9 @@ const cache = new Map<string, unknown>()
 export const seed = (path: string, v: unknown) => { if (!cache.has(path)) cache.set(path, v) }
 export const peek = <T,>(path: string) => cache.get(path) as T | undefined
 export const keep = (path: string, v: unknown) => { cache.set(path, v) }
-export const forget = () => { listeners.forEach(f => f('stale')) }
+// One save tells it twice, by its own answer and by the stream. The lists are read again once, after the last.
+let late = 0
+export const forget = () => { clearTimeout(late); late = window.setTimeout(() => listeners.forEach(f => f('stale')), 100) }
 export const wipe = () => { cache.clear(); forget() }
 
 // Cached first, then fresh: a repeat visit paints at once.

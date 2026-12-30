@@ -735,3 +735,16 @@ test('[U32] a page has its own title and a skip link', async ({ page }) => {
   await page.keyboard.press('Enter')
   await expect(page.locator('#main')).toBeFocused()
 })
+
+test('[U67] one save reads the lists again once', async ({ page }) => {
+  await owner(page)
+  await page.goto('/#/i/' + encodeURIComponent('~fed:lantern'))
+  const b = page.getByRole('button', { name: /watchlist/i })
+  await expect(b).toBeVisible()
+  const gets: string[] = []
+  page.on('request', r => { if (r.method() === 'GET' && /\/api\/(items\/|libraries|rooms)/.test(r.url())) gets.push(new URL(r.url()).pathname) })
+  await b.click()
+  await page.waitForTimeout(1200)
+  expect(gets.filter(p => p.startsWith('/api/items/'))).toHaveLength(1)
+  expect(gets.filter(p => p === '/api/libraries')).toHaveLength(1)
+})
