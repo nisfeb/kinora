@@ -112,6 +112,26 @@ test('a plain file whose first request fails ends in a dialog and not in a spinn
   await expect(page.getByRole('alertdialog', { name: 'Playback problem' })).toBeVisible({ timeout: 15000 })
 })
 
+test('three network drops that each recovered do not end the film', async ({ page }) => {
+  // a stand-in for hls.js, so that a drop does not take a minute
+  await page.route('**/assets/hls.light-*.js', r => r.fulfill({ contentType: 'text/javascript', body: `export default class H {
+    static isSupported() { return true }
+    static Events = { ERROR: 'e', FRAG_LOADED: 'f' }
+    static ErrorTypes = { NETWORK_ERROR: 'n', MEDIA_ERROR: 'm' }
+    constructor() { this.h = {}; this.loads = 0; window.__hls = this }
+    on(e, f) { this.h[e] = f } loadSource() {} attachMedia() {} recoverMediaError() {} destroy() {}
+    startLoad() { this.loads++ }
+  }` }))
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await page.waitForFunction(() => (window as any).__hls)
+  for (let i = 1; i <= 3; i++) {
+    await page.evaluate(() => { const h = (window as any).__hls; h.h.e(null, { type: 'n', fatal: true }) })
+    await expect.poll(() => page.evaluate(() => (window as any).__hls.loads)).toBe(i)
+    await page.evaluate(() => (window as any).__hls.h.f())
+  }
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+})
+
 for (const [kind, ref] of [['hls', '~fed:vesper'], ['a plain file', '~fed:orchard']])
   test(`a stream that the owner stopped stays stopped: ${kind}`, async ({ page, request, mock }) => {
     await page.goto(play(ref, '?at=0'))
