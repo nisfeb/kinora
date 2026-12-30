@@ -99,6 +99,7 @@ export function LibraryPage({ ref0, q }: { ref0: string; q: URLSearchParams }) {
         <Menu label="Sort by" text={'Sort: ' + sorts.find(s => s.value === sort)?.label} value={sort} options={sorts}
           onPick={v => nav({ sort: v, dir: '' })} />
         <button class="btn" aria-label={dir === 'asc' ? 'Ascending' : 'Descending'} title="Change order" onClick={() => nav({ dir: dir === 'asc' ? 'desc' : 'asc' })}>{ORDER[sort][dir === 'asc' ? 0 : 1]}</button>
+        {!first.data && !first.error && <><span class="sk sk-pill" /><span class="sk sk-pill" /><span class="sk sk-pill" /></>}
         {genres.length > 0 && <Menu label="Genre" text={genre || 'All genres'} value={genre}
           options={[{ value: '', label: 'All genres' }, ...genres.map(g => ({ value: g, label: g }))]} onPick={v => nav({ genre: v })} />}
         {(years.length > 0 || year) && <Menu label="Year" text={year || 'All years'} value={year}

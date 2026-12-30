@@ -47,7 +47,7 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
   if (!d) return error
     ? <section class="gate"><h1>{error.status === 404 ? 'Not available' : 'Could not load'}</h1><p class="lede">{error.message}</p>
         {error.status === 404 ? <a class="btn primary" href="#/">Go home</a> : <button class="btn primary" onClick={reload}><Icon n="retry" />Try again</button>}</section>
-    : <section class="item"><div class="backdrop sk" /><div class="info"><div class="sk sk-line" /><div class="sk sk-line short" /></div></section>
+    : <section class="item"><div class="backdrop sk" /><div class="info"><div class="poster sk" /><div class="text"><div class="sk sk-line" /><div class="sk sk-line short" /><div class="sk sk-line big" /><div class="actions"><span class="sk sk-pill" /><span class="sk sk-pill" /></div></div></div></section>
 
   // A season or episode with no art of its own wears its show's.
   const inherit = (k: 'poster' | 'backdrop') => d.art[k] || [...d.parents ?? []].reverse().find(p => p.art[k])?.art[k]

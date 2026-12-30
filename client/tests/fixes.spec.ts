@@ -679,3 +679,18 @@ test('[U20, S3] a Home without a backdrop does not jump when it loads', async ({
   await expect(page.locator('.row h2:not(.sk)').first()).toBeVisible()
   expect(await shifts(page)).toBeLessThan(0.02)
 })
+
+for (const [what, hash, sk, ready, box] of [['library', '/#/all', '.grid .sk-card', '.grid .card', '.grid'], ['title page', '/#/i/' + encodeURIComponent('~fed:lantern'), '.info .sk-line', '.info h1', '.info']])
+  test(`[U22] the skeleton of a ${what} is the size of the page`, async ({ page }) => {
+    test.skip(what === 'title page' && page.viewportSize()!.width <= 700, 'a phone has no poster')
+    await owner(page)
+    await page.route(/\/api\/items(\/|\?)/, async r => { await new Promise(ok => setTimeout(ok, 800)); await r.fallback() })
+    await page.goto(hash)
+    await expect(page.locator(sk).first()).toBeVisible()
+    await page.waitForTimeout(450) // the page rises for .35 s
+    const a = (await page.locator(box).first().boundingBox())!
+    await expect(page.locator(ready).first()).toBeVisible()
+    const b = (await page.locator(box).first().boundingBox())!
+    expect(Math.abs(b.y - a.y)).toBeLessThan(2)
+    if (what === 'title page') expect(Math.abs(b.height - a.height)).toBeLessThan(2)
+  })
