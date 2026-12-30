@@ -139,3 +139,15 @@ test('on a TV the Up next card goes away with Back and the player stays', async 
   expect(page.url()).toContain('/play/')
 })
 
+test('on a TV the controls, the title and the cues stay inside the safe margin of 5%', async ({ page }) => {
+  await tvMode(page)
+  await owner(page)
+  await page.goto('/#/play/' + encodeURIComponent('~fed:orchard') + '?at=0')
+  await expect.poll(() => page.evaluate(() => (window as any).__player?.currentTime ?? -1)).toBeGreaterThan(0.5)
+  const box = (sel: string) => page.locator(sel).first().evaluate(e => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom } })
+  const w = 1920, h = 1080
+  expect((await box('.topbar .ttl')).t).toBeGreaterThanOrEqual(h * 0.05)
+  expect((await box('.topbar .btn')).l).toBeGreaterThanOrEqual(w * 0.05 - 1)
+  expect((await box('.controls .buttons')).b).toBeLessThanOrEqual(h * 0.95)
+  expect((await box('.playshell video')).b).toBeLessThanOrEqual(h * 0.95 + 1)
+})

@@ -247,6 +247,10 @@ kbd { display: inline-block; padding: .05rem .5rem; border-radius: .4rem; backgr
 .playshell[data-hide] { cursor: none; }
 .playshell video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .playshell video::cue { background: rgba(0, 0, 0, .65); font-size: 1.15em; }
+html[data-tv] .playshell { --pad: 5vw; }
+html[data-tv] .playshell video { height: 95%; } /* the cues stay above the lower edge of the screen */
+html[data-tv] .topbar { padding-top: 2.5rem; }
+html[data-tv] .controls { padding-bottom: 2.5rem; }
 .topbar { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 1rem; padding: 1rem var(--pad) 3rem; background: linear-gradient(rgba(0, 0, 0, .75), transparent); }
 .ttl { display: flex; flex-direction: column; min-width: 0; }
 .ttl b { font: 600 1.3rem var(--serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
