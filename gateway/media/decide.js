@@ -9,7 +9,9 @@
 const EIGHT_BIT = /^(yuvj?4(20|22|44)p|nv12|gray)$/;
 const NATIVE = { mp4: ['h264', 'hevc', 'av1', 'vp9'], mov: ['h264', 'hevc'], webm: ['vp9', 'av1'] };
 
+// Browsers do not deinterlace a copied picture, so it would show combing.
 function videoCopy(v, caps) {
+  if (v.interlaced) return false;
   switch (v.codec) {
     case 'h264': return !!caps.h264 && v.level / 10 <= Number(caps.h264) && EIGHT_BIT.test(v.pixFmt) && !/^High (10|4:)/.test(v.profile);
     case 'hevc': return !!caps.hevc;

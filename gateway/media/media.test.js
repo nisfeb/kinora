@@ -84,6 +84,12 @@ test('decide: the screen picks the size of an encode but never forces one', () =
   assert.equal(decide(H264, { ...caps, maxHeight: 900 }, { sub: 1 }).height, 900);
 });
 
+test('decide: an interlaced picture is converted, since a browser does not deinterlace a copy', () => {
+  assert.equal(decide({ ...H264, container: 'mkv', video: { ...H264.video, interlaced: true } }, caps).mode, 'transcode');
+  assert.equal(decide({ ...H264, video: { ...H264.video, codec: 'hevc', interlaced: true } }, { ...caps, hevc: true }).mode, 'transcode');
+  assert.equal(decide({ ...H264, video: { ...H264.video, interlaced: false } }, caps).mode, 'direct');
+});
+
 // a hand-made moov: one video track whose tables hold what the test says
 const box = (type, ...body) => {
   const b = Buffer.concat([Buffer.alloc(8), ...body]);
