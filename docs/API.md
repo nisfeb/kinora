@@ -217,7 +217,7 @@ Any request that reaches a file goes from an id to a path through the database. 
 
 `%kinora-web` answers the client at `/apps/kinora/api`, with the shapes of section 5. A route that is not in this list gives 501 with the error `gateway`.
 
-`GET /me /home /libraries /items /items/<ref> /search /lists /history /rooms`, `PUT|DELETE /lists/<id>`, `POST /profile /watched /later`, `POST /play`, `POST /play/<id>/progress`, `POST /play/<id>/stop`, `DELETE /play/<id>`, and under `/admin`: `GET /folders`, `GET|POST /libraries`, `PUT|DELETE /libraries/<lid>`, `GET|POST /scan`, `GET /shares`, `PUT|DELETE /shares/<ship>`, `GET /friends`, `POST /friends/<ship>`.
+`GET /me /home /libraries /items /items/<ref> /search /lists /history /rooms` (`/rooms` is always an empty list), `GET /play/<id>/thumbs` (`{"interval":0}`, there are no pictures), `PUT|DELETE /lists/<id>`, `POST /profile /watched /later`, `POST /play`, `POST /play/<id>/progress`, `POST /play/<id>/stop`, `DELETE /play/<id>`, and under `/admin`: `GET /folders`, `GET|POST /libraries`, `PUT|DELETE /libraries/<lid>`, `GET|POST /scan`, `GET /shares`, `PUT|DELETE /shares/<ship>`, `GET /friends`, `POST /friends/<ship>`.
 
 Only the owner of the ship gets an answer. Others get 401, and 303 to the login page for a page. Every request that changes something needs the header `X-Kinora: 1`, except the stop of one player.
 
