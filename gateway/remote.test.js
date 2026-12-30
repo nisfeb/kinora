@@ -442,3 +442,34 @@ test('a host with too many grants is busy, and a quiet stream is let go', async 
 
 // ---- the viewer, when things go wrong
 
+test('a part that keeps failing is given up after the retry time', async (t) => {
+  const { net, v } = await pair(t, { [IID]: film });
+  const was = tune.retryMs;
+  tune.retryMs = 700;
+  t.after(() => { tune.retryMs = was; });
+  const o = await open(v);
+  const last = o.play.segs.length - 1;
+  assert.ok(last > 3);
+  net.refuse = 'broken';
+  const at = Date.now();
+  const r = await Promise.race([o.handle.seg(last).then(() => 'came', (e) => e.error), new Promise((ok) => setTimeout(ok, 4000, 'hung'))]);
+  assert.equal(r, 'broken');
+  assert.ok(Date.now() - at >= 600, 'it did try for a while');
+  o.release();
+});
+
+test('a host that always forgets the stream is asked to open it once more, no more', async (t) => {
+  const { net, v } = await pair(t, { [IID]: film });
+  const o = await open(v);
+  const poke = v.ship.poke;
+  let stopped = 0;
+  v.ship.poke = async (a) => {
+    if (a.ask.op.more && stopped++ < 20) { net.asks.push(a.ask.op); return setImmediate(() => v.mirror.emit('answer', { id: a.ask.id, result: { ok: false, reason: 'stopped' } })); }
+    return poke(a);
+  };
+  await assert.rejects(o.handle.seg(o.play.segs.length - 1), { error: 'stopped' });
+  assert.equal(net.asks.filter((a) => a.open).length, 2, 'the open, and one reopen');
+  v.ship.poke = poke;
+  o.release();
+});
+
