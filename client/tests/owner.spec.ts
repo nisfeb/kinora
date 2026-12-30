@@ -460,7 +460,7 @@ test.describe('owner dialogs, found by the hunt', () => {
   })
 
   test('U40 a ship without streaming is not shown as broken', async ({ page }) => {
-    await page.route('**/api/admin/status', async r => { const j = await (await r.fetch()).json(); await r.fulfill({ json: { ...j, wire: 'no-wire' } }) })
+    await page.request.post('/mock/config', { data: { wire: 'no-wire' } })
     await go(page, 'status')
     const row = page.locator('.st', { hasText: 'Streaming between ships' })
     await expect(row.locator('.dot')).not.toHaveClass(/bad/)
@@ -476,10 +476,12 @@ test.describe('owner dialogs, found by the hunt', () => {
 
   test('U44 a new profile gets a colour that is not used yet, and a device title reads well', async ({ page }) => {
     await go(page, 'profiles')
+    await expect(page.locator('.oc .avatar')).not.toHaveCount(0)
     const used = await page.locator('.oc .avatar').evaluateAll(e => e.map(x => getComputedStyle(x).backgroundColor))
     await page.getByRole('button', { name: 'Add a profile' }).click()
     const dlg = page.getByRole('dialog', { name: 'Add a profile' })
     const on = await dlg.locator('.swatch[aria-checked=true]').evaluate(e => getComputedStyle(e).backgroundColor)
+    expect(used).toContain('rgb(79, 124, 172)')
     expect(used).not.toContain(on)
     await page.keyboard.press('Escape')
     await page.request.post('/api/login', { headers: H, data: { code: CODE, name: 'This device' } })

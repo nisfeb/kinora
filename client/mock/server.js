@@ -6,7 +6,7 @@
 //
 // Test hooks, not part of the API: POST /mock/approve (approve a pairing),
 // POST /mock/drop-sessions (forget every play session), POST /mock/revoke
-// (answer progress with 403), POST /mock/config {tmdbKey, agent, ffmpeg} (what /api/admin/status and settings report).
+// (answer progress with 403), POST /mock/config {tmdbKey, agent, ffmpeg, wire} (what /api/admin/status and settings report).
 // Rooms for watching together, and the hooks that make another member act: see mock/rooms.js.
 // start({music: true}) adds a music library, an invented catalog of artists, albums and tracks (docs/MUSIC.md). Its hooks:
 // GET /mock/peak (most sessions open at once), GET /mock/plays (tracks played to the end), and POST /mock/config {badTracks: [ids]}
@@ -231,7 +231,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
   }
   const adminState = {
     ship: '~fed', items, profiles, pins, devices, pairs, sessions, meta, emit, card,
-    get tmdbKey() { return config.tmdbKey }, get agent() { return config.agent }, get ffmpeg() { return config.ffmpeg },
+    get tmdbKey() { return config.tmdbKey }, get agent() { return config.agent }, get ffmpeg() { return config.ffmpeg }, get wire() { return config.wire },
   }
   const admin = makeAdmin(adminState)
   const rooms = makeRooms({ ship: '~fed', emit, byRef, card, config })
