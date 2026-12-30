@@ -8,6 +8,7 @@ export const Brand = () => <span class="brand">kinora<i>.</i></span>
 
 const NOTICE: Record<string, [string, string]> = {
   'ship-down': ['The ship is not answering', 'Kinora cannot reach its Urbit ship. It may still be starting up. Try again in a minute.'],
+  offline: ['No connection', 'Kinora cannot reach its server. Check your connection. It tries again by itself.'],
   'no-blob': ['This ship cannot stream yet', 'Kinora needs the Vere build with blob wire. Ask the owner to check the install.'],
   load: ['The player did not load', 'Check the connection and try again.'],
   'no-agent': ['Kinora is not installed on this ship', 'The %kinora app is missing or not running. Ask the owner to install the desk.'],

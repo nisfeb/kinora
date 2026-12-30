@@ -20,7 +20,7 @@ export type Lists = { later: Card[]; playlists: Playlist[] }
 export type Seen = { at: number; done: boolean; item: Card }
 export type Row = { id: string; title: string; kind: string; items: Card[] }
 export type Me = {
-  ship: string; state: 'ok' | 'login' | 'ship-down' | 'no-blob' | 'no-agent'
+  ship: string; state: 'ok' | 'login' | 'ship-down' | 'offline' | 'no-blob' | 'no-agent'
   owner?: boolean; device?: { id: string; name: string } | null; profile?: string | null
   profiles?: { id: string; name: string; color: string; pin: boolean; owner: boolean }[]
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import { api, Library, listen, Me, onEvent, useApi, wipe } from './api'
+import { api, ApiError, Library, listen, Me, onEvent, useApi, wipe } from './api'
 import { applyLayout, getLayout, installKeys, Layout, remember, setLayout } from './focus'
 import { Brand, Notice, Picker, SignIn } from './gate'
 import { Home } from './home'
@@ -103,7 +103,7 @@ export function App() {
   const [me, setMe] = useState<Me | null>(null)
   const [switching, setSwitching] = useState(false)
   const [autoFailed, setAutoFailed] = useState(false)
-  const refresh = () => api<Me>('/api/me').then(setMe, () => setMe({ ship: '', state: 'ship-down' }))
+  const refresh = () => api<Me>('/api/me').then(setMe, e => setMe({ ship: '', state: e instanceof ApiError && e.status === 0 ? 'offline' : 'ship-down' }))
   useEffect(() => {
     applyLayout()
     refresh()
