@@ -56,7 +56,7 @@ export function Art({ c, kind, w }: { c: Card; kind: 'poster' | 'backdrop' | 'th
   const [bad, setBad] = useState(false)
   useEffect(() => setBad(false), [url])
   if (!url || bad) return (
-    <div class="tc" style={{ '--h': hue(c.title) }}>
+    <div class="tc" style={{ '--h': hue(c.title) }} aria-hidden="true">
       <span class="tc-t">{c.title}</span>
       {c.year && <span class="tc-y">{c.year}</span>}
     </div>
@@ -74,8 +74,8 @@ export function CardView({ c, wide }: { c: Card; wide?: boolean }) {
         <Art c={c} kind={wide ? 'wide' : 'poster'} w={wide ? 480 : 320} />
         {c.from && <span class="tag">{c.from}</span>}
         {w?.done && <span class="done" title="Watched"><Icon n="check" /></span>}
-        {!!c.unwatched && !w?.done && <span class="count">{c.unwatched}</span>}
-        {pct > 0 && <span class="bar"><i style={{ width: pct + '%' }} /></span>}
+        {!!c.unwatched && !w?.done && <span class="count"><span aria-hidden="true">{c.unwatched}</span><span class="vh"> unwatched</span></span>}
+        {pct > 0 && <span class="bar"><i style={{ width: pct + '%' }} /><span class="vh">{Math.round(pct)}% watched</span></span>}
       </div>
       <div class="cap"><b>{c.title}</b>{sub && <small>{sub}</small>}</div>
     </a>

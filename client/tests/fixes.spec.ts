@@ -613,3 +613,12 @@ test('[U10] a menu stays on the screen', async ({ page }) => {
   }
   expect(seen).toBeGreaterThan(0)
 })
+
+test('[U33] a title card is not read twice and a count has a unit', async ({ page }) => {
+  await owner(page)
+  await page.goto('/#/lib/' + encodeURIComponent('~fed:movies'))
+  await expect(page.locator('.grid .card .tc').first()).toBeVisible()
+  expect(await page.locator('.grid .card .tc').first().evaluate(e => e.closest('[aria-hidden]') !== null)).toBe(true)
+  await page.goto('/#/lib/' + encodeURIComponent('~fed:shows'))
+  await expect(page.locator('.card .count').first()).toHaveText(/\d+\s*unwatched/)
+})
