@@ -453,6 +453,7 @@ test('a part that keeps failing is given up after the retry time', async (t) => 
   net.refuse = 'broken';
   const at = Date.now();
   const r = await Promise.race([o.handle.seg(last).then(() => 'came', (e) => e.error), new Promise((ok) => setTimeout(ok, 4000, 'hung'))]);
+  net.refuse = false;
   assert.equal(r, 'broken');
   assert.ok(Date.now() - at >= 600, 'it did try for a while');
   o.release();
