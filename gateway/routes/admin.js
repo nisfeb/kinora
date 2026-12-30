@@ -86,7 +86,12 @@ export function admin(ctx) {
       }
       out.add(real);
     }
-    return [...out];
+    // two folders of one library that hold each other would be read twice, and the outer one sets the layout
+    const all = [...out];
+    if (all.some((a) => all.some((b) => a !== b && b.startsWith(a.endsWith(sep) ? a : a + sep)))) {
+      throw fail(409, 'conflict', 'One of the folders is inside another one of this library.');
+    }
+    return all;
   }
 
   const libRow = (lid) => db.prepare('SELECT * FROM libraries WHERE lid = ?').get(lid);

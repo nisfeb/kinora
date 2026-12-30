@@ -383,3 +383,14 @@ test('a comet needs the switch, and the owner is told so', async () => {
   assert.equal(ctx.pokes.length, 0);
 });
 
+test('F43 two folders of one library may not hold each other', async () => {
+  const { routes } = setup();
+  const dir = tmp();
+  const inner = join(dir, 'Sci-fi');
+  mkdirSync(inner);
+  const r = await call(routes, 'POST', '/api/admin/libraries', { body: { name: 'Shows', kind: 'show', paths: [dir, inner] } });
+  assert.equal(r.status, 409);
+  const sibling = join(dir, 'Sci-fi-2');
+  mkdirSync(sibling);
+  assert.equal((await call(routes, 'POST', '/api/admin/libraries', { body: { name: 'Shows', kind: 'show', paths: [inner, sibling] } })).status, 200);
+});
