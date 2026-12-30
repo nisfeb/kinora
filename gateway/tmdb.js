@@ -63,7 +63,8 @@ function match(results, kind, title, year) {
     const y = yearOf(r.release_date ?? r.first_air_date);
     return Number.isInteger(r.id) && r.adult !== true && names.some((n) => same(r[n]) === t) && (!year || (y && Math.abs(y - year) <= 1));
   });
-  return t ? hits.find((r) => yearOf(r.release_date ?? r.first_air_date) === year) ?? hits[0] : undefined;
+  // with no year, two same-titled results are a remake and not one to guess
+  return t && (year || hits.length < 2) ? hits.find((r) => yearOf(r.release_date ?? r.first_air_date) === year) ?? hits[0] : undefined;
 }
 
 // An error with a text that is safe to show: it never holds the address. `end` ends the whole pass.

@@ -137,6 +137,14 @@ test('a title that does not match exactly gets nothing, and neither does an adul
   assert.ok(!s.asked.some((a) => a.startsWith('/3/movie/')));
 });
 
+test('a title with no year and more than one match gets nothing', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights.mkv');
+  await s.scan();
+  assert.ok([...s.items.values()].every((i) => i.summary === ''));
+  assert.ok(!s.asked.some((a) => a.startsWith('/3/movie/')));
+});
+
 test('shows, seasons and episodes', async (t) => {
   const s = await setup(t, { kind: 'show' });
   s.put('Tide and Time/Season 1/Tide and Time - S01E01.mkv');
