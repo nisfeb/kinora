@@ -113,10 +113,15 @@
   =/  t=tape  (trip name)
   =/  e  (met 3 (ext name))
   =?  t  (gth e 0)  (scag (sub (lent t) +(e)) t)
+  ::  "Harbor.Lights.2001.1080p.mkv" is a name with dots for spaces
+  =?  t  ?=(~ (find " " t))  (turn t |=(c=@tD ?:(|(=('.' c) =('_' c)) ' ' c)))
   =/  whole=@t  (crip (trim t))
   =/  i=@ud  1
   |-  ^-  [title=@t year=(unit @ud)]
-  ?:  (gte i (lent t))  [whole ~]
+  ?:  (gte i (lent t))
+    =/  b  (bare (trim t))
+    ?~  b  [whole ~]
+    [(crip head.u.b) `year.u.b]
   =/  y  (rust (swag [i 6] t) (ifix [pal par] (stun [4 4] nud)))
   ?~  y  $(i +(i))
   =/  head  (trim (scag i t))
@@ -125,6 +130,41 @@
   =?  rest  ?=([%'-' *] rest)  (trim t.rest)
   :_  `(scan u.y dem)
   (crip ?~(rest head :(weld head " (" rest ")")))
+::  a year with no brackets, after the first word: "Harbor Lights 2001 1080p"
+::
+++  bare
+  |=  t=tape
+  ^-  (unit [head=tape year=@ud])
+  =/  w=(list tape)  (fall (rush (crip t) (more ace (star ;~(less ace prn)))) ~)
+  =|  head=tape
+  |-  ^-  (unit [head=tape year=@ud])
+  ?~  w  ~
+  ?:  &(?=(^ head) =(4 (lent i.w)) ?=(^ (rust i.w (stun [4 4] nud))) ?|(=("19" (scag 2 i.w)) =("20" (scag 2 i.w))))
+    `[head (scan i.w dem)]
+  $(w t.w, head ?~(head i.w :(weld head " " i.w)))
+::  the title of a file by its path. A name like "movie.mkv" says nothing, so the folder's name is used
+::
+++  title-at
+  |=  path=@t
+  ^-  [title=@t year=(unit @ud)]
+  =/  r  (title-of (base path))
+  ?.  (~(has in generic) (low title.r))  r
+  =/  dir=@t  (base (parent path))
+  ?:  |(=('' dir) =('/' dir))  r
+  (title-of (cat 3 dir '.x'))
+++  generic  `(set @t)`(silt ~['movie' 'film' 'video' 'main' 'feature'])
+::  a sample or a trailer is no film
+::
+++  extra
+  |=  name=@t
+  ^-  ?
+  =/  t=tape  (trip name)
+  =/  e  (met 3 (ext name))
+  =?  t  (gth e 0)  (scag (sub (lent t) +(e)) t)
+  =.  t  (cass t)
+  %+  lien  `(list tape)`["-sample" "-trailer" " trailer" ".trailer" "_trailer" ~]
+  |=  s=tape
+  &((gth (lent t) (lent s)) =(s (slag (sub (lent t) (lent s)) t)))
 ++  sort-of
   |=  title=@t
   ^-  @t
