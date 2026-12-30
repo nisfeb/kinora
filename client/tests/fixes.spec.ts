@@ -528,3 +528,11 @@ test.describe('look', () => {
     expect(css).toMatch(/\.dialog\.sheet\s*\{[^}]*dvh/)
   })
 })
+
+test('a movie library counts titles, not artists', async ({ page }) => {
+  await owner(page)
+  await page.goto('/#/lib/' + encodeURIComponent('~fed:movies'))
+  await expect(page.locator('.head .muted')).toHaveText(/^\d+ titles?$/)
+  await page.goto('/#/all')
+  await expect(page.locator('.head .muted')).toHaveText(/^\d+ titles?$/)
+})

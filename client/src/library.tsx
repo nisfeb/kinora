@@ -92,7 +92,7 @@ export function LibraryPage({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     <section class="page">
       <div class="head">
         <h1>{ref0 ? lib?.name || '\u00a0' : 'All titles'}</h1>
-        {first.data && <span class="muted">{total} {(UNIT[kind] ?? ['title', 'titles'])[total === 1 ? 0 : 1]}</span>}
+        {first.data && <span class="muted">{total} {(music ? UNIT[kind] : ['title', 'titles'])[total === 1 ? 0 : 1]}</span>}
       </div>
       {music && <div class="bar-tools" role="group" aria-label="Show">{MUSIC_TABS.map(t => <button key={t.value} class="btn" aria-pressed={kind === t.value} onClick={() => nav({ kind: t.value, sort: '', dir: '', genre: '', year: '' })}>{t.label}</button>)}</div>}
       <div class="bar-tools">
