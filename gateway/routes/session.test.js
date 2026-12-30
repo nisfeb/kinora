@@ -216,3 +216,18 @@ test('events: a room is told only to a profile that may see its film', async (t)
   assert.equal(JSON.stringify(k.got).includes('filmadult'), false);
 });
 
+test('closed event streams give back their slot and their listeners', async (t) => {
+  const { call, fake, mirror, scanner, rooms, base } = await app(t);
+  const cookie = (await call('/api/login', { method: 'POST', body: { code: fake.code, name: 'o' } })).cookie;
+  const count = () => [mirror, scanner, rooms].map((s) => s.eventNames().reduce((n, e) => n + s.listenerCount(e), 0));
+  const start = count();
+  for (let i = 0; i < 70; i++) { // more than the 64 that may be open at once
+    const ac = new AbortController();
+    const res = await fetch(`${base}/api/events`, { headers: { cookie }, signal: ac.signal });
+    assert.equal(res.status, 200, `stream ${i}`);
+    assert.notDeepEqual(count(), start);
+    ac.abort();
+    await res.body.cancel().catch(() => {});
+    await until(() => count().every((n, j) => n === start[j]));
+  }
+});
