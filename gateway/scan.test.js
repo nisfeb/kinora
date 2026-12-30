@@ -901,3 +901,82 @@ test('a scan that failed outside a library does not end the later ones', async (
   await s.scanner.scan();
   assert.equal(s.items.size, 1);
 });
+
+// Files with a length in minutes in their text. Gives the titles with their year and number of files.
+async function titles(t, kind, files) {
+  const s = setup(kind, { probe: async (p) => info({ duration: Number(await fsp.readFile(p, 'utf8')) * 60_000 }) });
+  t.after(s.done);
+  for (const [rel, min] of Object.entries(files)) s.put(rel, String(min));
+  const st = await s.scanner.scan('l');
+  assert.deepEqual(st.errors, []);
+  s.list = (k) => [...s.items.values()].filter((i) => i.kind === k)
+    .map((i) => [i.title, i.year, db(s).prepare('SELECT count(*) c FROM file_items WHERE iid = ?').get(i.id).c]).sort((a, b) => (`${a}` < `${b}` ? -1 : 1));
+  return s;
+}
+
+test('copies of a film with slightly different names are one item', async (t) => {
+  const s = await titles(t, 'movie', {
+    'Shoreline (1980)/Shoreline.1980.1080p.mkv': 120, 'Shoreline.mp4': 143, // another cut
+    "Mara's Castle (2004).mkv": 176, 'Maras.Castle.2004.720p.mkv': 119, 'Maras.Castle.2005.DVDRip.mp4': 119,
+    'Phantom of the Pier 2004.mp4': 141, 'The Phantom of the Pier.mp4': 141,
+  });
+  assert.deepEqual(s.list('movie'), [["Mara's Castle", 2004, 3], ['Phantom of the Pier', 2004, 2], ['Shoreline', 1980, 2]]);
+});
+
+test('remakes, sequels and films of another length stay apart', async (t) => {
+  const s = await titles(t, 'movie', {
+    'Ghost Harbor (1995).mkv': 83, 'Ghost Harbor (2017).mkv': 107, 'Ghost Harbor.mp4': 95, // neither of the two
+    'Tide (1960).mkv': 109, 'Tide (1961).mkv': 90, // a year apart, and not the same length
+    'Lantern (1984).mkv': 90, 'Lantern.mp4': 150,
+    'Mutants.mp4': 104, 'Mutants 2.mp4': 104,
+  });
+  assert.equal(s.list('movie').length, 9);
+});
+
+test('a copy without a year goes to the one of several films that has its length', async (t) => {
+  const s = await titles(t, 'movie', { 'Ghost Harbor (1995).mkv': 83, 'Ghost Harbor (2017).mkv': 107, 'Ghost Harbor.mp4': 107 });
+  assert.deepEqual(s.list('movie'), [['Ghost Harbor', 1995, 1], ['Ghost Harbor', 2017, 2]]);
+});
+
+test('the clip of a release group is no film, and other short films are', async (t) => {
+  const s = await titles(t, 'movie', {
+    'Spyglass.2015.1080p.x264-GRPX/Spyglass.2015.1080p.x264-GRPX.mkv': 120, 'Spyglass.2015.1080p.x264-GRPX/GRPX.com.mp4': 0.3,
+    'Summer 2019/Summer 2019.mp4': 40, 'Summer 2019/beach.mp4': 0.3, 'Trip-beach/beach day.mp4': 0.5,
+  });
+  assert.ok(!s.byTitle('GRPX.com') && !s.byTitle('GRPX'));
+  assert.equal(s.list('movie').reduce((n, m) => n + m[2], 0), 4);
+});
+
+test('a show in several folders is one show', async (t) => {
+  const s = await titles(t, 'show', {
+    'The Reach/The.Reach.S01E01.mkv': 42,
+    'The REACH - Complete Season 2 S02 (2017) - 720p/The REACH - S02 E01 - Safe.mp4': 43,
+    'Gate/Season 1/Gate SG-1 - s01e01.mp4': 44, 'Gate SG-1 DVD Boxset Seasons 1-10/Season 1/Gate SG-1 Season 1 Episode 01 - Start.avi': 44,
+  });
+  assert.deepEqual(s.list('show').map((x) => x[0]), ['Gate', 'The Reach']);
+  assert.deepEqual(s.list('season').map((x) => x[0]), ['Season 1', 'Season 1', 'Season 2']);
+  assert.deepEqual(s.list('episode').map((x) => x[2]).sort(), [1, 1, 2]);
+});
+
+test('two shows whose files have one name stay apart', async (t) => {
+  const s = await titles(t, 'show', {
+    'Desk/Desk S01E01.mkv': 29, 'Desk US/Desk S01E01.mkv': 22, // one name, another length
+    'Star (1978)/Star S01E01.mkv': 48, 'Star (2003)/Star S01E01.mkv': 48,
+    'Gate/Gate S01E01.mkv': 44, 'Gate Atlantis/Gate Atlantis S01E01.mkv': 44,
+  });
+  assert.equal(s.list('show').length, 6);
+});
+
+test('a show in several folders has the strictest rating and the labels of them all', async (t) => {
+  const s = setup('show');
+  t.after(s.done);
+  s.put('Reach (2015)/Reach S01E01.mkv');
+  s.put('Reach (2015)/tvshow.nfo', '<tvshow><mpaa>TV-G</mpaa><tag>a</tag></tvshow>');
+  s.put('Reach/Reach S02E01.mkv');
+  s.put('Reach/tvshow.nfo', '<tvshow><mpaa>TV-MA</mpaa><tag>b</tag></tvshow>');
+  await s.scanner.scan('l');
+  const shows = [...s.items.values()].filter((i) => i.kind === 'show');
+  assert.equal(shows.length, 1);
+  assert.equal(ageOf(shows[0].rating), ageOf('TV-MA'));
+  assert.deepEqual(shows[0].labels.sort(), ['a', 'b']);
+});

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
-import { fileTitle, parseName, skipDir, titleYear } from './names.js';
+import { fileTitle, isPromo, looseTitle, parseName, showTitle, skipDir, titleYear } from './names.js';
 import { cert, parseNfo } from './nfo.js';
 
 const VIDEO = new Set(['.mkv', '.mp4', '.m4v', '.avi', '.mov', '.wmv', '.ts', '.m2ts', '.mpg', '.mpeg', '.webm', '.flv', '.ogv']);
@@ -17,6 +17,9 @@ const LEAFS = new Set(['movie', 'episode', 'track']);
 const CHUNK = 200;
 const CHUNK_BYTES = 500000;
 const SLOW = 120000;
+// Video in another codec is never copied (videoCopy in media/decide.js), so its keyframes are not
+// used, and ffprobe would read the whole file for them. MPEG files are sought by theirs (media/play.js).
+const wantsKeyframes = ({ container: c, video: v }) => !v || ['h264', 'hevc', 'av1', 'vp9'].includes(v.codec) || c === 'mpegts' || c === 'mpeg';
 const RANK = { show: 0, season: 1, movie: 2, episode: 2, artist: 0, album: 1, track: 2 };
 const DEFAULTS = { title: '', sort: '', year: null, rating: null, genres: [], labels: [], collections: [], people: [], studio: '', tagline: '', summary: '', aired: '' };
 
@@ -174,6 +177,87 @@ function subsFor(base, rec) {
     return { path: n, lang, title: '', codec: extname(n).slice(1).toLowerCase(), forced: tokens.includes('forced'), default: false, kind: 'text' };
   });
 }
+
+const close = (a, b, by) => a > 0 && b > 0 && Math.max(a, b) <= Math.min(a, b) * by;
+const filmKey = (p) => `${nk(p.title)}|${p.year ?? ''}`;
+const showKey = (p) => `${nk(p.show)}|${p.year ?? ''}`;
+
+// Copies of one film whose names differ a little. Gives a map from the key of a copy to the name that
+// all of them go by. Running times tell a copy from a remake, with room for another cut.
+export function sameFilms(list) {
+  const all = new Map();
+  for (const { p, ms } of list) {
+    const k = filmKey(p);
+    const e = all.get(k) ?? all.set(k, { k, title: p.title, year: p.year, times: [] }).get(k);
+    e.times.push(ms);
+  }
+  const groups = new Map();
+  for (const e of all.values()) (groups.get(looseTitle(e.title)) ?? groups.set(looseTitle(e.title), []).get(looseTitle(e.title))).push(e);
+  const near = (a, b, by) => a.times.some((x) => b.times.some((y) => close(x, y, by)));
+  const as = new Map();
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    g.sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999) || (a.k < b.k ? -1 : 1)); // those without a year last
+    const own = [];
+    for (const e of g) {
+      const dated = own.filter((o) => o.year);
+      const hits = e.year
+        ? own.filter((o) => o.year === e.year || (e.year - o.year === 1 && near(o, e, 1.02)))
+        : dated.length ? dated.filter((o) => near(o, e, dated.length > 1 ? 1.01 : 1.25)) : own.filter((o) => near(o, e, 1.25));
+      if (hits.length === 1) {
+        as.set(e.k, hits[0]);
+        hits[0].times.push(...e.times);
+      } else own.push(e);
+    }
+  }
+  return as;
+}
+
+// The same for a show in several folders, such as one for each season.
+export function sameShows(list) {
+  const all = new Map();
+  for (const { p, ms } of list) {
+    const k = showKey(p);
+    const e = all.get(k) ?? all.set(k, { k, title: p.show, year: p.year, named: [], eps: new Map() }).get(k);
+    e.named.push(p.named ? looseTitle(p.named) : '');
+    for (const n of p.eps) e.eps.set(`${p.season}|${n}`, ms);
+  }
+  for (const e of all.values()) {
+    const plain = showTitle(e.title);
+    e.part = plain !== e.title;
+    e.at = e.part ? null : e.year; // beside a season, the year is that of the season
+    e.loose = looseTitle(plain);
+    const n = most(e.named);
+    e.says = n && e.named.filter((x) => x === n).length * 2 > e.named.length ? n : null;
+  }
+  const same = (a, b) => {
+    if (a.at && b.at && a.at !== b.at) return false;
+    // "Stargate" and "Stargate SG-1 Boxset" are one show when the files in both say "Stargate SG-1"
+    const alike = a.loose === b.loose || (a.says && a.says === b.says && (`${a.loose} `.startsWith(`${b.loose} `) || `${b.loose} `.startsWith(`${a.loose} `)));
+    if (!alike) return false;
+    // another show of that name has episodes of another length
+    const both = [...a.eps].filter(([k]) => b.eps.has(k));
+    return both.filter(([k, ms]) => close(ms, b.eps.get(k), 1.15)).length * 2 >= both.length;
+  };
+  const as = new Map();
+  const own = [];
+  for (const e of [...all.values()].sort((a, b) => a.part - b.part || !a.at - !b.at || a.title.length - b.title.length || (a.k < b.k ? -1 : 1))) {
+    const hits = own.filter((o) => same(o, e));
+    if (hits.length === 1) as.set(e.k, hits[0]);
+    else own.push(e);
+  }
+  return as;
+}
+
+// Copies are one item, so it has the strictest rating and the labels of them all.
+const strictest = (nfos) => {
+  const said = nfos.filter(Boolean);
+  return said.length < 2 ? said[0] ?? null : {
+    ...said[0],
+    rating: cert([...new Set(said.map((n) => n.rating).filter(Boolean))].join(' / ')),
+    labels: [...new Set(said.flatMap((n) => n.labels))],
+  };
+};
 
 export class Scanner extends EventEmitter {
   #db;
@@ -387,7 +471,7 @@ export class Scanner extends EventEmitter {
           info.video = null;
         }
         // a keyframe probe that ran out of time is killed. The file is still offered, and is transcoded.
-        const kf = lib.kind === 'music' ? null : await this.#slow((ks) => this.#keyframes(f.abs, info, ks)).catch(() => null);
+        const kf = lib.kind === 'music' || !wantsKeyframes(info) ? null : await this.#slow((ks) => this.#keyframes(f.abs, info, ks)).catch(() => null);
         const s = await this.#slow(() => this.#fs.stat(f.abs));
         if (s.size !== f.size || Math.floor(s.mtimeMs) !== f.mtime) throw new Error('changed while scanning');
         row = [lid, f.abs, f.size, f.mtime, JSON.stringify(info), kf ? JSON.stringify(kf) : null, f.subs, null, first(f)];
@@ -510,25 +594,35 @@ export class Scanner extends EventEmitter {
     const titles = new Map(); // folder: the titles that its files give
     const films = new Map(); // folder: the films in it
     const add = (map, dir, v) => (map.get(dir) ?? map.set(dir, new Set()).get(dir)).add(v);
-    if (kind === 'movie') for (const { path } of rows) add(titles, dirname(path), fileTitle(path.split(sep).join('/')));
+    const files = [];
     for (const row of rows) {
       const root = roots.find((r) => row.path.startsWith(r + sep));
-      const p = root && parseName(row.path.slice(root.length + 1).split(sep).join('/'), kind, titles.get(dirname(row.path))?.size > 1);
-      if (!p) continue;
       let info;
       try {
         info = JSON.parse(row.info);
       } catch {
         continue;
       }
-      const f = { ...row, info, dir: dirname(row.path), base: basename(row.path, extname(row.path)), root };
+      if (!root || !info) continue;
+      const f = { ...row, info, dir: dirname(row.path), base: basename(row.path, extname(row.path)), root, ms: Math.round(Number(info.duration) || 0) };
+      if (kind === 'movie' && f.ms < 60_000 && f.dir !== root && isPromo(basename(f.dir), f.base)) continue;
+      files.push(f);
+    }
+    if (kind === 'movie') for (const { path, dir } of files) add(titles, dir, fileTitle(path.split(sep).join('/')));
+    for (const f of files) f.p = parseName(f.path.slice(f.root.length + 1).split(sep).join('/'), kind, titles.get(f.dir)?.size > 1);
+    const named = files.filter((f) => f.p);
+    const as = kind === 'movie' ? sameFilms(named) : sameShows(named);
+    for (const f of named) {
+      const one = as.get(kind === 'movie' ? filmKey(f.p) : showKey(f.p));
+      const p = !one ? f.p : kind === 'movie' ? { ...f.p, title: one.title, year: one.year } : { ...f.p, show: one.title, year: one.year };
       let leafs;
       if (p.type === 'movie') {
-        leafs = [get(makeId(lid, `m|${nk(p.title)}|${p.year ?? ''}`), { kind: 'movie', names: { title: p.title, year: p.year } })];
+        leafs = [get(makeId(lid, `m|${filmKey(p)}`), { kind: 'movie', names: { title: p.title, year: p.year } })];
         add(films, f.dir, leafs[0]);
       } else {
-        const sk = `${nk(p.show)}|${p.year ?? ''}`;
-        const show = get(makeId(lid, `s|${sk}`), { kind: 'show', added: 0, names: { title: p.show, year: p.year }, dir: p.top && join(root, p.top) });
+        const sk = showKey(p);
+        const show = get(makeId(lid, `s|${sk}`), { kind: 'show', added: 0, names: { title: p.show, year: p.year }, dirs: new Set() });
+        if (p.top) show.dirs.add(join(f.root, p.top));
         const season = get(makeId(lid, `n|${sk}|${p.season}`), { kind: 'season', index: p.season, added: 0, names: { title: p.season === 0 ? 'Specials' : `Season ${p.season}` }, up: show });
         const eps = p.eps.length ? p.eps : [null];
         leafs = eps.map((n) => {
@@ -543,6 +637,7 @@ export class Scanner extends EventEmitter {
       }
     }
 
+    const beside = (r, names) => [...r.dirs].reduce((got, d) => got ?? side(dirs, d, names), null);
     const sidecar = (dir, names) => side(dirs, dir, names);
     const nfoAt = (dir, name, type) => nfoIn(dirs, dir, name, type);
 
@@ -565,7 +660,7 @@ export class Scanner extends EventEmitter {
     };
     for (const r of list) {
       if (r.kind === 'show') {
-        r.nfo = r.dir ? await nfoAt(r.dir, 'tvshow.nfo', 'show') : null;
+        r.nfo = strictest(await Promise.all([...r.dirs].map((d) => nfoAt(d, 'tvshow.nfo', 'show'))));
         r.seasons = new Map();
         look(r, r.nfo);
       } else if (r.kind === 'season') {
@@ -602,13 +697,7 @@ export class Scanner extends EventEmitter {
         r.added = Math.min(r.added, Math.max(0, f.seen ?? f.mtime));
       }
       r.added = since(r.iid, r.added);
-      // The copies are one item, so it has the strictest rating and the labels of them all.
-      const said = nfos.filter(Boolean);
-      const nfo = said.length < 2 ? said[0] ?? null : {
-        ...said[0],
-        rating: cert([...new Set(said.map((n) => n.rating).filter(Boolean))].join(' / ')),
-        labels: [...new Set(said.flatMap((n) => n.labels))],
-      };
+      const nfo = strictest(nfos);
       const f0 = r.files[0];
       const k = r.kind === 'movie' ? 'poster' : 'thumb';
       if (r.kind === 'movie') {
@@ -628,8 +717,8 @@ export class Scanner extends EventEmitter {
     const items = [];
     for (const r of list) {
       if (r.kind === 'show') {
-        const p = (r.dir ? sidecar(r.dir, ['poster', 'folder', 'cover', 'show']) : null) ?? web(r.web, 'poster', 'w780');
-        const b = (r.dir ? sidecar(r.dir, ['fanart', 'backdrop', 'background']) : null) ?? web(r.web, 'backdrop', 'w1280');
+        const p = beside(r, ['poster', 'folder', 'cover', 'show']) ?? web(r.web, 'poster', 'w780');
+        const b = beside(r, ['fanart', 'backdrop', 'background']) ?? web(r.web, 'backdrop', 'w1280');
         r.art = {};
         if (p ?? r.first) r.art.poster = p ?? r.first;
         if (b) r.art.backdrop = b;
@@ -637,7 +726,7 @@ export class Scanner extends EventEmitter {
       } else if (r.kind === 'season') {
         const n = String(r.index).padStart(2, '0');
         const names = r.index === 0 ? ['season-specials-poster', 'season-specials', `season${n}-poster`, `season${n}`] : [`season${n}-poster`, `season${n}`];
-        const p = (r.up.dir ? sidecar(r.up.dir, names) : null) ?? web(r.web, 'poster', 'w780');
+        const p = beside(r.up, names) ?? web(r.web, 'poster', 'w780');
         r.art = {};
         if (p ?? r.first) r.art.poster = p ?? r.first;
         items.push(finish(r));

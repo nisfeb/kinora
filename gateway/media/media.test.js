@@ -91,3 +91,15 @@ test('H.264 in AVI, which gives no pts, keeps its last half minute', async () =>
   const { video, duration } = await probe(p);
   assert.ok(Math.abs(video.duration - 40000) < 200, `${video.duration} of ${duration}`);
 });
+
+test('the copy that plays by default needs no conversion, unless it is much smaller', async () => {
+  const { preferred } = await import('./decide.js');
+  const c = (codec, height) => ({ container: 'mp4', video: { codec, height, level: 40, pixFmt: 'yuv420p', profile: 'High' }, audio: [], subs: [] });
+  const caps = { h264: 5.1, hevc: false, maxHeight: 2160 };
+  assert.equal(preferred([c('hevc', 2160), c('mpeg4', 1080), c('h264', 800)], caps), 2);
+  assert.equal(preferred([c('hevc', 2160), c('h264', 1080)], { ...caps, hevc: true }), 0);
+  assert.equal(preferred([c('hevc', 1080), c('h264', 480)], caps), 0);
+  assert.equal(preferred([c('h264', 1080), c('h264', 720)], caps, { maxHeight: 720 }), 1);
+  assert.equal(preferred([c('mpeg4', 480)], caps), 0);
+  assert.equal(preferred([{ video: null, audio: [] }], caps), 0);
+});

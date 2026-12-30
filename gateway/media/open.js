@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { decide, sound } from './decide.js';
+import { decide, preferred, sound } from './decide.js';
 import { detectEncoder, keyOf, openPlay, prune } from './play.js';
 import { thumb } from './thumbs.js';
 
@@ -55,8 +55,9 @@ export function local(ctx) {
     for (const r of rows) {
       try { files.push({ r, info: JSON.parse(r.info) }); } catch { /* an unreadable row is not a version */ }
     }
-    files.sort((a, b) => (b.info.video?.height ?? 0) - (a.info.video?.height ?? 0));
-    const pick = files[w.version ?? 0];
+    files.sort((a, b) => (b.info.video?.height ?? 0) - (a.info.video?.height ?? 0) || b.r.size - a.r.size);
+    const n = w.version ?? preferred(files.map((f) => f.info), w.caps, { height: w.height, maxHeight });
+    const pick = files[n];
     if (!pick || (!pick.info.video && !pick.info.audio.length)) throw fail(404, 'missing', 'That item is not here.');
     const { r, info: probed } = pick;
 
@@ -101,7 +102,8 @@ export function local(ctx) {
       // versions and heights depend on the viewer, so the shared play is copied
       play: {
         ...entry.play.play,
-        versions: files.map((f, n) => ({ n, height: f.info.video?.height ?? 0, codec: f.info.video?.codec ?? '', size: f.r.size })),
+        // the one that plays comes first
+        versions: files.map((f, i) => ({ n: i, height: f.info.video?.height ?? 0, codec: f.info.video?.codec ?? '', size: f.r.size })).sort((a, b) => (b.n === n) - (a.n === n)),
         heights: entry.play.play.heights.filter((h) => !maxHeight || h <= maxHeight),
       },
       audio: d.audio?.n ?? null, sub: snd ? null : d.burn ? info.subs.indexOf(d.burn) : w.sub,

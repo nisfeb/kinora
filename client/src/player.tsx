@@ -192,7 +192,8 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     if (gen !== mm.gen) { api(`/api/play/${r.id}`, { method: 'DELETE' }).catch(() => {}); return }
     const old = mm.sid
     mm.sid = r.id; mm.opening = false
-    mm.pick = { ...pick, audio: r.audio, sub: r.play.subs.find(t => t.n === r.sub)?.kind === 'image' ? r.sub : pick.sub }
+    // another quality or sound must not change to another copy, which may be another cut
+    mm.pick = { ...pick, version: pick.version ?? r.play.versions[0]?.n ?? null, audio: r.audio, sub: r.play.subs.find(t => t.n === r.sub)?.kind === 'image' ? r.sub : pick.sub }
     if (old && old !== r.id) api(`/api/play/${old}`, { method: 'DELETE' }).catch(() => {})
     setS(r); setCount(null)
     // `at` was for this opening. After a reload the place comes from the server, or the film would start over.
