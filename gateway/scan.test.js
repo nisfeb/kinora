@@ -935,3 +935,23 @@ test('F56 a show poster is never a frame of a more restricted episode', async (t
   assert.equal(s.byTitle('Season 1').art.poster, s.byTitle('Fine').art.thumb);
 });
 
+test('F16 a folder added during a scan is read by a scan asked for meanwhile', async (t) => {
+  let gate;
+  const held = new Promise((r) => (gate = r));
+  const s = setup('movie', { probe: async (p) => { if (p.endsWith('Alpha (2001).mkv')) await held; return info(); } });
+  t.after(s.done);
+  s.put('Alpha (2001).mkv');
+  const second = join(s.dir, 'second');
+  mkdirSync(second);
+  writeFileSync(join(second, 'Beta (2002).mkv'), 'x');
+  const first = s.scanner.scan('l');
+  while (s.scanner.status().total === 0) await new Promise((r) => setTimeout(r, 5));
+  s.db.prepare('INSERT INTO paths VALUES (?, ?)').run('l', second);
+  const again = s.scanner.scan('l');
+  assert.notEqual(again, first);
+  gate();
+  await again;
+  assert.ok(s.byTitle('Alpha'));
+  assert.ok(s.byTitle('Beta'));
+});
+

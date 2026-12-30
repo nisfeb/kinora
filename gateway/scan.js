@@ -212,13 +212,14 @@ export class Scanner extends EventEmitter {
     return { ...this.#st, errors: [...this.#st.errors] };
   }
 
-  // Scans one library, or all of them. A scan already queued for the same target is joined.
+  // Scans one library, or all of them. A scan queued and not yet started for the same target is joined.
   // It resolves with the status and does not reject: problems are in status.errors.
   scan(lid) {
     const key = lid ?? '*';
     let p = this.#pending.get(key);
     if (!p) {
-      p = this.#chain.then(() => this.#all(lid)).finally(() => this.#pending.delete(key));
+      // joined only until it starts: what it reads is read at its start
+      p = this.#chain.then(() => (this.#pending.delete(key), this.#all(lid)));
       this.#pending.set(key, p);
       this.#chain = p.catch(() => {}); // one failure must not end every later scan
     }
