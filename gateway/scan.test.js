@@ -1016,6 +1016,67 @@ test('F73 a film whose probe failed once is probed again when it has not changed
   assert.ok(s.byTitle('Film'));
 });
 
+test('F74 hidden files and folders are not films', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('Film (2001).mkv');
+  s.put('.Hidden (2002).mkv');
+  s.put('.Trash/Gone (2003).mkv');
+  await s.scanner.scan('l');
+  assert.deepEqual([...s.items.values()].map((i) => i.title), ['Film']);
+});
+
+test('F74 a picture over 25 MB is not used', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('Film (2001).mkv');
+  s.put('Film (2001)-poster.jpg');
+  await fsp.truncate(join(s.root, 'Film (2001)-poster.jpg'), (25 << 20) + 1);
+  await s.scanner.scan('l');
+  assert.equal(s.db.prepare("SELECT count(*) c FROM art WHERE path LIKE '%poster.jpg'").get().c, 0);
+  await fsp.truncate(join(s.root, 'Film (2001)-poster.jpg'), 25 << 20);
+  await s.scanner.scan('l');
+  assert.equal(s.db.prepare("SELECT count(*) c FROM art WHERE path LIKE '%poster.jpg'").get().c, 1);
+});
+
+test('F74 the list of errors stops at 100', async (t) => {
+  const s = setup('movie', { probe: async () => { throw new Error('bad'); } });
+  t.after(s.done);
+  for (let i = 0; i < 150; i++) s.put(`Film ${i} (2001).mkv`);
+  assert.equal((await s.scanner.scan('l')).errors.length, 100);
+});
+
+test('F74 a file dated in the future is added now at the latest', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  const p = s.put('Film (2001).mkv');
+  const year = new Date(Date.now() + 365 * 86_400_000);
+  utimesSync(p, year, year);
+  await s.scanner.scan('l');
+  assert.ok(s.byTitle('Film').added <= Date.now());
+});
+
+test('F74 a subtitle added later is recorded without a new probe', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('Film (2001).mkv');
+  await s.scanner.scan('l');
+  s.put('Film (2001).en.srt');
+  await s.scanner.scan('l');
+  assert.equal(s.probed.length, 1);
+  assert.deepEqual(JSON.parse(s.db.prepare('SELECT subs FROM files').get().subs).map((x) => x.lang), ['en']);
+});
+
+test('F74 tag texts are cut', async (t) => {
+  const s = setup('movie', { probe: async () => info({ tags: { title: 'T'.repeat(500), comment: 'S'.repeat(5000) } }) });
+  t.after(s.done);
+  s.put('Film (2001).mkv');
+  await s.scanner.scan('l');
+  const it = [...s.items.values()][0];
+  assert.equal(it.title.length, 300);
+  assert.equal(it.summary.length, 4000);
+});
+
 test('F15 an album keeps its id when a track changes the most common year', async (t) => {
   const s = music({
     'VA/Hits/01 a.flac': { title: 'A', artist: 'X', albumartist: 'VA', album: 'Hits', date: '1990' },
