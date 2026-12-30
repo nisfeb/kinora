@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import { api, ApiError, Library, listen, Me, onEvent, useApi, wipe } from './api'
+import { api, ApiError, Library, SHIP, listen, Me, onEvent, useApi, wipe } from './api'
 import { applyLayout, getLayout, installKeys, Layout, remember, setLayout } from './focus'
 import { Brand, Notice, Picker, SignIn } from './gate'
 import { Home } from './home'
@@ -57,7 +57,7 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
         <a class="brandlink" href="#/" aria-label="Kinora home"><Brand /></a>
         <nav aria-label="Main">
           <a href="#/" aria-current={top === '' ? 'page' : undefined}>Home</a>
-          {libs?.map(l => <a key={l.ref} href={href('lib', l.ref)} aria-current={top === 'lib' && r.path[1] === l.ref ? 'page' : undefined}>{l.name}{l.from && <small> {l.from}</small>}</a>)}
+          {libs?.filter(l => !(SHIP && l.kind === 'music')).map(l => <a key={l.ref} href={href('lib', l.ref)} aria-current={top === 'lib' && r.path[1] === l.ref ? 'page' : undefined}>{l.name}{l.from && <small> {l.from}</small>}</a>)}
           <a href="#/search" aria-current={top === 'search' ? 'page' : undefined} aria-label="Search"><Icon n="search" /><span class="lbl">Search</span></a>
         </nav>
         <Menu class="who" label="Profile" value={null} trigger={me1 ? <Avatar name={me1.name} color={me1.color} /> : <Icon n="tv" />}
@@ -66,10 +66,10 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
             { value: '#/history', label: 'History' },
             { value: '#/playlists', label: 'Playlists' },
             { value: '#/all', label: 'All titles' },
-            { value: 'switch', label: 'Switch profile' },
+            ...(SHIP ? [] : [{ value: 'switch', label: 'Switch profile' }]),
             ...(isOwner ? [{ value: 'owner', label: 'Owner area' }] : []),
             { value: 'layout', label: 'TV layout: ' + LAYOUT_NAME[layout] },
-            { value: 'out', label: 'Sign out' },
+            ...(SHIP ? [] : [{ value: 'out', label: 'Sign out' }]),
           ] as { value: string | null; label: string }[]}
           onPick={v => {
             if (v?.startsWith('#/')) go(v)

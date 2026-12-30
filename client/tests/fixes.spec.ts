@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, owner, test } from './fixture'
 
 const play = (r: string, at = '') => '/#/play/' + encodeURIComponent(r) + at
@@ -553,4 +554,11 @@ test('[U64] a lost connection is not blamed on the ship', async ({ page }) => {
   await page.goto('/#/')
   await expect(page.getByRole('heading', { name: 'No connection' })).toBeVisible()
   await expect(page.getByText('The ship is not answering')).toHaveCount(0)
+})
+
+// The ship app is a build of its own (SHIP is fixed then), so this reads the source.
+test('[F22, U68, F10] the ship app leaves out what needs the gateway', () => {
+  const app = readFileSync(new URL('../src/app.tsx', import.meta.url), 'utf8')
+  for (const line of app.split('\n').filter(l => /label: '(Sign out|Switch profile)'/.test(l))) expect(line).toContain('SHIP')
+  expect(app).toMatch(/libs\?\.filter\(l => !\(SHIP && l\.kind === 'music'\)\)/)
 })
