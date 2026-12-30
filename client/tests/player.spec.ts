@@ -132,6 +132,36 @@ test('three network drops that each recovered do not end the film', async ({ pag
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
 })
 
+test('Escape leaves from the Resume dialog, the error dialog and the controls', async ({ page }) => {
+  await page.goto('/#/')
+  await page.goto(play('~fed:lantern'))
+  await expect(page.getByRole('dialog', { name: 'Resume' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page).not.toHaveURL(/#\/play\//)
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(1)
+  await page.mouse.move(50, 50)
+  await page.getByRole('button', { name: 'Back 10 seconds' }).focus()
+  await page.keyboard.press('Escape')
+  await expect(page).not.toHaveURL(/#\/play\//)
+  await refuse(page, 404, { error: 'missing', message: 'gone' })
+  await page.goto(play('~fed:lantern', '?at=0'))
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page).not.toHaveURL(/#\/play\//)
+})
+
+test('Escape closes the Up next card and stays in the player', async ({ page }) => {
+  await page.goto(play('~fed:harbors1e2', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(1)
+  await page.evaluate(() => { (window as any).__player.currentTime = 39 })
+  const card = page.getByRole('dialog', { name: 'Up next' })
+  await expect(card).toBeVisible({ timeout: 10000 })
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  expect(page.url()).toContain('/play/')
+})
+
 test('the place to resume is the fresh one and not the one of the cache', async ({ page }) => {
   await page.goto('/#/i/' + encodeURIComponent('~fed:lantern')) // fills the cache with the place of 17 s
   await expect(page.getByRole('link', { name: /^Resume/ })).toBeVisible()

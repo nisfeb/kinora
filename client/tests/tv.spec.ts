@@ -126,3 +126,16 @@ test('on a TV Enter pauses while the controls are hidden, and Up from the button
   await expect(page.locator('.tip')).toContainText('Left and Right')
 })
 
+test('on a TV the Up next card goes away with Back and the player stays', async ({ page }) => {
+  await tvMode(page)
+  await owner(page)
+  await page.goto('/#/play/' + encodeURIComponent('~fed:harbors1e2') + '?at=0')
+  await expect.poll(() => page.evaluate(() => (window as any).__player?.currentTime ?? -1)).toBeGreaterThan(1)
+  await page.evaluate(() => { (window as any).__player.currentTime = 39 })
+  const card = page.getByRole('dialog', { name: 'Up next' })
+  await expect(card).toBeVisible({ timeout: 10000 })
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  expect(page.url()).toContain('/play/')
+})
+

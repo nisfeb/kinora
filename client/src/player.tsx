@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { api, ApiError, Card, Detail, fmtTime, img, Lists, playable, useApi } from './api'
 import { capabilities } from './caps'
-import { focusEl, isTv, mediaKey } from './focus'
+import { focusEl, isBack, isTv, mediaKey } from './focus'
 import { go, href } from './route'
 import { hlsConfig, loadHls } from './hls'
 import { NO_STEER, parseRoom, RoomNote, RoomStrip, useRoom } from './roomplay'
@@ -318,6 +318,12 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     if (help) { if (e.key === 'Escape') { e.preventDefault(); setHelp(false) } return }
     const t = e.target as HTMLElement
     poke()
+    const esc = e.key === 'Escape' || isBack(e)
+    // Escape and Back close the card that is on top, and a dialog with no choice to make leaves. A menu closes itself.
+    if (esc && !t.closest('[role=menu]')) {
+      if (count !== null) { e.preventDefault(); setCount(null); return }
+      if (phase === 'ask' || phase === 'error') { e.preventDefault(); leave(); return }
+    }
     if (t.closest('[data-trap]')) return
     const inControls = !!t.closest('.controls')
     const inBar = !!t.closest('.controls, .topbar') // the arrows move focus there
@@ -360,7 +366,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
         if (isTv()) setTimeout(() => focusEl(shell.current!.querySelector<HTMLElement>('.controls button:not(:disabled)')!), 60)
         else video.current!.volume = Math.min(1, Math.max(0, video.current!.volume + (e.key === 'ArrowUp' ? 0.1 : -0.1)))
         return
-      case 'Escape': if (!document.fullscreenElement && !inControls) { e.preventDefault(); leave() } return
+      case 'Escape': if (!document.fullscreenElement && !(isTv() && inControls)) { e.preventDefault(); leave() } return
     }
   }
   useEffect(() => {
