@@ -468,3 +468,63 @@ test('a very long title without spaces stays on the page', async ({ page }) => {
   await expect(h).toHaveText(long)
   expect(await h.evaluate(e => { const b = e.getBoundingClientRect(); return Math.max(b.right, b.left + e.scrollWidth) - innerWidth })).toBeLessThanOrEqual(0)
 })
+
+test.describe('look', () => {
+  test.beforeEach(async ({ page }) => { await owner(page) })
+  const phone = (page: any) => (page.viewportSize()?.width ?? 999) <= 700
+
+  test('phone tab bars have 44 px targets, an opaque bar and a readable ship name', async ({ page }) => {
+    test.skip(!phone(page))
+    await page.goto('/#/')
+    await expect(page.locator('.top nav a').first()).toBeVisible()
+    const nav = await page.evaluate(() => ({
+      h: [...document.querySelectorAll('.top nav a')].map(a => a.getBoundingClientRect().height),
+      bg: getComputedStyle(document.querySelector('.top nav')!).backgroundColor,
+    }))
+    for (const h of nav.h) expect(h).toBeGreaterThanOrEqual(44)
+    expect(nav.bg).toBe('rgb(16, 17, 26)')
+    await page.goto('/#/owner/libraries')
+    await expect(page.locator('.osub a').first()).toBeVisible()
+    const o = await page.evaluate(() => [...document.querySelectorAll('.osub a')].map(a => a.getBoundingClientRect().height))
+    for (const h of o) expect(h).toBeGreaterThanOrEqual(44)
+  })
+
+  test('the ship name in the nav is not dimmed', async ({ page }) => {
+    await page.goto('/#/')
+    await expect(page.locator('.top nav a').first()).toBeVisible()
+    const op = await page.evaluate(() => {
+      const s = document.createElement('small'); document.querySelector('.top nav')!.append(s)
+      return getComputedStyle(s).opacity
+    })
+    expect(op).toBe('1')
+  })
+
+  test('text fields show a focus ring', async ({ page }) => {
+    await page.goto('/#/search')
+    await page.locator('input[type=search]').focus()
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    const ring = await page.locator('input[type=search]').evaluate(e => getComputedStyle(e).outlineStyle)
+    expect(ring).not.toBe('none')
+  })
+
+  test('reduced motion stops the avatar zoom and the switch slide', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto('/#/owner/libraries')
+    await expect(page.locator('.osub a').first()).toBeVisible()
+    const t = await page.evaluate(() => {
+      document.body.insertAdjacentHTML('beforeend', '<button class="profile"><span class="avatar"></span></button><button class="switch"><i></i></button>')
+      const d = (e: Element, p = '') => parseFloat(getComputedStyle(e, p).transitionDuration)
+      return [d(document.querySelector('.profile .avatar')!), d(document.querySelector('.switch i')!), d(document.querySelector('.switch i')!, '::after')]
+    })
+    expect(t).toEqual([0, 0, 0])
+  })
+
+  test('sheets use the dynamic viewport height', async ({ page }) => {
+    await page.goto('/#/owner/libraries')
+    await expect(page.locator('.osub a').first()).toBeVisible()
+    const css = await page.evaluate(() => [...document.styleSheets].flatMap(s => [...s.cssRules]).map(r => r.cssText).join('\n'))
+    expect(css).toMatch(/\.dialog\s*\{[^}]*dvh/)
+    expect(css).toMatch(/\.dialog\.sheet\s*\{[^}]*dvh/)
+  })
+})
