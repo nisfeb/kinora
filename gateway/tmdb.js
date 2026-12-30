@@ -14,7 +14,7 @@ const MAX_JSON = 8 << 20;
 const MAX_IMG = 25 << 20;
 const PIC = /^\/[A-Za-z0-9_-]{1,80}\.jpg$/;
 
-const clean = (v, n = 300) => (typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').trim().slice(0, n).toWellFormed() : '');
+const clean = (v, n = 300) => (typeof v === 'string' ? v.replace(/[\p{Cc}\p{Zl}\p{Zp}]|(?![\u200c\u200d])\p{Cf}/gu, ' ').trim().slice(0, n).toWellFormed() : '');
 const list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
 const same = (s) => clean(s).toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/&/g, ' and ').replace(/['’]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const yearOf = (d) => (/^\d{4}-/.test(d ?? '') ? +d.slice(0, 4) : null);

@@ -683,7 +683,7 @@ export class Scanner extends EventEmitter {
 }
 
 // Tags are untrusted: no control characters, a length limit, and numbers within bounds.
-const clean = (v, n = 200) => (typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, n).toWellFormed() : '');
+const clean = (v, n = 200) => (typeof v === 'string' ? v.replace(/[\p{Cc}\p{Zl}\p{Zp}]|(?![\u200c\u200d])\p{Cf}/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, n).toWellFormed() : '');
 const num = (v, max) => {
   const n = +(/^\s*(\d{1,6})/.exec(String(v ?? ''))?.[1] ?? 0);
   return n >= 1 && n <= max ? n : null;

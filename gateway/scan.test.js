@@ -1097,6 +1097,18 @@ test('F15 an album keeps its id when a track changes the most common year', asyn
   assert.deepEqual(s.kids(s.of('album')[0]).map((k) => k.id).slice(0, 2), tracks);
 });
 
+test('G10 a zero-width non-joiner and joiner stay in a music title', async (t) => {
+  const s = music({ 'a/b/01.flac': { title: 'می\u200cخواهم \u0915\u094d\u200d\u0937', artist: 'A', album: 'B', track: '1' } });
+  t.after(s.done);
+  s.put('a/b/01.flac');
+  await s.scanner.scan('l');
+  assert.equal(s.of('track')[0].title, 'می\u200cخواهم \u0915\u094d\u200d\u0937');
+  s.tags['a/b/01.flac'] = { title: 'A\u202eB\u200bC', artist: 'A', album: 'B', track: '1' };
+  s.put('a/b/01.flac', 'changed');
+  await s.scanner.scan('l');
+  assert.equal(s.of('track')[0].title, 'A B C', 'direction overrides and zero-width spaces still go');
+});
+
 test('G15 a sidecar is found when its name has another Unicode form', async (t) => {
   const s = setup();
   t.after(s.done);
