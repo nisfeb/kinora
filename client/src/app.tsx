@@ -45,13 +45,23 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
   const isOwner = !!me.owner && !!me1?.owner
   // Before the page restores its focus, or the scroll to the top would undo it.
   useLayoutEffect(() => { window.scrollTo(0, 0) }, [r.key.split('?')[0]])
-  useEffect(() => { document.title = 'Kinora' }, [r.key.split('?')[0]])
+  // The title of the tab is the heading of the page, as soon as the page has one.
+  useEffect(() => {
+    const m = document.getElementById('main')
+    if (!m) { document.title = 'Kinora'; return }
+    const set = () => { const h = top === '' ? 'Home' : m.querySelector('h1')?.textContent; document.title = h ? h + ' - Kinora' : 'Kinora' }
+    set()
+    const o = new MutationObserver(set)
+    o.observe(m, { childList: true, subtree: true, characterData: true })
+    return () => o.disconnect()
+  }, [r.key.split('?')[0]])
   // With many libraries the bar scrolls, so keep the current tab in view.
   useEffect(() => { document.querySelector('.top nav [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' }) }, [r.key.split('?')[0], libs])
 
   if (top === 'play' && r.path[1]) return <PlayerRoute key={r.path[1]} ref0={r.path[1]} q={r.q} />
   return (
     <>
+      <button type="button" class="btn primary skip" onClick={() => { const m = document.getElementById('main'); m?.focus(); m?.scrollIntoView() }}>Skip to content</button>
       <header class="top">
         <a class="brandlink" href="#/" aria-label="Kinora home"><Brand /></a>
         <nav aria-label="Main">
@@ -79,7 +89,7 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
           }} />
       </header>
       <Invites rooms={rooms} owner={isOwner} ship={me.ship} reload={reloadRooms} />
-      <main id="main" key={r.key.split('?')[0]}>
+      <main id="main" tabIndex={-1} key={r.key.split('?')[0]}>
         {top === '' ? <Home rooms={rooms} owner={isOwner} /> :
           top === 'lib' ? <LibraryPage key={r.path[1]} ref0={r.path[1]} q={r.q} /> :
           top === 'all' ? <LibraryPage key="all" ref0="" q={r.q} /> :

@@ -721,3 +721,17 @@ test('[U21] an episode opened from a card keeps its layout when the show art arr
   await expect(page.locator('.crumbs')).toBeVisible()
   await expect(item).not.toHaveClass(/plain/)
 })
+
+test('[U32] a page has its own title and a skip link', async ({ page }) => {
+  await owner(page)
+  await page.goto('/#/all')
+  await expect(page.locator('main h1')).toHaveText('All titles')
+  await expect.poll(() => page.title()).toBe('All titles - Kinora')
+  await page.goto('/#/i/' + encodeURIComponent('~fed:lantern'))
+  await expect.poll(() => page.title()).not.toBe('All titles - Kinora')
+  await expect.poll(() => page.title()).toMatch(/ - Kinora$/)
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Skip to content' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#main')).toBeFocused()
+})
