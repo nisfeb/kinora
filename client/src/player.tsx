@@ -58,7 +58,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   const nxt = pl && at >= 0 ? around(1) : s?.next ?? null
   const prv = pl && at >= 0 ? around(-1) : s?.prev ?? null
   // Watching together: the hook keeps the video with the room, and every control that steers asks it first.
-  const rm = useRoom({ key: parseRoom(q.get('room')), video, phase, dur: () => m.current.dur, poke: () => poke() })
+  const rm = useRoom({ key: parseRoom(q.get('room')), video, phase, dur: () => m.current.dur, poke: () => poke(), gone: () => api('/api/items/' + ref0).then(() => false, (e: ApiError) => e.status === 404) })
   const steerOff = rm.on && !rm.view.may
   const why = steerOff ? NO_STEER : undefined
   const playUrl = (c: Card) => href('play', c.ref) + '?at=0' + (listId ? '&list=' + encodeURIComponent(listId) : '')

@@ -452,6 +452,16 @@ pageTest.describe('watching together', () => {
     await pageExpect.poll(async () => (await peek(page, mock, id)).over).toBe(true)
   })
 
+  pageTest('a room that ends because the share is gone does not say that the film goes on', async ({ page, mock }) => {
+    const id = await mkRoom(page)
+    await lone(page)
+    await page.route('**/api/items/~fed*vesper', r => r.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"missing","message":"There is no such title."}' }))
+    await page.request.post(mock.url + `/mock/room/${id}/end`)
+    await pageExpect(page).not.toHaveURL(/room=/)
+    // the toast is short, so look once and at once
+    pageExpect(await page.getByText('The room has ended').count()).toBe(0)
+  })
+
   pageTest('a room that ends under us lets the film go on', async ({ page, mock }) => {
     const id = await mkRoom(page)
     await lone(page)

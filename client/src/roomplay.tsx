@@ -19,7 +19,7 @@ const names = (l: string[]) => l.join(', ')
 // The room of this player: it follows the answers of the gateway and asks the video to match them.
 // Acts of the user are sent by the caller (`act`) from its own controls, never from media events,
 // so what this hook does to the video can never come back as something the user did.
-export function useRoom(o: { key: { host: string; id: string } | null; video: RefObject<HTMLVideoElement>; phase: string; dur: () => number; poke: () => void }) {
+export function useRoom(o: { key: { host: string; id: string } | null; video: RefObject<HTMLVideoElement>; phase: string; dur: () => number; poke: () => void; gone: () => Promise<boolean> }) {
   const [k, setKey] = useState(o.key)
   const [view, setView] = useState<View>({ seats: [], hold: [], may: true, blocked: false, mine: false })
   const r = useRef({
@@ -36,7 +36,7 @@ export function useRoom(o: { key: { host: string; id: string } | null; video: Re
   // The room is gone, or never was: carry on alone, with no room in the address.
   const drop = (msg: string) => {
     if (r.over) return
-    r.over = true; setKey(null); toast(msg)
+    r.over = true; setKey(null); if (msg) toast(msg)
     const [path, qs = ''] = location.hash.split('?')
     const q = new URLSearchParams(qs); q.delete('room')
     go(path + (q.toString() ? '?' + q : ''), true)
@@ -143,7 +143,8 @@ export function useRoom(o: { key: { host: string; id: string } | null; video: Re
     const off = onRoom(e => {
       if (e.type === 'open') { r.seq = 0; return void beat() } // the stream came back, maybe from a new gateway: ask at once
       if (!e.data || e.data.host !== k.host || e.data.id !== k.id) return
-      if (e.type === 'room-over') return drop('The room has ended. You can go on watching.')
+      // with the share gone there is nothing to go on with, and the player says so itself
+      if (e.type === 'room-over') { drop(''); return void o.gone().then(g => { if (!g) toast('The room has ended. You can go on watching.') }) }
       if (e.type === 'room') take(e.data)
     })
     addEventListener('pagehide', leaveNow)
