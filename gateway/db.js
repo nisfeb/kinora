@@ -38,7 +38,8 @@ export function openDb(dir) {
   let v = db.prepare('PRAGMA user_version').get().user_version;
   if (v > steps.length) {
     db.close();
-    throw new Error(`${file} was made by a newer kinora (schema ${v})`);
+    // main.js exits with this code, and install/kinora.service does not restart on it
+    throw Object.assign(new Error(`${file} was made by a newer kinora (schema ${v})`), { exitCode: 78 });
   }
   for (; v < steps.length; v++) {
     db.exec('BEGIN');

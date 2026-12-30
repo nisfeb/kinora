@@ -10,9 +10,6 @@
 [Unit]
 Description=Kinora media gateway
 After=network-online.target
-# stop trying after 10 starts in a minute, for example an older gateway on a newer database
-StartLimitIntervalSec=60
-StartLimitBurst=10
 
 [Service]
 ExecStart=/usr/bin/env node %h/kinora/gateway/main.js %h/.config/kinora.json
@@ -20,6 +17,8 @@ ExecStart=/usr/bin/env node %h/kinora/gateway/main.js %h/.config/kinora.json
 Environment=UV_THREADPOOL_SIZE=16
 Restart=always
 RestartSec=3
+# 78 says that a newer kinora made the database, and a restart cannot change that
+RestartPreventExitStatus=78
 Nice=5
 UMask=0077
 NoNewPrivileges=true

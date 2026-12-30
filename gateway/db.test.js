@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, statSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -40,6 +41,16 @@ test('refuses a database from a newer version', () => {
   raw.exec('PRAGMA user_version = 99');
   raw.close();
   assert.throws(() => openDb(dir), /newer kinora/);
+
+  // the unit must not try again for ever, but it must after any other failure
+  const config = join(dir, 'config.json');
+  const run = (c) => {
+    writeFileSync(config, JSON.stringify({ ship: 'http://127.0.0.1:1', port: 0, host: '127.0.0.1', ...c }));
+    return spawnSync(process.execPath, [new URL('main.js', import.meta.url).pathname, config], { timeout: 20_000 }).status;
+  };
+  assert.equal(run({ data: dir }), 78);
+  assert.equal(run({ data: '/proc/none' }), 1);
+  assert.match(readFileSync(new URL('../install/kinora.service', import.meta.url), 'utf8'), /^RestartPreventExitStatus=78$/m);
 });
 
 test('the first-seen column is added to an older database, filled from the file time', () => {

@@ -118,6 +118,6 @@ if (import.meta.main) {
     }
   } catch (e) {
     defaultLog('cannot start', e);
-    process.exit(1);
+    process.exit(e.exitCode ?? 1);
   }
 }

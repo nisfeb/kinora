@@ -245,7 +245,7 @@ Your library, shares and watch history stay. Do these from the folder of this re
 2. Copy the desk to the ship again and commit it, as in step 1 of the install: `rsync -a --delete --exclude tests desk/ <pier>/kinora/`, then `|commit %kinora` in the dojo.
 3. With a gateway, build the client: `cd client && npm ci && npm run build && cd ..`. Then restart the gateway: `systemctl --user restart kinora`, or stop it and start it by hand.
 
-Do the steps that fit your way each time. The gateway brings its database up to date when it starts, and an older gateway refuses a newer database. It then stops after a few tries, and the log says "was made by a newer kinora". Update the checkout and start it again. Do not just restart it.
+Do the steps that fit your way each time. The gateway brings its database up to date when it starts, and an older gateway refuses a newer database. It then stops, and the log says "was made by a newer kinora". Update the checkout and start it again.
 
 ## Remove it
 
