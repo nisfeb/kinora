@@ -71,18 +71,16 @@ test('a remote joins from the notice on another screen, and hides one that is no
   await post('/mock/room', { host: '~bus', ref: '~fed:salt', unshared: true })
   const note = page.getByRole('region', { name: 'Invitations to watch together' })
   await expect(note).toContainText('~bus invites you to a film that is not shared')
-  // from the search box: up to the header, left to the logo, and down to the notice
-  const toNotice = async () => {
+  // from the search box, down to the notice that floats over the page
+  const toNotice = async (to: RegExp) => {
     await page.getByRole('searchbox').focus()
-    await page.keyboard.press('ArrowUp')
-    await reach(page, /^Kinora home/, 'ArrowLeft')
-    await reach(page, /^Join /, 'ArrowDown')
+    await reach(page, to, 'ArrowDown')
   }
-  await toNotice()
-  await reach(page, /^Hide the invitation from ~bus/, 'ArrowDown')
+  await toNotice(/^Hide the invitation from ~bus/)
   await page.keyboard.press('Enter')
   await expect(note).not.toContainText('not shared')
-  await toNotice()
+  await toNotice(/^Hide the invitation from ~pel/)
+  await reach(page, /^Join /, 'ArrowLeft')
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/room=/)
 })

@@ -637,3 +637,15 @@ test('[F35] a profile name that starts with an emoji gives the whole emoji', asy
   await page.goto('/#/')
   await expect(page.locator('.who .avatar')).toHaveText('\u{1F3AC}')
 })
+
+test('[U19] a late invitation moves nothing on the page', async ({ page, mock }) => {
+  await owner(page)
+  await page.goto('/#/')
+  await expect(page.locator('.hero h1')).toBeVisible()
+  const top = () => page.evaluate(() => [document.querySelector('main')!.getBoundingClientRect().top, document.querySelector('.hero')!.getBoundingClientRect().top])
+  const before = await top()
+  await page.request.post(mock.url + '/mock/room', { data: { host: '~pel', ref: '~fed:salt' } })
+  await expect(page.getByRole('region', { name: 'Invitations to watch together' })).toBeVisible()
+  const after = await top()
+  after.forEach((y, i) => expect(Math.abs(y - before[i])).toBeLessThan(2))
+})

@@ -362,13 +362,12 @@ button.thumb { width: 100%; padding: 0; border: 0; cursor: pointer; color: inher
 html[data-tv] .mvol { display: none; }
 
 /* watching together */
-.invites { display: flex; flex-direction: column; gap: .4rem; margin: 0 var(--pad) .6rem; }
+.invites { position: fixed; z-index: 12; left: var(--pad); right: var(--pad); bottom: calc(var(--bar) + var(--dock) + 1rem); display: flex; flex-direction: column; gap: .4rem; } /* over the page, so that a late invitation moves nothing */
 .invite { display: flex; align-items: center; gap: .7rem; padding: .5rem .8rem; border-radius: 1rem; background: var(--raise); border: 1px solid var(--line); }
 .invite p { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .invite .btn { min-height: 2.25rem; }
 html[data-tv] .invite .btn { order: -1; } /* the buttons at the left edge, where the arrows from the hero and the header find them */
 .invites .more { padding-left: .8rem; }
-.invites + main .hero, .invites + main .sk-hero, .invites + main .backdrop { margin-top: 0; } /* the heroes slide under the header, not under the notice */
 .pick { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
 .room { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .7rem; margin-left: auto; justify-content: flex-end; min-width: 0; }
 .room .with { display: inline-flex; align-items: center; gap: .4rem; min-width: 0; overflow-wrap: anywhere; }
