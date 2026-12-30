@@ -1096,3 +1096,19 @@ test('F15 an album keeps its id when a track changes the most common year', asyn
   assert.deepEqual(s.of('album').map((a) => a.id), [al.id]);
   assert.deepEqual(s.kids(s.of('album')[0]).map((k) => k.id).slice(0, 2), tracks);
 });
+
+test('G15 a sidecar is found when its name has another Unicode form', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('Ame\u0301lie (2001).mkv');
+  s.put('Am\u00e9lie (2001).nfo', '<movie><title>Amelie</title><mpaa>R</mpaa><tag>adult</tag></movie>');
+  s.put('Am\u00e9lie (2001)-poster.jpg');
+  s.put('Am\u00e9lie (2001).en.srt');
+  await s.scanner.scan('l');
+  const it = [...s.items.values()][0];
+  assert.equal(it.rating, 'R');
+  assert.deepEqual(it.labels, ['adult']);
+  assert.match(s.db.prepare('SELECT path FROM art WHERE iid = ? AND kind = ?').get(it.id, 'poster').path, /poster\.jpg$/);
+  assert.equal(JSON.parse(s.db.prepare('SELECT subs FROM files').get().subs).length, 1);
+});
+

@@ -20,6 +20,8 @@ const SLOW = 120000;
 const RANK = { show: 0, season: 1, movie: 2, episode: 2, artist: 0, album: 1, track: 2 };
 const DEFAULTS = { title: '', sort: '', year: null, rating: null, genres: [], labels: [], collections: [], people: [], studio: '', tagline: '', summary: '', aired: '' };
 
+// file names compared as the same when they differ only in case or in the Unicode form (a Mac writes NFD)
+const fold = (s) => s.normalize('NFC').toLowerCase();
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const norm = (s) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
 // what norm was before marks such as kana voicing and vowel signs counted. Ids made with it are kept (see ider).
@@ -121,7 +123,7 @@ async function walk(root, kind, sig, { readdir, realpath, stat }) {
       }
       if (!isFile) return;
       const ext = extname(name).toLowerCase();
-      const low = name.toLowerCase();
+      const low = fold(name);
       try {
         if ((kind === 'music' ? AUDIO : VIDEO).has(ext)) {
           const p = parseName(sub, kind);
@@ -170,24 +172,25 @@ async function readNfo(path) {
 function side(dirs, dir, names) {
   const rec = dirs.get(dir);
   for (const n of names) for (const x of IMG) {
-    const e = rec?.names.get(n.toLowerCase() + x);
+    const e = rec?.names.get(fold(n) + x);
     if (e) return { tag: sha(`${dir}/${e.name}|${e.size}|${e.mtime}`).slice(0, 12), path: join(dir, e.name) };
   }
   return null;
 }
 
 async function nfoIn(dirs, dir, name, type) {
-  const e = dirs.get(dir)?.names.get(name.toLowerCase());
+  const e = dirs.get(dir)?.names.get(fold(name));
   const n = e && (await dirs.nfo(join(dir, e.name)));
   return n?.type === type ? n : null;
 }
 
 // others: the names of the other videos in the folder. A subtitle of a longer name is theirs.
 function subsFor(base, rec, others) {
-  const pre = `${base.toLowerCase()}.`;
-  const longer = others.map((o) => `${o.toLowerCase()}.`).filter((o) => o.length > pre.length && o.startsWith(pre));
-  return (rec?.subs ?? []).filter((n) => n.toLowerCase().startsWith(pre) && !longer.some((o) => n.toLowerCase().startsWith(o))).sort().map((n) => {
-    const tokens = n.slice(pre.length, n.lastIndexOf('.')).toLowerCase().split('.');
+  const pre = `${fold(base)}.`;
+  const longer = others.map((o) => `${fold(o)}.`).filter((o) => o.length > pre.length && o.startsWith(pre));
+  return (rec?.subs ?? []).filter((n) => fold(n).startsWith(pre) && !longer.some((o) => fold(n).startsWith(o))).sort().map((n) => {
+    const nn = n.normalize('NFC');
+    const tokens = nn.slice(pre.length, nn.lastIndexOf('.')).toLowerCase().split('.');
     const lang = tokens.find((t) => /^[a-z]{2,3}$/.test(t) && !['forced', 'sdh', 'hi', 'cc'].includes(t)) ?? '';
     return { path: n, lang, title: '', codec: extname(n).slice(1).toLowerCase(), forced: tokens.includes('forced'), default: false, kind: 'text' };
   });
