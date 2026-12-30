@@ -6,7 +6,7 @@ The state of the bug hunt on the branch `fix/swarm`, started 2026-12-30, so that
 |---|---|
 | 1. Find | 45 agents done, 85 claims. Permissions, library, playback, two modes and tests still gave new claims in round 5, so more rounds are running there |
 | 2. UI and speed | done, 69 findings (U1 to U69) after merging. U1 is S5 |
-| 3. Verify | F1 to F85, S1, S2, S5 and U1 to U69 are checked. G1 to G25 from the second hunt are being checked |
+| 3. Verify | F1 to F85, all claims so far are checked: F1 to F85, G1 to G25, S1, S2, S5 and U1 to U69 |
 | 4. Fix | 12 lanes running, each in its own clone. S5 is fixed in the Vere branch `fix/swarm` |
 
 ## Speed before any fix
@@ -153,6 +153,36 @@ Each claim was checked by an agent that did not make it, and the ones marked hig
 | F72 | duplicate | low | playback | Low-resolution screens get a full transcode of every 1080p film that would otherwise play as it is |
 | F75 | refuted | low | tests | Walk guard against symlink loops may be untested (hangs when removed) |
 | S2 | by design | low | playback | A converted film takes 2 to 3 s to start, because the first segment is a whole 6 s and is served only when complete |
+
+From the second hunt, in the areas that still gave new claims:
+
+| Id | Verdict | Severity | Area | Claim |
+|---|---|---|---|---|
+| G1 | by design | low | two-modes | No-gateway player has no subtitles at all and nothing says so |
+| G2 | confirmed | medium | two-modes | Share dialog in no-gateway mode offers age, label and download limits that cannot work, and has no preview |
+| G3 | confirmed | low | two-modes | Search page promises people and genres, but no-gateway search matches titles only |
+| G4 | confirmed | low | two-modes | 'Watch together' invitations to a no-gateway friend are silently lost |
+| G5 | confirmed | low | two-modes | No-gateway scan progress is meaningless: "N of M files" always shows M about N+1 and the bar sits near 100% for the whole scan |
+| G6 | confirmed | low | two-modes | Sharing with a comet while "They may be a comet" is off fails with "Your ship refused that." in no-gateway mode, the gateway says why |
+| G7 | confirmed | low | library | Art lookup by tag scans the whole art table, synchronously, on every picture request |
+| G8 | confirmed | medium | library | An NFO that cannot be parsed (UTF-16, or over 256 KiB) silently counts as no NFO, so its rating and blocked labels are lost |
+| G9 | by design | low | library | Embedded 'title' and 'comment' tags beat the file name and TMDB, so scene release names and encoder notes become title and summary |
+| G10 | confirmed | low | library | clean() removes zero-width joiners and non-joiners, so titles in Persian and Indic scripts and emoji get spaces inside words |
+| G11 | confirmed | low | library | Episode title is cut at a year-like word in the middle of it |
+| G12 | confirmed | low | playback | Switching version keeps the audio (and burned subtitle) index of the previous file |
+| G13 | confirmed | medium | two-modes | No-gateway app accepts a library on a folder that another library holds or sits inside, so every film is listed twice |
+| G14 | confirmed | low | two-modes | Playlist limits and bad input give a bare 500 or 'Your ship refused that.' in no-gateway mode |
+| G15 | confirmed | medium | library | A sidecar NFO or picture whose name is in another Unicode form than the video's is not found, so rating and blocked labels are lost |
+| G16 | confirmed | low | playback | Playing progress reports at exactly 30 s are mostly skipped by the server, so the saved place is up to about 60 s old |
+| G17 | confirmed | medium | library | Files and folders whose names are not valid UTF-8 are skipped; a file is dropped without any error |
+| G18 | confirmed | medium | library | Episode numbers of 1,000 or more are not read, so long shows lose their numbers and land in the wrong season or in Specials |
+| G19 | by design | low | two-modes | No-gateway scan keeps text after the year in the title, inside an extra pair of parentheses |
+| G20 | confirmed | low | library | TMDB lookup for a title with no year takes the first same-titled result, so remakes get the wrong film's summary, cast and pictures |
+| G21 | confirmed | low | tests | Second look at a friend's art answer is unguarded: removing it keeps the Hoon agent suite green |
+| G22 | confirmed | low | two-modes | A no-gateway viewer opening a gateway friend's film makes the friend's gateway start a full transcode, only to be told 'needs the gateway' |
+| G23 | confirmed | low | library | Sidecar subtitles named with a full language name or a region code get no language and show as 'Track N' |
+| G24 | by design | low | library | An album with one 'feat.' track and no album-artist tag is filed under 'Various Artists' |
+| G25 | confirmed | low | library | A title that starts with a bracket loses it: '[REC]²' becomes '²' and '[REC] (2007)' keeps its year in the title |
 
 ## Findings from using the app
 
