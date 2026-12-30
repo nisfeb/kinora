@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Art, WIDTHS } from './art.js';
@@ -53,6 +53,30 @@ test('a broken video gives null once and is not tried again', async () => {
   assert.equal(await art.file('cccccccccccc'), null);
 });
 
+test('a broken video runs ffmpeg once, not on every request', async () => {
+  const log = join(dir, 'runs'), fake = join(dir, 'fake-ffmpeg');
+  writeFileSync(fake, `#!/bin/sh\necho x >> ${log}\nexit 1\n`);
+  chmodSync(fake, 0o755);
+  const a = new Art({ db, dataDir: join(dir, 'fake'), ffmpeg: fake });
+  row('ffffffffffff', `auto:${join(dir, 'bad.mkv')}`);
+  assert.equal(await a.file('ffffffffffff'), null);
+  const once = readFileSync(log, 'utf8').length;
+  assert.ok(once > 0);
+  for (let i = 0; i < 3; i++) assert.equal(await a.file('ffffffffffff'), null);
+  assert.equal(readFileSync(log, 'utf8').length, once);
+});
+
+test('a frame of a DVD picture with pixels that are not square is made square', async () => {
+  const p = join(dir, 'dvd.mkv');
+  ff('-f', 'lavfi', '-i', 'testsrc2=s=720x480:d=3:r=10', '-vf', 'setsar=32/27', '-pix_fmt', 'yuv420p', p);
+  db.prepare('INSERT INTO files (lid, path, info) VALUES (?, ?, ?)').run('l', p, JSON.stringify({ duration: 3000 }));
+  row('999999999999', `auto:${p}`);
+  const f = await art.file('999999999999');
+  assert.ok(Math.abs(wide(f) - 853) <= 1, `${wide(f)} wide`);
+  assert.equal(+execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=height', '-of', 'csv=p=0', f]).toString(), 480);
+  assert.equal(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=sample_aspect_ratio', '-of', 'csv=p=0', f]).toString().trim(), '1:1');
+});
+
 test('a video that failed is tried again after a while', async () => {
   const a = new Art({ db, dataDir: join(dir, 'again'), again: 0 });
   const f = join(dir, 'late.mp4');
@@ -64,6 +88,11 @@ test('a video that failed is tried again after a while', async () => {
 
 test('unknown, malformed and missing tags give null', async () => {
   assert.equal(await art.file('000000000000'), null);
+  // a row whose tag is not twelve lower-case hex digits is never served
+  for (const t of ['ABCDEFABCDEF', 'abcdef01234', 'abcdef0123456']) {
+    row(t, join(dir, 'poster.png'));
+    assert.equal(await art.file(t), null, t);
+  }
   assert.equal(await art.file('../../etc/passwd'), null);
   assert.equal(await art.file(undefined), null);
   row('dddddddddddd', join(dir, 'gone.png'));
@@ -90,5 +119,6 @@ test('prune removes what no tag points to', async () => {
   db.prepare('DELETE FROM art WHERE tag = ?').run('eeeeeeeeeeee');
   await art.prune();
   assert.deepEqual(readdirSync(join(dir, 'data', 'cache', 'img')), []);
-  assert.ok(readdirSync(join(dir, 'data', 'art')).every((n) => n.startsWith('a') || n.startsWith('b')));
+  assert.deepEqual(readdirSync(join(dir, 'data', 'art')).sort(), ['999999999999.jpg', 'aaaaaaaaaaaa.jpg', 'bbbbbbbbbbbb.jpg']);
+  assert.ok(existsSync(join(dir, 'data', 'art', 'aaaaaaaaaaaa.jpg')));
 });
