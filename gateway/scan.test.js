@@ -918,3 +918,20 @@ test('F37 an unreadable nfo file keeps the rating and labels', { skip: process.g
   assert.deepEqual(s.items.get(id).labels, ['gore']);
 });
 
+test('F56 a show poster is never a frame of a more restricted episode', async (t) => {
+  const s = setup('show');
+  t.after(s.done);
+  s.put('Show (2010)/tvshow.nfo', '<tvshow><title>Show</title><mpaa>TV-Y</mpaa></tvshow>');
+  s.put('Show (2010)/Season 01/Show - S01E02 - Gory.mkv');
+  s.put('Show (2010)/Season 01/Show - S01E02 - Gory.nfo', '<episodedetails><title>Gory</title><season>1</season><episode>2</episode><mpaa>TV-MA</mpaa><tag>gore</tag></episodedetails>');
+  await s.scanner.scan('l');
+  const gory = s.byTitle('Gory');
+  assert.ok(gory.art.thumb);
+  assert.equal(s.byTitle('Show').art.poster, undefined);
+  assert.equal(s.byTitle('Season 1').art.poster, undefined);
+  s.put('Show (2010)/Season 01/Show - S01E01 - Fine.mkv');
+  await s.scanner.scan('l');
+  assert.equal(s.byTitle('Show').art.poster, s.byTitle('Fine').art.thumb, 'a plain episode still gives its frame');
+  assert.equal(s.byTitle('Season 1').art.poster, s.byTitle('Fine').art.thumb);
+});
+

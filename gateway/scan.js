@@ -621,7 +621,8 @@ export class Scanner extends EventEmitter {
       for (const key of Object.keys(r.art)) if (!r.art[key]) delete r.art[key];
       for (let a = r.up; a; a = a.up) {
         a.added = Math.max(a.added, r.added);
-        a.first ??= r.art.thumb;
+        // its frame may be the show's poster, so it must not be of one that is stricter than the show
+        if (!nfo?.rating && !nfo?.labels?.length) a.first ??= r.art.thumb;
       }
       r.meta = [nfo, tag];
     }
