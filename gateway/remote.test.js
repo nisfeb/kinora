@@ -163,10 +163,13 @@ test('refusals and limits', async (t) => {
   assert.ok(p.play.video.height <= 100, 'our own profile limits it too');
   p.release();
   await assert.rejects(open(v, {}, { iid: 'zzzzzzzz9999' }), (e) => e.status === 404 && e.error === 'missing');
-  for (const [reason, status] of [['streams', 403], ['busy', 503], ['offline', 503], ['revoked', 404]]) {
+  for (const [reason, status] of [['streams', 403], ['busy', 503], ['revoked', 404], ['missing', 404]]) {
     net.refuse = reason;
-    await assert.rejects(open(v), (e) => e.status === status, reason);
+    await assert.rejects(open(v), (e) => e.status === status && (status !== 404 || /not shared with you any more/.test(e.message)), reason);
   }
+  // a host with no gateway refuses every open as 'offline'. The player must not try again, so it is no 503.
+  net.refuse = 'offline';
+  await assert.rejects(open(v), (e) => e.status === 501 && e.error === 'gateway' && /^~fed does not run the gateway/.test(e.message));
   net.refuse = null;
   net.lost = true;
   await assert.rejects(open(v), (e) => e.status === 503 && e.error === 'offline');
