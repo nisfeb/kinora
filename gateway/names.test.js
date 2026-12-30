@@ -33,6 +33,12 @@ test('films: a name that mixes spaces and dots still gives its year', () => {
   assert.deepEqual(movie('Dr. Strangelove (1964).mkv'), ['Dr. Strangelove', 1964]);
 });
 
+test('films: a title may start with a bracket', () => {
+  assert.deepEqual(movie('[REC] (2007).mkv'), ['[REC]', 2007]);
+  assert.deepEqual(movie('[REC]\u00b2/[REC]\u00b2 (2009).mkv'), ['[REC]\u00b2', 2009]);
+  assert.deepEqual(movie('[Group] Film (2005) [1080p].mkv'), ['Film', 2005]);
+});
+
 test('films: the folder fills in what the file lacks', () => {
   assert.deepEqual(movie('Harbor Lights (2001)/movie.mkv'), ['Harbor Lights', 2001]);
   assert.deepEqual(movie('Harbor Lights (2001)/Harbor Lights - Extended.mkv'), ['Harbor Lights', 2001]);
@@ -81,6 +87,14 @@ test('extras, samples and trailers are skipped', () => {
     assert.equal(p(r, 'movie'), null, r);
   }
   assert.ok(p('The Big Short (2015).mkv', 'movie'));
+});
+
+test('episodes: a year in the title stays, and numbers go to four digits', () => {
+  assert.deepEqual(ep('Show/Season 1/Show - S01E01 - The 2005 Incident.mkv')?.[5], 'The 2005 Incident');
+  assert.deepEqual(ep('One Piece (1999)/Season 21/One Piece - S21E1050 - Title.mkv')?.slice(2, 4), [21, [1050]]);
+  assert.deepEqual(ep('One Piece/One Piece - 1050.mkv')?.slice(2, 4), [1, [1050]]);
+  assert.deepEqual(ep('Show/Season 1/1050 - Name.mkv')?.slice(2, 4), [1, [1050]]);
+  assert.deepEqual(ep('Show/Show.S100E01.mkv')?.slice(2, 4), [100, [1]]);
 });
 
 test('episodes: SxxEyy, 1x02, doubles and ranges', () => {

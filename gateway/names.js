@@ -10,12 +10,12 @@ const GENERIC = /^(?:movie|film|video|main|feature)$/i;
 const SPAN = /\(((?:19|20)\d\d)\s*[-–]\s*(?:(?:19|20)\d\d)?\s*\)/; // the years that a show or a set of films ran
 const PART = /[ ._-]+(?:cd|dis[ck]|dvd|part|pt)[ ._-]*\d{1,2}$/i;
 const SEASON = /^(?:season|series|staffel|saison|temporada|s)[ ._-]*(\d{1,2})$/i;
-const SXE = /(?<![a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,3})((?:(?:-(?:s\1)?e|-|[ ._]?e)\d{1,3}(?![\dpi]))*)(?!\d)/i;
-const NXM = /(?<![a-z0-9])(\d{1,2})x(\d{1,3})((?:-(?:\1x)?\d{1,3}(?![\dpix]))*)(?![\dpi])/i;
+const SXE = /(?<![a-z0-9])s(\d{1,3})[ ._-]?e(\d{1,4})((?:(?:-(?:s\1)?e|-|[ ._]?e)\d{1,4}(?![\dpi]))*)(?!\d)/i;
+const NXM = /(?<![a-z0-9])(\d{1,2})x(\d{1,4})((?:-(?:\1x)?\d{1,4}(?![\dpix]))*)(?![\dpi])/i;
 const DATE = /(?<!\d)((?:19|20)\d\d)[.\-_ ](\d{2})[.\-_ ](\d{2})(?!\d)/;
-const LEAD = /^(\d{1,3})(?=[ ._-]|$)/;
-const DASH = /[ ._]-[ ._]+(\d{1,3})(?:v\d)?(?=$|[ ._]*[\[(]|[ ._]+-[ ._])/; // "[Group] Show - 01 [1080p]"
-const EP = /(?:^|[ ._-])(?:e|ep|episode)[ ._-]?(\d{1,3})(?=[ ._-]|$)/i;
+const LEAD = /^(?!(?:19|20)\d\d)(\d{1,4})(?=[ ._-]|$)/;
+const DASH = /[ ._]-[ ._]+(?!(?:19|20)\d\d)(\d{1,4})(?:v\d)?(?=$|[ ._]*[\[(]|[ ._]+-[ ._])/; // "[Group] Show - 01 [1080p]"
+const EP = /(?:^|[ ._-])(?:e|ep|episode)[ ._-]?(\d{1,4})(?=[ ._-]|$)/i;
 
 const SYSTEM = /^(?:@eadir|#recycle|\$recycle\.bin|lost\+found)$/i;
 const DISC = /^(?:cd|disc|disk)[ ._-]*(\d{1,3})(?![a-z0-9])/i;
@@ -29,8 +29,13 @@ export const skipDir = (name, kind, top = false) =>
 const seasonOf = (d) => (/^specials?$/i.test(d) ? 0 : SEASON.test(d) ? +SEASON.exec(d)[1] : null);
 
 // "Harbor.Lights.2001.1080p.BluRay-GRP" gives {title: "Harbor Lights", year: 2001}
-export function titleYear(s) {
-  s = s.replace(/\{edition-[^}]*\}/gi, ' ').replace(/\[[^\]]*\]/g, ' ').trim();
+export function titleYear(s, episode = false) {
+  const tags = (x) => x.replace(/\[[^\]]*\]/g, ' ');
+  s = s.replace(/\{edition-[^}]*\}/gi, ' ').trim();
+  // a leading group is a title ("[REC]") when without it no word is left
+  const lead = /^\[[^\]]*\]/.exec(s)?.[0];
+  const bare = tags(s);
+  s = (lead && /\p{L}/u.test(lead) && !QUALITY.test(lead) && !/\p{L}/u.test(bare) ? lead + tags(s.slice(lead.length)) : bare).trim();
   s = /\s/.test(s) ? s.replace(/_/g, ' ') : s.replace(/[._]/g, ' ');
   s = s.replace(/\.(?=(?:19|20)\d\d(?!\d))|(?<=(?:^|[\s.])(?:19|20)\d\d)\.(?=\w)/g, ' '); // "Heat 1995.x264": a dot beside the year
   // an edition or quality word as the first word is part of the title ("Unrated (2005)")
@@ -45,7 +50,7 @@ export function titleYear(s) {
   if (paren && paren.index > 0 && +paren[1] <= last) {
     year = +paren[1];
     cut = paren.index;
-  } else {
+  } else if (!episode) {
     for (const m of s.matchAll(/(?<=^|[\s(\[-])((?:19|20)\d\d)(?=$|[\s)\]-])/g)) {
       if (m.index > 0 && m.index < stop && +m[1] <= last) {
         year = +m[1];
@@ -137,7 +142,7 @@ export function parseName(relPath, kind, many = false) {
   }
   const show = top ? titleYear(top) : titleYear(at > 0 ? base.slice(0, at) : at === 0 ? "" : base);
   const rest = at >= 0 ? base.slice(at + len).replace(/^\s*\(([^)]*)\)/, (all, q) => (QUALITY.test(q) ? '' : all)).replace(/^[\s\-–._]+/, '') : base;
-  const title = at >= 0 && QUALITY.exec(rest)?.index === 0 ? '' : titleYear(rest).title; // "S01E02 720p" has no title
+  const title = at >= 0 && QUALITY.exec(rest)?.index === 0 ? '' : titleYear(rest, true).title; // "S01E02 720p" has no title
   return { type: 'episode', show: show.title || 'Unknown', year: show.year, top, season, eps, aired, title };
 }
 
