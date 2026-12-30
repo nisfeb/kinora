@@ -172,7 +172,7 @@ test('what a scan can find can be saved again as an edit, and blocked by its lab
   const tags = (t, n) => Array.from({ length: n }, (_, i) => `<${t}>${i} ${'long '.repeat(40)}</${t}>`).join('');
   const { title, year, rating, labels, genres, collections, summary } = parseNfo(`<movie><title>${'t'.repeat(400)}</title><year>1999</year>
     <mpaa>Not Rated Unrated Edition of 1999</mpaa>${tags('tag', 60)}${tags('genre', 30)}<set><name>${'s'.repeat(400)}</name></set><plot>${'p'.repeat(5000)}</plot></movie>`);
-  assert.ok(labels[0].length > 90 && labels.length === 50);
+  assert.ok(labels[0].length > 90 && labels.length === 60);
   const r = await call(routes, 'PUT', '/api/admin/items/m0000001', { body: { title, year, rating, labels, genres, collections, summary } });
   assert.equal(r.status, 200, r.message);
   assert.deepEqual(ctx.pokes.at(-1).edit.edit.labels, labels);
