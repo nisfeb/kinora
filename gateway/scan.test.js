@@ -969,6 +969,29 @@ test('F16 a folder added during a scan is read by a scan asked for meanwhile', a
   assert.ok(s.byTitle('Beta'));
 });
 
+test('F14 titles that differ by a combining mark stay two films', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  for (const n of ['\u304b\u3056', '\u304b\u3055', '\u0e17\u0e35\u0e48', '\u0e17\u0e35']) s.put(`${n} (2000).mkv`);
+  await s.scanner.scan('l');
+  assert.equal(s.items.size, 4);
+  assert.equal(s.byTitle('\u304b\u3056').sort, '\u304b\u3056'.normalize('NFKD'));
+});
+
+test('F14 a library scanned before keeps the ids of titles with marks', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('\u304b\u3056 (2000).mkv');
+  s.put('Amélie (2001).mkv');
+  // the id that the version before gave: that one saw only \u304b\u3055 in the title
+  const old = createHash('sha256').update('l\0m|\u304b\u3055|2000').digest('hex').slice(0, 16);
+  const kept = createHash('sha256').update('l\0m|amelie|2001').digest('hex').slice(0, 16);
+  for (const id of [old, kept]) s.db.prepare("INSERT INTO pushed (iid, lid, hash) VALUES (?, 'l', 'x')").run(id);
+  await s.scanner.scan('l');
+  assert.equal(s.byTitle('\u304b\u3056').id, old);
+  assert.equal(s.byTitle('Amélie').id, kept);
+});
+
 test('F44 a subtitle of a longer film name is not added to the shorter film', async (t) => {
   const s = setup();
   t.after(s.done);

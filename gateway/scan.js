@@ -21,7 +21,9 @@ const RANK = { show: 0, season: 1, movie: 2, episode: 2, artist: 0, album: 1, tr
 const DEFAULTS = { title: '', sort: '', year: null, rating: null, genres: [], labels: [], collections: [], people: [], studio: '', tagline: '', summary: '', aired: '' };
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
-const norm = (s) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const norm = (s) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
+// what norm was before marks such as kana voicing and vowel signs counted. Ids made with it are kept (see ider).
+const normOld = (s) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export const sortKey = (t) => norm(t).replace(/^(?:the|a|an) /, '');
 const pad = (n) => String(n).padStart(4, '0');
 const empty = (v) => v == null || v === '' || (Array.isArray(v) && !v.length);
@@ -47,6 +49,20 @@ function tagsOf(info) {
 }
 
 const nk = (s) => norm(s) || s.toLowerCase(); // "!!!" must not be the same name as "???"
+const nkOld = (s) => normOld(s) || s.toLowerCase();
+// The id of an item: from its key made with nk. A library that was sent before has the id from the key made with
+// nkOld for a title with marks, and keeps it, unless another title already took it.
+function ider(lid, known) {
+  const taken = new Map();
+  return (key, old) => {
+    const id = makeId(lid, key);
+    if (old === key || known.has(id)) return id;
+    const o = makeId(lid, old);
+    if (!known.has(o) || (taken.get(o) ?? key) !== key) return id;
+    taken.set(o, key);
+    return o;
+  };
+}
 const under = (p, dirs) => dirs.some((d) => p === d || p.startsWith(d + sep));
 
 // Reads the folder without following a link out of it. Never throws for one bad entry,
@@ -169,7 +185,8 @@ async function nfoIn(dirs, dir, name, type) {
 // others: the names of the other videos in the folder. A subtitle of a longer name is theirs.
 function subsFor(base, rec, others) {
   const pre = `${base.toLowerCase()}.`;
-  return (rec?.subs ?? []).filter((n) => n.toLowerCase().startsWith(pre)).sort().map((n) => {
+  const longer = others.map((o) => `${o.toLowerCase()}.`).filter((o) => o.length > pre.length && o.startsWith(pre));
+  return (rec?.subs ?? []).filter((n) => n.toLowerCase().startsWith(pre) && !longer.some((o) => n.toLowerCase().startsWith(o))).sort().map((n) => {
     const tokens = n.slice(pre.length, n.lastIndexOf('.')).toLowerCase().split('.');
     const lang = tokens.find((t) => /^[a-z]{2,3}$/.test(t) && !['forced', 'sdh', 'hi', 'cc'].includes(t)) ?? '';
     return { path: n, lang, title: '', codec: extname(n).slice(1).toLowerCase(), forced: tokens.includes('forced'), default: false, kind: 'text' };
@@ -452,9 +469,9 @@ export class Scanner extends EventEmitter {
     db.prepare('DELETE FROM added WHERE gone < ?').run(Date.now() - 180 * 86_400_000);
     const dates = new Map(db.prepare('SELECT iid, at FROM added WHERE lid = ?').all(lid).map((r) => [r.iid, r.at]));
     const since = (iid, at) => Math.min(at, dates.get(iid) ?? at);
-    const { items, art, links, wants } = await this.#build(lid, lib.kind, roots, rows, dirs, since);
-    this.#still(lid);
     const prev = new Map(db.prepare('SELECT iid, hash FROM pushed WHERE lid = ?').all(lid).map((r) => [r.iid, r.hash]));
+    const { items, art, links, wants } = await this.#build(lid, lib.kind, roots, rows, dirs, since, prev);
+    this.#still(lid);
     // What lies in a folder that could not be read stays as it was, and so do its season and
     // show: made now, it would have no NFO, so no rating.
     const kept = new Set();
@@ -506,6 +523,7 @@ export class Scanner extends EventEmitter {
 
   async #build(lid, kind, roots, rows, dirs, since, known) {
     if (kind === 'music') return buildMusic(lid, roots, rows, dirs, since, known);
+    const id = ider(lid, known);
     const recs = new Map();
     const get = (iid, init) => {
       let r = recs.get(iid);
@@ -530,17 +548,18 @@ export class Scanner extends EventEmitter {
       const f = { ...row, info, dir: dirname(row.path), base: basename(row.path, extname(row.path)), root };
       let leafs;
       if (p.type === 'movie') {
-        leafs = [get(makeId(lid, `m|${nk(p.title)}|${p.year ?? ''}`), { kind: 'movie', names: { title: p.title, year: p.year } })];
+        const mk = (q) => `m|${q(p.title)}|${p.year ?? ''}`;
+        leafs = [get(id(mk(nk), mk(nkOld)), { kind: 'movie', names: { title: p.title, year: p.year } })];
         add(films, f.dir, leafs[0]);
       } else {
-        const sk = `${nk(p.show)}|${p.year ?? ''}`;
-        const show = get(makeId(lid, `s|${sk}`), { kind: 'show', added: 0, names: { title: p.show, year: p.year }, dir: p.top && join(root, p.top) });
-        const season = get(makeId(lid, `n|${sk}|${p.season}`), { kind: 'season', index: p.season, added: 0, names: { title: p.season === 0 ? 'Specials' : `Season ${p.season}` }, up: show });
+        const sk = (q) => `${q(p.show)}|${p.year ?? ''}`;
+        const show = get(id(`s|${sk(nk)}`, `s|${sk(nkOld)}`), { kind: 'show', added: 0, names: { title: p.show, year: p.year }, dir: p.top && join(root, p.top) });
+        const season = get(id(`n|${sk(nk)}|${p.season}`, `n|${sk(nkOld)}|${p.season}`), { kind: 'season', index: p.season, added: 0, names: { title: p.season === 0 ? 'Specials' : `Season ${p.season}` }, up: show });
         const eps = p.eps.length ? p.eps : [null];
         leafs = eps.map((n) => {
-          const key = n != null ? `e${n}` : p.aired ? `d${p.aired}` : `t${nk(p.title || f.base)}`;
+          const key = (q) => (n != null ? `e${n}` : p.aired ? `d${p.aired}` : `t${q(p.title || f.base)}`);
           const title = p.title || (n != null ? `Episode ${n}` : f.base);
-          return get(makeId(lid, `e|${sk}|${p.season}|${key}`), { kind: 'episode', index: n, names: { title, aired: p.aired }, up: season });
+          return get(id(`e|${sk(nk)}|${p.season}|${key(nk)}`, `e|${sk(nkOld)}|${p.season}|${key(nkOld)}`), { kind: 'episode', index: n, names: { title, aired: p.aired }, up: season });
         });
       }
       for (const l of leafs) {
@@ -762,7 +781,7 @@ async function buildMusic(lid, roots, rows, dirs, since, known) {
     const added = Math.max(...recs.map((t) => t.added));
     const label = a.files.find((f) => f.label)?.label ?? '';
     const al = { ...a, nfo, poster, added, track: recs, label, genres: [...new Set(a.files.flatMap((f) => f.genres))].slice(0, 20) };
-    const ar = artists.get(nk(a.artist)) ?? artists.set(nk(a.artist), { id: makeId(lid, `r|${nk(a.artist)}`), title: a.artist, albums: [] }).get(nk(a.artist));
+    const ar = artists.get(nk(a.artist)) ?? artists.set(nk(a.artist), { id: ider(lid, known)(`r|${nk(a.artist)}`, `r|${nkOld(a.artist)}`), title: a.artist, albums: [] }).get(nk(a.artist));
     ar.albums.push(al);
   }
 
