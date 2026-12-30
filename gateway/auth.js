@@ -7,6 +7,7 @@ const sha = (s) => createHash('sha256').update(s).digest('hex');
 // No 0 O 1 I L: a code is read off one screen and typed on another.
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const PAIR_MS = 10 * 60_000;
+const HANDOVER_MS = 60_000; // a repeat poll gets the same token if the first answer was lost
 const COOKIE = /(?:^|;\s*)kinora=([\w-]{20,100})/;
 const COOKIE_AGE = 400 * 86_400;
 
@@ -134,7 +135,7 @@ export class Auth {
   pair(name, ip) {
     this.#pairs.take(ip);
     const now = Date.now();
-    for (const [k, p] of this.#pending) if (now - p.at > PAIR_MS) this.#pending.delete(k);
+    for (const [k, p] of this.#pending) if (now - p.at > PAIR_MS || now - (p.doneAt ?? now) > HANDOVER_MS) this.#pending.delete(k);
     if (this.#pending.size >= 100) throw new HttpError(429, 'slow-down', 'Too many devices are waiting.');
     let code;
     do {
@@ -162,16 +163,20 @@ export class Auth {
     refund();
   }
 
-  // The new device asks. The device is made, and its token handed over, once.
+  // The new device asks. The device is made once. Its token is kept for a
+  // minute, so a poll whose answer was lost gets it again.
   poll(secret) {
     const p = typeof secret === 'string' ? this.#pending.get(secret) : null;
-    if (!p || Date.now() - p.at > PAIR_MS) {
+    if (!p || Date.now() - p.at > PAIR_MS || Date.now() - (p.doneAt ?? Date.now()) > HANDOVER_MS) {
       this.#pending.delete(secret);
       return { state: 'gone' };
     }
     if (!p.profiles) return { state: 'waiting' };
-    this.#pending.delete(secret);
-    return { state: 'ok', token: this.#create({ name: p.name, owner: 0, profiles: p.profiles, profile: null }).token };
+    if (!p.token) {
+      p.token = this.#create({ name: p.name, owner: 0, profiles: p.profiles, profile: null }).token;
+      p.doneAt = Date.now();
+    }
+    return { state: 'ok', token: p.token };
   }
 
   // ---- profiles and PINs

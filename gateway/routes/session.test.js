@@ -81,7 +81,8 @@ test('pairing a child device and switching profiles', async (t) => {
   const ok = await call(`/api/pair/${p.poll}`);
   assert.deepEqual(ok.json, { state: 'ok' });
   assert.ok(ok.cookie);
-  assert.deepEqual((await call(`/api/pair/${p.poll}`)).json, { state: 'gone' });
+  const again = await call(`/api/pair/${p.poll}`); // the first answer may have been lost
+  assert.deepEqual([again.json, again.cookie], [{ state: 'ok' }, ok.cookie]);
 
   const me = (await call('/api/me', { cookie: ok.cookie })).json;
   assert.equal(me.owner, false);
@@ -188,3 +189,6 @@ test('a device keeps at most 6 event streams and the oldest is closed', async (t
   assert.equal(await Promise.race([open[0].ended, new Promise((r) => setTimeout(r, 1000, false))]), true);
   assert.equal(await Promise.race([open[1].ended, new Promise((r) => setTimeout(r, 100, false))]), false);
 });
+
+const ROOM = (ref) => ({ host: '~pel', id: 'farroom000000001', ref, by: null, open: true, play: false, pos: 5, seats: [], hold: [], at: 1, seq: 1 });
+

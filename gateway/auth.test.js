@@ -69,7 +69,7 @@ test('a code the ship refuses does not make a device', async (t) => {
   assert.equal(db.prepare('SELECT count(*) AS n FROM devices').get().n, 0);
 });
 
-test('pairing: look-alike free codes, owner approval, one handover', async (t) => {
+test('pairing: look-alike free codes, owner approval, handover that can be repeated for a minute', async (t) => {
   const { auth } = await withProfiles(t);
   const seen = new Set();
   for (let i = 0; i < 40; i++) {
@@ -90,7 +90,8 @@ test('pairing: look-alike free codes, owner approval, one handover', async (t) =
   auth.approve(code.toLowerCase().replace(/^(...)/, '$1-'), { profiles: ['kid', 'teen'], name: 'Hallway' });
   const done = auth.poll(poll);
   assert.equal(done.state, 'ok');
-  assert.deepEqual(auth.poll(poll), { state: 'gone' });
+  assert.deepEqual(auth.poll(poll), done); // a lost answer is asked again with the same secret
+  assert.equal(auth.devices().length, 1);
   const who = auth.who(reqWith(done.token));
   assert.deepEqual(who, { device: { id: who.device.id, name: 'Hallway', owner: false, profiles: ['kid', 'teen'] }, owner: false, pid: null });
   assert.equal(auth.devices().length, 1);
@@ -233,6 +234,20 @@ test('a database that cannot be written does not sign anyone out', async (t) => 
   db.exec('PRAGMA query_only = 1');
   assert.equal(auth.who(reqWith(token)).owner, true);
 });
+
+test('a handed-over token is kept for a minute only', async (t) => {
+  const { auth } = await withProfiles(t);
+  t.mock.timers.enable({ apis: ['Date'] });
+  const { code, poll } = auth.pair('t', '5.5.5.5');
+  auth.approve(code, { profiles: ['kid'] });
+  const first = auth.poll(poll);
+  t.mock.timers.tick(59_000);
+  assert.deepEqual(auth.poll(poll), first);
+  t.mock.timers.tick(2_000);
+  assert.deepEqual(auth.poll(poll), { state: 'gone' });
+  assert.equal(auth.devices().length, 1);
+});
+
 test('a right code or PIN gives its try back, even when other tries are in between', async (t) => {
   const { auth, fake } = await withProfiles(t);
   for (let i = 0; i < 8; i++) await auth.login(fake.code, 'o', '8.8.8.8'); // the limit is 5 wrong tries
