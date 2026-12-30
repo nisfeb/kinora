@@ -393,11 +393,11 @@ test('the share\'s height limit makes the host transcode, and a refusal looks li
   const r = await get(port, `/api/download/~fed:${IID}`);
   verify(r.file, { duration: 14, height: 100 });
   net.limits = { height: null };
-  for (const [reason, status] of [['downloads', 403], ['streams', 403], ['missing', 404], ['offline', 501]]) {
+  for (const [reason, status] of [['downloads', 403], ['streams', 403], ['missing', 404], ['offline', 503]]) {
     net.refuse = reason;
     const x = await get(port, `/api/download/~fed:${IID}`);
     assert.equal(x.status, status, reason);
-    assert.equal(JSON.parse(text(x)).error, reason === 'offline' ? 'gateway' : reason); // a host with no gateway
+    assert.equal(JSON.parse(text(x)).error, reason);
   }
   await wait(() => v.plays.list().length === 0);
 });

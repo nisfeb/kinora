@@ -242,8 +242,8 @@ export function remote(ctx) {
       if (e.error === 'silent') { shut(s); throw fail(503, 'offline', 'The other ship does not answer.'); }
       // After a revoke the host's shelf is empty, so it says 'missing' as often as 'revoked'.
       if (e.error === 'missing' || e.error === 'revoked') throw fail(404, 'missing', 'This is not shared with you any more.');
-      // A host with no gateway refuses every open like this. The player must not try again.
-      if (e.error === 'offline') throw fail(501, 'gateway', `${ship} does not run the gateway, so films cannot be played from there.`);
+      // The host says 'offline' with no gateway, also while its gateway restarts. We cannot tell which, so it stays one to retry.
+      if (e.error === 'offline') throw fail(503, 'offline', `The gateway of ${ship} is not reachable now. Try again later.`);
       if (e.error === 'streams') throw fail(403, 'streams', 'Too many streams from that ship are open.');
       if (e.error === 'downloads') throw fail(403, 'downloads', 'Downloads are not allowed.');
       throw fail(503, REASON.test(e.error) ? e.error : 'error', 'The other ship cannot play this now.');

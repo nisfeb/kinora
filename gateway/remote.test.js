@@ -167,9 +167,9 @@ test('refusals and limits', async (t) => {
     net.refuse = reason;
     await assert.rejects(open(v), (e) => e.status === status && (status !== 404 || /not shared with you any more/.test(e.message)), reason);
   }
-  // a host with no gateway refuses every open as 'offline'. The player must not try again, so it is no 503.
+  // 'offline' is also what a host says while its gateway restarts, so it stays a 503 to retry and does not claim there is no gateway.
   net.refuse = 'offline';
-  await assert.rejects(open(v), (e) => e.status === 501 && e.error === 'gateway' && /^~fed does not run the gateway/.test(e.message));
+  await assert.rejects(open(v), (e) => e.status === 503 && e.error === 'offline' && /not reachable now/.test(e.message) && !/does not run/.test(e.message));
   net.refuse = null;
   net.lost = true;
   await assert.rejects(open(v), (e) => e.status === 503 && e.error === 'offline');
