@@ -192,3 +192,27 @@ test('a device keeps at most 6 event streams and the oldest is closed', async (t
 
 const ROOM = (ref) => ({ host: '~pel', id: 'farroom000000001', ref, by: null, open: true, play: false, pos: 5, seats: [], hold: [], at: 1, seq: 1 });
 
+test('events: a room is told only to a profile that may see its film', async (t) => {
+  const { call, fake, auth, ship, mirror, rooms, base } = await app(t);
+  await ship.poke({ profile: { pid: 'kid', profile: profile('Kid') } });
+  await until(() => mirror.profiles().kid);
+  mirror.visible = async (pid) => new Set(pid === 'kid' ? ['~fed:filmaaaa1'] : []);
+  const owner = (await call('/api/login', { method: 'POST', body: { code: fake.code, name: 'o' } })).cookie;
+  const { code, poll } = (await call('/api/pair', { method: 'POST', body: { name: 'k' } })).json;
+  auth.approve(code, { profiles: ['kid'] });
+  const kidCookie = (await call(`/api/pair/${poll}`)).cookie;
+  await call('/api/profile', { method: 'POST', cookie: kidCookie, body: { id: 'kid' } });
+  const o = await listen(base, owner), k = await listen(base, kidCookie);
+  t.after(() => { o.close(); k.close(); });
+  await new Promise((r) => setTimeout(r, 50));
+  rooms.emit('room', ROOM('~fed:filmadult'));
+  rooms.emit('room', ROOM('~fed:filmaaaa1'));
+  await until(() => o.got.length >= 2 && k.got.length >= 1);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(o.got.length, 2, 'the owner hears of both');
+  assert.equal(k.got.length, 1);
+  assert.equal(k.got[0][0], 'room');
+  assert.equal(k.got[0][1].host, '~pel');
+  assert.equal(JSON.stringify(k.got).includes('filmadult'), false);
+});
+
