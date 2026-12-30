@@ -58,6 +58,12 @@ test('a pull must bring exactly the promised bytes', async (t) => {
     assert.equal(existsSync(f), false, `${name} is no file`);
     assert.equal(existsSync(`${f}.part`), false, `${name} leaves no part`);
   }
+  // too much ends the pull at once, it does not wait for the rest
+  tune.idleMs = 3000;
+  ship.body = chunks(['hello ', 'world!'], true);
+  const at = Date.now();
+  await assert.rejects(wire.pull('~pel', lot(11), join(dir, 'over')), { error: 'broken' });
+  assert.ok(Date.now() - at < 1500, 'at once');
 });
 
 test('a pull that stalls ends, and a refusal is silence', async (t) => {
