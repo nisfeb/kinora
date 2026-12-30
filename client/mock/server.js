@@ -9,7 +9,7 @@
 // (answer progress with 403), POST /mock/config {tmdbKey, agent, ffmpeg, wire} (what /api/admin/status and settings report).
 // Rooms for watching together, and the hooks that make another member act: see mock/rooms.js.
 // start({music: true}) adds a music library, an invented catalog of artists, albums and tracks (docs/MUSIC.md). Its hooks:
-// GET /mock/peak (most sessions open at once), GET /mock/plays (tracks played to the end), and POST /mock/config {badTracks: [ids]}
+// GET /mock/peak (most sessions open at once), GET /mock/caps (the caps of the last play request), GET /mock/plays (tracks played to the end), and POST /mock/config {badTracks: [ids]}
 // (those tracks answer play with 404).
 import http from 'node:http'
 import fs from 'node:fs'
@@ -184,6 +184,7 @@ function sendFile(req, res, file, headers = {}) {
 export function start({ port = 0, state = 'ok', libs: extra = 0, music = false } = {}) {
   const musicIds = music ? seedMusic() : []
   let peak = 0
+  let lastCaps = null
   const plays = new Map()   // track ref -> times it played to its end
   const devices = new Map()  // token -> {owner, profile}
   const pairs = new Map()    // poll secret -> {approved}
@@ -265,6 +266,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
       if (p === '/mock/approve') { for (const v of pairs.values()) v.approved = true; return send(res, 200, { ok: true }) }
       if (p === '/mock/drop-sessions') { sessions.clear(); return send(res, 200, { ok: true }) }
       if (p === '/mock/sessions') return send(res, 200, [...sessions.keys()])
+      if (p === '/mock/caps') return send(res, 200, lastCaps)
       if (p === '/mock/peak') return send(res, 200, { peak })
       if (p === '/mock/plays') return send(res, 200, Object.fromEntries(plays))
       if (p === '/mock/config') { Object.assign(config, body); return send(res, 200, { ok: true }) }
@@ -469,6 +471,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
 
       // playing
       if (p === '/api/play' && method === 'POST') {
+        lastCaps = body.caps ?? null
         const c = byRef(body.ref)
         if (!ok(c) || (c.kind !== 'movie' && c.kind !== 'episode' && c.kind !== 'track')) return fail(res, 404, 'missing', 'That title is not available.')
         if (revoked) return fail(res, 403, 'revoked', 'The owner stopped sharing this.')

@@ -214,3 +214,20 @@ test('a text subtitle chosen while a burned-in one is on shows, and Off stays of
   await reopen('Quality', '480p')
   expect(await showing()).toEqual([])
 })
+
+// What the browser says it can play is what the gateway copies and what it converts.
+const SUPPORTED = /^video\/mp4; codecs="(avc1\.64002a|avc1\.640029|avc1\.640028|avc1\.64001f|mp4a\.40\.2|opus|av01\.0\.08M\.08)"$/
+for (const [w, h, dpr, maxHeight] of [[1366, 768, 1, 768], [1440, 900, 1, 900], [390, 844, 3, 1170], [3840, 2160, 2, 2160], [320, 200, 1, 480]]) {
+  test(`the client reports its codecs and a screen of ${w}x${h} at ${dpr}x`, async ({ page }) => {
+    await page.addInitScript(({ w, h, dpr, supported }) => {
+      MediaSource.isTypeSupported = (t: string) => new RegExp(supported).test(t)
+      Object.defineProperty(screen, 'width', { get: () => w })
+      Object.defineProperty(screen, 'height', { get: () => h })
+      Object.defineProperty(window, 'devicePixelRatio', { get: () => dpr })
+    }, { w, h, dpr, supported: SUPPORTED.source })
+    await page.goto(play('~fed:vesper', '?at=0'))
+    await expect.poll(async () => (await page.request.get('/mock/caps')).json()).toBeTruthy()
+    const caps = await (await page.request.get('/mock/caps')).json()
+    expect(caps).toMatchObject({ h264: 4.2, hevc: false, av1: true, vp9: false, aac: true, opus: true, ac3: false, maxHeight })
+  })
+}
