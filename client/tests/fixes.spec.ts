@@ -587,3 +587,29 @@ test('[U58] the profile menu has plain items and Home and End keys', async ({ pa
   await page.keyboard.press('Home')
   await expect(items.first()).toBeFocused()
 })
+
+test('[U10] a menu stays on the screen', async ({ page }) => {
+  await owner(page)
+  await page.goto('/#/lib/' + encodeURIComponent('~fed:movies'))
+  const w = page.viewportSize()!.width
+  await page.getByRole('button', { name: 'Genre' }).click()
+  await expect(page.getByRole('menu', { name: 'Genre' })).toBeVisible()
+  const b = await page.getByRole('menu', { name: 'Genre' }).boundingBox()
+  expect(b!.x).toBeGreaterThanOrEqual(0)
+  expect(b!.x + b!.width).toBeLessThanOrEqual(w)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+  // the player menus sit at the other edge
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await page.mouse.move(200, 200); await page.mouse.move(220, 210)
+  let seen = 0
+  for (const name of ['Subtitles', 'Audio']) {
+    const t = page.getByRole('button', { name, exact: true })
+    if (!await t.count()) continue
+    await t.click(); seen++
+    const m = await page.getByRole('menu', { name }).boundingBox()
+    expect(m!.x).toBeGreaterThanOrEqual(0)
+    expect(m!.x + m!.width).toBeLessThanOrEqual(w)
+    await page.keyboard.press('Escape')
+  }
+  expect(seen).toBeGreaterThan(0)
+})

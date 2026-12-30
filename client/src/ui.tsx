@@ -1,5 +1,5 @@
 import type { AriaRole, ComponentChildren } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Card, epLine, img, seed } from './api'
 import { isBack, isTv } from './focus'
 import { href } from './route'
@@ -100,6 +100,13 @@ export function Menu<T extends string | number | null>(p: {
 }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
+  // before the first paint: keep the menu on the screen, shifted back from the edge that it passes
+  useLayoutEffect(() => {
+    const m = open ? root.current?.querySelector<HTMLElement>('.menu') : null
+    if (!m) return
+    const l = root.current!.getBoundingClientRect().left + m.offsetLeft, w = document.documentElement.clientWidth
+    m.style.translate = Math.min(0, w - 8 - (l + m.offsetWidth)) + Math.max(0, 8 - l) + 'px'
+  }, [open])
   useEffect(() => {
     if (!open) return
     const sel = root.current?.querySelector<HTMLElement>('[aria-checked="true"]') || root.current?.querySelector<HTMLElement>('.menu button')
