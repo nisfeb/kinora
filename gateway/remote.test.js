@@ -402,3 +402,43 @@ test('a ship with no gateway is told so, and no film is opened for it', async (t
   assert.equal(h.blobs.blobs.size, 0);
 });
 
+test('closing one stream of a ship leaves its other streams, and a repeated open frees the old one', async (t) => {
+  const { h } = await pair(t, { [IID]: film });
+  let released = 0;
+  const real = h.local.open;
+  h.local.open = async (...a) => {
+    const o = await real(...a), was = o.release;
+    return { ...o, release: () => { released++; return was.call(o); } };
+  };
+  assert.equal((await serveTo(h, openOp('a'))).ok, true);
+  assert.equal((await serveTo(h, openOp('b'))).ok, true);
+  assert.deepEqual(h.host.list().map((s) => s.sid).sort(), ['a', 'b']);
+  assert.equal((await serveTo(h, { close: { sid: 'a' } })).ok, true);
+  assert.deepEqual(h.host.list().map((s) => s.sid), ['b']);
+  assert.equal(released, 1);
+  assert.equal((await serveTo(h, { more: { sid: 'b', want: '{"segs":[1]}' } })).ok, true, 'the other one still serves');
+  assert.equal((await serveTo(h, openOp('b'))).ok, true);
+  assert.equal(released, 2, 'the first b is let go');
+  assert.equal(h.host.list().length, 1);
+  assert.equal((await serveTo(h, { close: { sid: 'b' } })).ok, true);
+  assert.equal(h.host.list().length, 0);
+  assert.equal(released, 3);
+});
+
+test('a host with too many grants is busy, and a quiet stream is let go', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  const { h } = await pair(t, { [IID]: film });
+  assert.equal((await serveTo(h, openOp('a'))).ok, true);
+  const busyAt = wire.busyAt;
+  wire.busyAt = 0;
+  t.after(() => { wire.busyAt = busyAt; });
+  assert.deepEqual(await serveTo(h, openOp('b')), { ok: false, reason: 'busy' });
+  assert.deepEqual(h.host.list().map((s) => s.sid), ['a']);
+  t.mock.timers.tick(hostTune.idleMs - 1);
+  assert.equal(h.host.list().length, 1);
+  t.mock.timers.tick(30_000 + 1);
+  assert.equal(h.host.list().length, 0);
+});
+
+// ---- the viewer, when things go wrong
+
