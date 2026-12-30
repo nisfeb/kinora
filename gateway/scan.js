@@ -1,0 +1,813 @@
+// Scans library folders into items. The folders are only ever read.
+import { EventEmitter } from 'node:events';
+import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
+import * as fsp from 'node:fs/promises';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { fileTitle, parseName, skipDir, titleYear } from './names.js';
+import { cert, parseNfo } from './nfo.js';
+
+const VIDEO = new Set(['.mkv', '.mp4', '.m4v', '.avi', '.mov', '.wmv', '.ts', '.m2ts', '.mpg', '.mpeg', '.webm', '.flv', '.ogv']);
+const AUDIO = new Set(['.mp3', '.m4a', '.aac', '.flac', '.ogg', '.oga', '.opus', '.wav', '.aiff', '.aif', '.wma', '.m4b']);
+const IMG = ['.jpg', '.jpeg', '.png', '.webp'];
+const SUBS = new Set(['.srt', '.vtt', '.ass', '.ssa']);
+const MAX_NFO = 1 << 18;
+const MAX_IMG = 25 << 20;
+const LEAFS = new Set(['movie', 'episode', 'track']);
+const CHUNK = 200;
+const CHUNK_BYTES = 500000;
+const SLOW = 120000;
+const RANK = { show: 0, season: 1, movie: 2, episode: 2, artist: 0, album: 1, track: 2 };
+const DEFAULTS = { title: '', sort: '', year: null, rating: null, genres: [], labels: [], collections: [], people: [], studio: '', tagline: '', summary: '', aired: '' };
+
+const sha = (s) => createHash('sha256').update(s).digest('hex');
+const norm = (s) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const sortKey = (t) => norm(t).replace(/^(?:the|a|an) /, '');
+const pad = (n) => String(n).padStart(4, '0');
+const empty = (v) => v == null || v === '' || (Array.isArray(v) && !v.length);
+const merge = (...layers) =>
+  Object.fromEntries(Object.entries(DEFAULTS).map(([k, d]) => [k, layers.map((l) => l?.[k]).find((v) => !empty(v)) ?? d]));
+const short = (e) => String(e?.code ?? e?.message ?? e).split('\n')[0].slice(0, 200);
+
+// ids stay the same across rescans and are shared by the versions of a film
+const makeId = (lid, key) => sha(`${lid}\0${key}`).slice(0, 16);
+
+// Embedded tags, when the probe reports them.
+function tagsOf(info) {
+  const t = info?.tags;
+  if (!t || typeof t !== 'object') return null;
+  const s = (k, n = 300) => (typeof t[k] === 'string' ? t[k].trim().slice(0, n).toWellFormed() : '');
+  const y = /\d{4}/.exec(s('date') || s('year'));
+  return {
+    title: s('title'),
+    year: y ? +y[0] : null,
+    summary: s('description', 4000) || s('synopsis', 4000) || s('comment', 4000),
+    genres: s('genre').split(/[;,]/).map((g) => g.trim()).filter(Boolean).slice(0, 20),
+  };
+}
+
+const nk = (s) => norm(s) || s.toLowerCase(); // "!!!" must not be the same name as "???"
+const under = (p, dirs) => dirs.some((d) => p === d || p.startsWith(d + sep));
+
+// Reads the folder without following a link out of it. Never throws for one bad entry,
+// only when the disk does not answer. `failed` is what was there and could not be read.
+async function walk(root, kind, sig, { readdir, realpath, stat }) {
+  const real = await realpath(root);
+  const inside = (p) => p === real || p.startsWith(real + sep);
+  const out = { files: [], dirs: new Map(), failed: [], errors: [] };
+  const seen = new Set([real]);
+  const todo = [[root, real, '']];
+  while (todo.length) {
+    if (sig.aborted) throw new Error('stopped');
+    const [dir, dreal, rel] = todo.pop();
+    let ents;
+    try {
+      ents = await readdir(dir, { withFileTypes: true });
+    } catch (e) {
+      if (e.hung) throw e;
+      out.failed.push(dir);
+      out.errors.push(`${rel || '.'}: ${short(e)}`);
+      continue;
+    }
+    const rec = { names: new Map(), subs: [] };
+    out.dirs.set(dir, rec);
+    const one = async (e) => {
+      const name = e.name;
+      if (name[0] === '.') return;
+      const abs = join(dir, name);
+      let r = join(dreal, name);
+      let isDir = e.isDirectory();
+      let isFile = e.isFile();
+      let st = null;
+      if (e.isSymbolicLink()) {
+        try {
+          r = await realpath(abs);
+          st = await stat(abs);
+        } catch (err) {
+          if (err.hung) throw err;
+          if (!['ENOENT', 'ELOOP', 'ENOTDIR'].includes(err.code)) out.failed.push(abs);
+          return; // broken link
+        }
+        isDir = st.isDirectory();
+        isFile = st.isFile();
+        if (!inside(r)) {
+          if (isDir || (kind === 'music' ? AUDIO : VIDEO).has(extname(name).toLowerCase())) out.errors.push(`${rel ? `${rel}/` : ''}${name}: a link out of the library folder, not followed`);
+          return;
+        }
+      }
+      const sub = rel ? `${rel}/${name}` : name;
+      if (isDir) {
+        if (!skipDir(name, kind, !rel) && !seen.has(r)) {
+          seen.add(r);
+          todo.push([abs, r, sub]);
+        }
+        return;
+      }
+      if (!isFile) return;
+      const ext = extname(name).toLowerCase();
+      const low = name.toLowerCase();
+      try {
+        if ((kind === 'music' ? AUDIO : VIDEO).has(ext)) {
+          const p = parseName(sub, kind);
+          if (!p) return;
+          st ??= await stat(abs);
+          out.files.push({ abs, rel: sub, p, size: st.size, mtime: Math.floor(st.mtimeMs) });
+        } else if (IMG.includes(ext)) {
+          st ??= await stat(abs);
+          if (st.size <= MAX_IMG) rec.names.set(low, { name, size: st.size, mtime: Math.floor(st.mtimeMs) });
+        } else if (ext === '.nfo') rec.names.set(low, { name });
+        else if (SUBS.has(ext)) rec.subs.push(name);
+      } catch (err) {
+        if (err.hung) throw err;
+        if (err.code === 'ENOENT') return;
+        out.failed.push(abs);
+        out.errors.push(`${sub}: ${short(err)}`);
+      }
+    };
+    // two at a time: each waits in one of the few threads that all file work and sign-in share
+    let next = 0;
+    await Promise.all([0, 1].map(async () => { while (next < ents.length && !sig.aborted) await one(ents[next++]); }));
+  }
+  out.files.sort((a, b) => (a.abs < b.abs ? -1 : 1));
+  return out;
+}
+
+// Reads at most MAX_NFO bytes of a regular file. A fifo or a huge file gives null. A disk
+// error throws: without its NFO a film would lose its rating, and the labels that hide it.
+async function readNfo(path) {
+  let h;
+  try {
+    h = await fsp.open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+    if (!(await h.stat()).isFile()) return null;
+    const buf = Buffer.alloc(MAX_NFO + 1);
+    const { bytesRead } = await h.read(buf, 0, buf.length, 0);
+    return bytesRead > MAX_NFO ? null : parseNfo(buf.toString('utf8', 0, bytesRead));
+  } catch (e) {
+    if (['ENOENT', 'EACCES', 'EPERM', 'ELOOP', 'EISDIR', 'ENXIO', 'ENOTDIR'].includes(e.code)) return null;
+    throw e;
+  } finally {
+    await h?.close();
+  }
+}
+
+// A picture beside the media, by name without the extension. Its tag changes with the file.
+function side(dirs, dir, names) {
+  const rec = dirs.get(dir);
+  for (const n of names) for (const x of IMG) {
+    const e = rec?.names.get(n.toLowerCase() + x);
+    if (e) return { tag: sha(`${dir}/${e.name}|${e.size}|${e.mtime}`).slice(0, 12), path: join(dir, e.name) };
+  }
+  return null;
+}
+
+async function nfoIn(dirs, dir, name, type) {
+  const e = dirs.get(dir)?.names.get(name.toLowerCase());
+  const n = e && (await dirs.nfo(join(dir, e.name)));
+  return n?.type === type ? n : null;
+}
+
+function subsFor(base, rec) {
+  const pre = `${base.toLowerCase()}.`;
+  return (rec?.subs ?? []).filter((n) => n.toLowerCase().startsWith(pre)).sort().map((n) => {
+    const tokens = n.slice(pre.length, n.lastIndexOf('.')).toLowerCase().split('.');
+    const lang = tokens.find((t) => /^[a-z]{2,3}$/.test(t) && !['forced', 'sdh', 'hi', 'cc'].includes(t)) ?? '';
+    return { path: n, lang, title: '', codec: extname(n).slice(1).toLowerCase(), forced: tokens.includes('forced'), default: false, kind: 'text' };
+  });
+}
+
+export class Scanner extends EventEmitter {
+  #db;
+  #push;
+  #probe;
+  #keyframes;
+  #probes;
+  #limit;
+  #ctl = new AbortController();
+  #chain = Promise.resolve();
+  #pending = new Map();
+  #st = { running: false, lid: null, seen: 0, total: 0, errors: [] };
+  #last = 0;
+  #fs;
+  #have;
+  #tmdb;
+  #hung = new Set(); // folders whose disk has not answered yet
+
+  // probe and keyframes default to gateway/media. push({set, del, library}) sends to the agent.
+  // have(lid) says what the agent has: null when that is not known, false for no such library,
+  // else a has(iid).
+  constructor({ db, push, have = () => null, probe, keyframes, probes = 4, limit = SLOW, fs = fsp, tmdb }) {
+    super();
+    this.#db = db;
+    this.#push = push;
+    this.#have = have;
+    this.#fs = fs;
+    this.#tmdb = tmdb;
+    this.#probe = probe ?? ((p, sig) => import('./media/probe.js').then((m) => m.probe(p, sig)));
+    this.#keyframes = keyframes ?? ((p, i, sig) => import('./media/keyframes.js').then((m) => m.keyframes(p, i, sig)));
+    this.#probes = probes;
+    this.#limit = limit;
+  }
+
+  status() {
+    return { ...this.#st, errors: [...this.#st.errors] };
+  }
+
+  // Scans one library, or all of them. A scan already queued for the same target is joined.
+  // It resolves with the status and does not reject: problems are in status.errors.
+  scan(lid) {
+    const key = lid ?? '*';
+    let p = this.#pending.get(key);
+    if (!p) {
+      p = this.#chain.then(() => this.#all(lid)).finally(() => this.#pending.delete(key));
+      this.#pending.set(key, p);
+      this.#chain = p.catch(() => {}); // one failure must not end every later scan
+    }
+    return p;
+  }
+
+  // Ends the running scan and refuses new ones.
+  async stop() {
+    this.#ctl.abort();
+    let t; // a disk that does not answer must not keep the gateway from ending
+    await Promise.race([this.#chain, new Promise((r) => (t = setTimeout(r, 5000)))]);
+    clearTimeout(t);
+  }
+
+  #err(msg) {
+    if (this.#st.errors.length < 100) this.#st.errors.push(msg);
+  }
+
+  #tick(force) {
+    const now = Date.now();
+    if (force || now - this.#last > 250) {
+      this.#last = now;
+      this.emit('scan', this.status());
+    }
+  }
+
+  #tx(f) {
+    this.#db.exec('BEGIN');
+    try {
+      f();
+      this.#db.exec('COMMIT');
+    } catch (e) {
+      this.#db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
+  // f gets a signal that is aborted on the timeout, so a child process can be killed
+  #slow(f) {
+    let t;
+    const ac = new AbortController();
+    const late = new Promise((_, rej) => (t = setTimeout(() => { ac.abort(); rej(new Error('timed out')); }, this.#limit).unref()));
+    return Promise.race([Promise.resolve().then(() => f(ac.signal)), late]).finally(() => clearTimeout(t));
+  }
+
+  // File work on a disk that may be gone. A call that hangs cannot be ended, so the
+  // folder is left alone until it has answered.
+  async #io(root, f) {
+    if (this.#hung.has(root)) throw Object.assign(new Error('the disk does not answer'), { hung: true });
+    let done = false;
+    const p = f().finally(() => { done = true; this.#hung.delete(root); });
+    try {
+      return await this.#slow(() => p);
+    } catch (e) {
+      if (done) throw e;
+      p.catch(() => {});
+      this.#hung.add(root);
+      throw Object.assign(new Error('the disk does not answer'), { hung: true });
+    }
+  }
+
+  async #all(lid) {
+    if (this.#ctl.signal.aborted) return this.status();
+    this.#st = { running: true, lid: null, seen: 0, total: 0, errors: [] };
+    try {
+      const lids = lid ? [lid] : this.#db.prepare('SELECT lid FROM libraries ORDER BY lid').all().map((r) => r.lid);
+      for (const l of lids) {
+        this.#st.lid = l;
+        this.#tick(true); // reading the folders can take long, and nothing else tells that it began
+        try {
+          await this.#lib(l);
+        } catch (e) {
+          if (!this.#ctl.signal.aborted && this.#exists(l)) this.#err(`${l}: ${short(e)}`);
+        }
+      }
+    } finally {
+      this.#st.running = false;
+      this.#tick(true);
+    }
+    return this.status();
+  }
+
+  #exists(lid) {
+    return !!this.#db.prepare('SELECT 1 FROM libraries WHERE lid = ?').get(lid);
+  }
+
+  // The owner can remove a library while it is scanned. Nothing may be written for it after that.
+  #still(lid) {
+    if (!this.#exists(lid)) throw new Error('the library was removed');
+  }
+
+  async #lib(lid) {
+    const db = this.#db;
+    const sig = this.#ctl.signal;
+    const lib = db.prepare('SELECT name, kind FROM libraries WHERE lid = ?').get(lid);
+    if (!lib) throw new Error('no such library');
+    const roots = db.prepare('SELECT path FROM paths WHERE lid = ?').all(lid).map((r) => resolve(r.path)).sort();
+    const old = new Map(db.prepare('SELECT path, size, mtime, seen, error, subs, info IS NOT NULL AS good FROM files WHERE lid = ?').all(lid).map((r) => [r.path, r]));
+
+    // 1. Look at the disk. Anything odd stops the scan before it can delete.
+    const files = [];
+    const dirs = new Map();
+    dirs.nfo = (p) => this.#io(roots.find((r) => p.startsWith(r + sep)), () => readNfo(p));
+    const failed = [];
+    for (const root of roots) {
+      let w;
+      try {
+        w = await walk(root, lib.kind, sig, Object.fromEntries(['readdir', 'realpath', 'stat'].map((k) => [k, (...a) => this.#io(root, () => this.#fs[k](...a))])));
+      } catch (e) {
+        if (sig.aborted) throw e;
+        return this.#err(`${root}: ${short(e)}, library kept as it was`);
+      }
+      w.errors.forEach((e) => this.#err(e));
+      const had = [...old.keys()].some((p) => p.startsWith(root + sep));
+      if (!w.files.length && had) return this.#err(`${root}: no files found but there were some, library kept as it was`);
+      files.push(...w.files);
+      failed.push(...w.failed);
+      for (const [d, r] of w.dirs) dirs.set(d, r);
+    }
+    if (!files.length && old.size) return this.#err(`${lid}: no files found but there were some, library kept as it was`);
+
+    // 2. Probe what is new or changed.
+    this.#st.seen = 0;
+    this.#st.total = files.length;
+    const ups = [];
+    const subUps = [];
+    const upsert = db.prepare(
+      `INSERT INTO files (lid, path, size, mtime, info, keyframes, subs, error, seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(path) DO UPDATE SET lid = excluded.lid, size = excluded.size, mtime = excluded.mtime, info = excluded.info,
+         keyframes = excluded.keyframes, subs = excluded.subs, error = excluded.error`);
+    const setSubs = db.prepare('UPDATE files SET subs = ? WHERE path = ?');
+    const flush = () => {
+      if (!ups.length && !subUps.length) return;
+      this.#still(lid);
+      this.#tx(() => {
+        ups.splice(0).forEach((r) => upsert.run(...r));
+        subUps.splice(0).forEach((r) => setSubs.run(...r));
+      });
+    };
+    const todo = [];
+    for (const f of files) {
+      f.subs = JSON.stringify(subsFor(basename(f.abs, extname(f.abs)), dirs.get(dirname(f.abs))));
+      const o = old.get(f.abs);
+      if (o && !o.error && o.size === f.size && o.mtime === f.mtime) {
+        this.#st.seen++;
+        if (o.subs !== f.subs) subUps.push([f.subs, f.abs]);
+      } else todo.push(f);
+    }
+    // Added is when a file was first seen. A library's first scan uses the file time, so it is not one flat date.
+    // That holds until one scan got to its end, also when the first was cut off.
+    // A file that only moved keeps its date, or a new folder would make the whole library new.
+    const mark = `first.${lid}`;
+    if (!old.size) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(mark, '1');
+    const fresh = !!db.prepare('SELECT 1 FROM settings WHERE key = ?').get(mark);
+    const here = new Set(files.map((f) => f.abs));
+    const moved = new Map([...old.values()].filter((r) => !here.has(r.path)).map((r) => [`${r.size} ${r.mtime}`, r.seen]));
+    const first = (f) => moved.get(`${f.size} ${f.mtime}`) ?? (fresh ? Math.min(f.mtime, Date.now()) : Date.now());
+    const probeOne = async (f) => {
+      let row;
+      try {
+        const info = await this.#slow((ps) => this.#probe(f.abs, ps));
+        if (!info || typeof info !== 'object') throw new Error('no media info');
+        if (lib.kind === 'music') {
+          // moving pictures in a music file (the chapter pictures of an audiobook) are not shown: it plays as sound
+          if (!info.audio?.length) throw new Error('no sound in it');
+          info.video = null;
+        }
+        // a keyframe probe that ran out of time is killed. The file is still offered, and is transcoded.
+        const kf = lib.kind === 'music' ? null : await this.#slow((ks) => this.#keyframes(f.abs, info, ks)).catch(() => null);
+        const s = await this.#slow(() => this.#fs.stat(f.abs));
+        if (s.size !== f.size || Math.floor(s.mtimeMs) !== f.mtime) throw new Error('changed while scanning');
+        row = [lid, f.abs, f.size, f.mtime, JSON.stringify(info), kf ? JSON.stringify(kf) : null, f.subs, null, first(f)];
+      } catch (e) {
+        if (sig.aborted) throw e;
+        this.#err(`${f.rel}: ${short(e)}`);
+        // one that was fine before stays as it was. The next scan looks again.
+        if (!old.get(f.abs)?.good) row = [lid, f.abs, f.size, f.mtime, null, null, f.subs, short(e), first(f)];
+      }
+      if (row) ups.push(row);
+      this.#st.seen++;
+      this.#tick();
+      if (ups.length >= 100) flush();
+    };
+    let next = 0;
+    try {
+      await Promise.all(
+        Array.from({ length: Math.min(this.#probes, todo.length) }, async () => {
+          while (next < todo.length && !sig.aborted) await probeOne(todo[next++]);
+        }));
+    } finally {
+      flush();
+    }
+    if (sig.aborted) throw new Error('stopped');
+
+    // 3. Forget files that are gone, except under a folder that we could not read.
+    const gone = [...old.keys()].filter((p) => !here.has(p) && !under(p, failed));
+    if (gone.length) {
+      this.#tx(() => {
+        for (const p of gone) {
+          // by library too: a folder that moved to another library is that one's now
+          db.prepare('DELETE FROM file_items WHERE file IN (SELECT id FROM files WHERE path = ? AND lid = ?)').run(p, lid);
+          db.prepare('DELETE FROM files WHERE path = ? AND lid = ?').run(p, lid);
+        }
+      });
+    }
+
+    db.prepare('DELETE FROM settings WHERE key = ?').run(mark);
+
+    // 4. Make items, and send the ones that changed.
+    const rows = db.prepare('SELECT id, path, size, mtime, seen, info FROM files WHERE lid = ? AND error IS NULL ORDER BY path').all(lid);
+    const wants = await this.#send(lid, lib, roots, rows, dirs, failed);
+    if (!this.#tmdb || lib.kind === 'music') return;
+    // 5. Films are there at once. What TMDB knows about them comes after.
+    const { changed, error } = await this.#tmdb.fill(wants, sig);
+    if (sig.aborted) throw new Error('stopped');
+    if (error) this.#err(error);
+    if (changed) await this.#send(lid, lib, roots, rows, dirs, failed);
+  }
+
+  // Makes the items of a library and sends the ones that changed. Gives the titles to look up.
+  async #send(lid, lib, roots, rows, dirs, failed) {
+    const db = this.#db;
+    // A title keeps the date it first came with, so a better copy does not make it new, and neither does a disk that was
+    // not mounted for a while. One that was gone for half a year may be new again.
+    db.prepare('DELETE FROM added WHERE gone < ?').run(Date.now() - 180 * 86_400_000);
+    const dates = new Map(db.prepare('SELECT iid, at FROM added WHERE lid = ?').all(lid).map((r) => [r.iid, r.at]));
+    const since = (iid, at) => Math.min(at, dates.get(iid) ?? at);
+    const { items, art, links, wants } = await this.#build(lid, lib.kind, roots, rows, dirs, since);
+    this.#still(lid);
+    const prev = new Map(db.prepare('SELECT iid, hash FROM pushed WHERE lid = ?').all(lid).map((r) => [r.iid, r.hash]));
+    // What lies in a folder that could not be read stays as it was, and so do its season and
+    // show: made now, it would have no NFO, so no rating.
+    const kept = new Set();
+    if (failed.length) {
+      const up = new Map(items.map((i) => [i.id, i.parent]));
+      const paths = new Map(rows.map((r) => [r.id, r.path]));
+      for (const [file, iid] of links) if (under(paths.get(file), failed)) for (let i = iid; i && !kept.has(i); i = up.get(i)) kept.add(i);
+    }
+    this.#tx(() => {
+      const da = db.prepare('DELETE FROM art WHERE iid = ?');
+      for (const iid of prev.keys()) if (!kept.has(iid)) da.run(iid);
+      const ia = db.prepare('INSERT OR REPLACE INTO art (iid, kind, tag, path) VALUES (?, ?, ?, ?)');
+      art.forEach((a) => kept.has(a[0]) || ia.run(...a));
+      db.prepare('DELETE FROM file_items WHERE file IN (SELECT id FROM files WHERE lid = ?)').run(lid);
+      const il = db.prepare('INSERT OR IGNORE INTO file_items (file, iid) VALUES (?, ?)');
+      links.forEach((l) => il.run(...l));
+      const day = db.prepare('INSERT INTO added (iid, lid, at) VALUES (?, ?, ?) ON CONFLICT(iid) DO UPDATE SET at = excluded.at, gone = NULL');
+      for (const i of items) if (LEAFS.has(i.kind)) day.run(i.id, lid, i.added);
+      const ids = new Set(items.map((i) => i.id));
+      const went = db.prepare('UPDATE added SET gone = ? WHERE iid = ? AND gone IS NULL');
+      for (const iid of prev.keys()) if (!ids.has(iid)) went.run(Date.now(), iid);
+    });
+    const hash = new Map(items.map((i) => [i.id, sha(JSON.stringify(i))]));
+    // an agent that was installed anew has lost what was sent before
+    const have = this.#have(lid);
+    const set = items.filter((i) => !kept.has(i.id) && (prev.get(i.id) !== hash.get(i.id) || (have !== null && !(have && have(i.id)))));
+    const del = [...prev.keys()].filter((k) => !hash.has(k));
+    try {
+      if (have === false && db.prepare('SELECT 1 FROM libraries WHERE lid = ?').get(lid)) await this.#push({ library: { lid, library: { name: lib.name, kind: lib.kind } } });
+      for (const chunk of chunks(set)) {
+        this.#still(lid);
+        await this.#push({ set: chunk, del: [] });
+        this.#still(lid);
+        this.#tx(() => {
+          const s = db.prepare('INSERT OR REPLACE INTO pushed (iid, lid, hash) VALUES (?, ?, ?)');
+          chunk.forEach((i) => s.run(i.id, lid, hash.get(i.id)));
+        });
+      }
+      for (let i = 0; i < del.length; i += CHUNK) {
+        const chunk = del.slice(i, i + CHUNK);
+        await this.#push({ set: [], del: chunk });
+        this.#tx(() => chunk.forEach((k) => db.prepare('DELETE FROM pushed WHERE iid = ?').run(k)));
+      }
+    } catch (e) {
+      this.#err(`push: ${short(e)}`); // pushed was not updated for what failed, so the next scan sends it again
+    }
+    return wants;
+  }
+
+  async #build(lid, kind, roots, rows, dirs, since) {
+    if (kind === 'music') return buildMusic(lid, roots, rows, dirs, since);
+    const recs = new Map();
+    const get = (iid, init) => {
+      let r = recs.get(iid);
+      if (!r) recs.set(iid, (r = { iid, files: [], up: null, added: Infinity, art: {}, ...init }));
+      return r;
+    };
+    const links = [];
+    const titles = new Map(); // folder: the titles that its files give
+    const films = new Map(); // folder: the films in it
+    const add = (map, dir, v) => (map.get(dir) ?? map.set(dir, new Set()).get(dir)).add(v);
+    if (kind === 'movie') for (const { path } of rows) add(titles, dirname(path), fileTitle(path.split(sep).join('/')));
+    for (const row of rows) {
+      const root = roots.find((r) => row.path.startsWith(r + sep));
+      const p = root && parseName(row.path.slice(root.length + 1).split(sep).join('/'), kind, titles.get(dirname(row.path))?.size > 1);
+      if (!p) continue;
+      let info;
+      try {
+        info = JSON.parse(row.info);
+      } catch {
+        continue;
+      }
+      const f = { ...row, info, dir: dirname(row.path), base: basename(row.path, extname(row.path)), root };
+      let leafs;
+      if (p.type === 'movie') {
+        leafs = [get(makeId(lid, `m|${nk(p.title)}|${p.year ?? ''}`), { kind: 'movie', names: { title: p.title, year: p.year } })];
+        add(films, f.dir, leafs[0]);
+      } else {
+        const sk = `${nk(p.show)}|${p.year ?? ''}`;
+        const show = get(makeId(lid, `s|${sk}`), { kind: 'show', added: 0, names: { title: p.show, year: p.year }, dir: p.top && join(root, p.top) });
+        const season = get(makeId(lid, `n|${sk}|${p.season}`), { kind: 'season', index: p.season, added: 0, names: { title: p.season === 0 ? 'Specials' : `Season ${p.season}` }, up: show });
+        const eps = p.eps.length ? p.eps : [null];
+        leafs = eps.map((n) => {
+          const key = n != null ? `e${n}` : p.aired ? `d${p.aired}` : `t${nk(p.title || f.base)}`;
+          const title = p.title || (n != null ? `Episode ${n}` : f.base);
+          return get(makeId(lid, `e|${sk}|${p.season}|${key}`), { kind: 'episode', index: n, names: { title, aired: p.aired }, up: season });
+        });
+      }
+      for (const l of leafs) {
+        l.files.push(f);
+        links.push([f.id, l.iid]);
+      }
+    }
+
+    const sidecar = (dir, names) => side(dirs, dir, names);
+    const nfoAt = (dir, name, type) => nfoIn(dirs, dir, name, type);
+
+    const list = [...recs.values()].sort((a, b) => RANK[a.kind] - RANK[b.kind]);
+    const art = [];
+    const wants = [];
+    // what TMDB said about a film or show before, and a note to ask when it said nothing yet
+    const look = (r, nfo) => {
+      const q = { kind: r.kind, title: nfo?.title || r.names.title, year: nfo?.year ?? r.names.year, seasons: r.seasons };
+      wants.push(q);
+      return (r.web = this.#tmdb?.title(q.kind, q.title, q.year));
+    };
+    const web = (d, kind, size) => (d ? this.#tmdb.art(d[kind], size, d.at) : null);
+    const finish = (r, nfo, tag) => {
+      const m = merge(nfo, tag, r.web, r.names);
+      const sort = nfo?.sort || (r.index != null && r.kind !== 'movie' ? `${pad(r.index)} ${sortKey(m.title)}` : sortKey(m.title));
+      for (const [k, v] of Object.entries(r.art)) art.push([r.iid, k, v.tag, v.path]);
+      const tags = Object.fromEntries(Object.entries(r.art).map(([k, v]) => [k, v.tag]));
+      return { id: r.iid, lib: lid, kind: r.kind, parent: r.up?.iid ?? null, index: r.index ?? null, ...m, sort, duration: r.duration ?? 0, height: r.height ?? 0, added: r.added === Infinity ? 0 : r.added, art: tags };
+    };
+    for (const r of list) {
+      if (r.kind === 'show') {
+        r.nfo = r.dir ? await nfoAt(r.dir, 'tvshow.nfo', 'show') : null;
+        r.seasons = new Map();
+        look(r, r.nfo);
+      } else if (r.kind === 'season') {
+        r.up.seasons.set(r.index, (r.eps = new Set()));
+        r.web = r.up.web ? this.#tmdb.season(r.up.web.id, r.index) : null;
+      } else if (r.kind === 'episode' && r.index != null) {
+        r.up.eps.add(r.index);
+        const e = r.up.web?.eps[r.index];
+        r.web = e ? { ...e, at: r.up.web.at } : null;
+      }
+    }
+    for (const r of list.slice().reverse()) {
+      // leaves first, so that a season can take its first episode's picture
+      if (r.kind !== 'movie' && r.kind !== 'episode') continue;
+      const nfos = [];
+      let tag = null;
+      for (const f of r.files) {
+        if (r.kind === 'movie') {
+          // What a folder says in general is about the film that it is named after, or the only one in it.
+          // Another film there may be a part of that one, so it is unrated, and at least as strict.
+          const d = titleYear(basename(f.dir));
+          const own = f.dir !== f.root && (films.get(f.dir).size === 1 || (nk(d.title) === nk(r.names.title) && (d.year ?? r.names.year) === r.names.year));
+          const all = f.dir !== f.root ? await nfoAt(f.dir, 'movie.nfo', 'movie') : null;
+          nfos.push((await nfoAt(f.dir, `${f.base}.nfo`, 'movie')) ?? (own || !all ? all : { rating: all.rating && `NR / ${all.rating}`, labels: all.labels }));
+          r.art.poster ??= sidecar(f.dir, [`${f.base}-poster`, f.base, ...(own ? ['poster', 'folder', 'cover'] : [])]);
+          r.art.backdrop ??= sidecar(f.dir, [`${f.base}-fanart`, `${f.base}-backdrop`, ...(own ? ['fanart', 'backdrop', 'background'] : [])]);
+        } else {
+          nfos.push(await nfoAt(f.dir, `${f.base}.nfo`, 'episode'));
+          r.art.thumb ??= sidecar(f.dir, [`${f.base}-thumb`, f.base]);
+        }
+        tag ??= tagsOf(f.info);
+        r.duration = Math.max(r.duration ?? 0, Math.round(Number(f.info.duration) || 0));
+        r.height = Math.max(r.height ?? 0, Number(f.info.video?.height) || 0);
+        r.added = Math.min(r.added, Math.max(0, f.seen ?? f.mtime));
+      }
+      r.added = since(r.iid, r.added);
+      // The copies are one item, so it has the strictest rating and the labels of them all.
+      const said = nfos.filter(Boolean);
+      const nfo = said.length < 2 ? said[0] ?? null : {
+        ...said[0],
+        rating: cert([...new Set(said.map((n) => n.rating).filter(Boolean))].join(' / ')),
+        labels: [...new Set(said.flatMap((n) => n.labels))],
+      };
+      const f0 = r.files[0];
+      const k = r.kind === 'movie' ? 'poster' : 'thumb';
+      if (r.kind === 'movie') {
+        look(r, nfo);
+        r.art.backdrop ??= web(r.web, 'backdrop', 'w1280');
+      }
+      // a picture inside the file comes first, a frame of the video last
+      if (!f0.info.picture) r.art[k] ??= web(r.web, k, k === 'poster' ? 'w780' : 'w300');
+      r.art[k] ??= { tag: sha(`auto:${f0.path}|${f0.size}|${f0.mtime}`).slice(0, 12), path: `auto:${f0.path}` };
+      for (const key of Object.keys(r.art)) if (!r.art[key]) delete r.art[key];
+      for (let a = r.up; a; a = a.up) {
+        a.added = Math.max(a.added, r.added);
+        a.first ??= r.art.thumb;
+      }
+      r.meta = [nfo, tag];
+    }
+    const items = [];
+    for (const r of list) {
+      if (r.kind === 'show') {
+        const p = (r.dir ? sidecar(r.dir, ['poster', 'folder', 'cover', 'show']) : null) ?? web(r.web, 'poster', 'w780');
+        const b = (r.dir ? sidecar(r.dir, ['fanart', 'backdrop', 'background']) : null) ?? web(r.web, 'backdrop', 'w1280');
+        r.art = {};
+        if (p ?? r.first) r.art.poster = p ?? r.first;
+        if (b) r.art.backdrop = b;
+        items.push(finish(r, r.nfo));
+      } else if (r.kind === 'season') {
+        const n = String(r.index).padStart(2, '0');
+        const names = r.index === 0 ? ['season-specials-poster', 'season-specials', `season${n}-poster`, `season${n}`] : [`season${n}-poster`, `season${n}`];
+        const p = (r.up.dir ? sidecar(r.up.dir, names) : null) ?? web(r.web, 'poster', 'w780');
+        r.art = {};
+        if (p ?? r.first) r.art.poster = p ?? r.first;
+        items.push(finish(r));
+      } else items.push(finish(r, ...r.meta));
+    }
+    return { items, art, links, wants };
+  }
+}
+
+// Tags are untrusted: no control characters, a length limit, and numbers within bounds.
+const clean = (v, n = 200) => (typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, n).toWellFormed() : '');
+const num = (v, max) => {
+  const n = +(/^\s*(\d{1,6})/.exec(String(v ?? ''))?.[1] ?? 0);
+  return n >= 1 && n <= max ? n : null;
+};
+const yearIn = (v) => {
+  const y = +(/(?<!\d)(\d{4})(?!\d)/.exec(clean(v, 40))?.[1] ?? 0);
+  return y >= 1000 && y <= 3000 ? y : null;
+};
+const most = (list) => {
+  const n = new Map();
+  list.forEach((v) => n.set(v, (n.get(v) ?? 0) + 1));
+  return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? null;
+};
+const UNKNOWN = 'Unknown Artist';
+const VARIOUS = 'Various Artists';
+
+// Music: artists, albums and tracks, from the tags of the files first and the path second.
+// Each album is judged by its own files, so a change in another album never moves its ids.
+async function buildMusic(lid, roots, rows, dirs, since) {
+  const files = [];
+  for (const row of rows) {
+    const root = roots.find((r) => row.path.startsWith(r + sep));
+    let info;
+    try {
+      info = JSON.parse(row.info);
+    } catch {
+      continue;
+    }
+    if (!root || !info || typeof info !== 'object') continue;
+    const p = parseName(row.path.slice(root.length + 1).split(sep).join('/'), 'music');
+    const raw = info.tags && typeof info.tags === 'object' && !Array.isArray(info.tags) ? info.tags : {};
+    const T = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k.toLowerCase(), v]));
+    files.push({
+      row, info, root, dir: dirname(row.path), albumDir: join(root, p.albumDir),
+      title: clean(T.title) || clean(p.title),
+      artist: clean(T.artist) || clean(p.artist),
+      albumArtist: clean(T.albumartist ?? T.album_artist),
+      album: clean(T.album) || clean(p.album) || 'Unknown Album',
+      year: yearIn(T.date ?? T.year) ?? p.year,
+      disc: num(T.disc, 999) ?? p.disc,
+      track: num(T.track, 9999) ?? p.track,
+      genres: clean(T.genre, 300).split(/[;,]/).map((g) => g.trim()).filter(Boolean).slice(0, 20),
+      label: clean(T.publisher ?? T.label),
+    });
+  }
+
+  // an album is one folder and one title. Its artist is the album artist, else the common artist, else Various Artists.
+  const groups = new Map();
+  for (const f of files) {
+    const k = `${f.albumDir}\0${nk(f.album)}`;
+    (groups.get(k) ?? groups.set(k, []).get(k)).push(f);
+  }
+  const albums = new Map();
+  for (const g of groups.values()) {
+    const named = g.map((f) => f.artist).filter(Boolean);
+    const artist = g.find((f) => f.albumArtist)?.albumArtist
+      ?? (named.length && new Set(named.map(nk)).size === 1 ? named[0] : named.length ? VARIOUS : UNKNOWN);
+    const year = most(g.map((f) => f.year).filter(Boolean));
+    const key = `b|${nk(artist)}|${nk(g[0].album)}|${year ?? ''}`;
+    const a = albums.get(key) ?? albums.set(key, { key, id: makeId(lid, key), artist, title: g[0].album, year, files: [] }).get(key);
+    g.forEach((f) => (f.al = a, a.files.push(f)));
+  }
+
+  const links = [];
+  const art = [];
+  const items = [];
+  const picture = (a) => ({ tag: sha(`auto:${a.row.path}|${a.row.size}|${a.row.mtime}`).slice(0, 12), path: `auto:${a.row.path}` });
+  const artists = new Map();
+  for (const a of [...albums.values()].sort((x, y) => (x.key < y.key ? -1 : 1))) {
+    const root = a.files[0].root;
+    const tracks = new Map();
+    const first = new Map(); // the first title with a disc and number, so that a second song with the same number stays a song
+    for (const f of a.files) {
+      const n = f.track == null ? `t|${nk(f.title)}` : `n|${f.track}`;
+      const id = `${f.disc ?? 1}|${n}`;
+      if (f.track != null && !first.has(id)) first.set(id, nk(f.title));
+      const key = f.track != null && first.get(id) !== nk(f.title) ? `${id}|${nk(f.title)}` : id;
+      (tracks.get(key) ?? tracks.set(key, []).get(key)).push(f);
+    }
+    const recs = [...tracks].map(([key, fs]) => {
+      const f = fs[0];
+      const iid = makeId(lid, `t|${a.key}|${key}`);
+      fs.forEach((x) => links.push([x.row.id, iid]));
+      const who = f.artist && nk(f.artist) !== nk(a.artist) ? [{ name: f.artist, role: '', job: 'artist' }] : [];
+      return {
+        f, iid, fs, added: since(iid, Math.min(...fs.map((x) => Math.max(0, x.row.seen ?? x.row.mtime)))),
+        names: { title: f.title, year: f.year, genres: f.genres, studio: f.label, people: who },
+        sort: `${pad(f.disc ?? 1)} ${pad(f.track ?? 9999)} ${sortKey(f.title)}`,
+      };
+    }).sort((x, y) => (x.sort < y.sort ? -1 : 1));
+
+    // the picture of an album: a file beside the tracks, else the first picture inside one
+    const dirsOf = [...new Set(a.files.flatMap((f) => [f.albumDir, f.dir]))].filter((d) => d !== root);
+    let poster = null;
+    for (const d of dirsOf) poster ??= side(dirs, d, ['cover', 'folder', 'front', 'album', 'poster']);
+    const inside = recs.flatMap((t) => t.fs).find((x) => x.info.picture === true);
+    if (!poster && inside) poster = picture(inside);
+    const nfo = await nfoIn(dirs, a.files[0].albumDir, 'album.nfo', 'album');
+    const added = Math.max(...recs.map((t) => t.added));
+    const label = a.files.find((f) => f.label)?.label ?? '';
+    const al = { ...a, nfo, poster, added, track: recs, label, genres: [...new Set(a.files.flatMap((f) => f.genres))].slice(0, 20) };
+    const ar = artists.get(nk(a.artist)) ?? artists.set(nk(a.artist), { id: makeId(lid, `r|${nk(a.artist)}`), title: a.artist, albums: [] }).get(nk(a.artist));
+    ar.albums.push(al);
+  }
+
+  const art1 = (iid, kind, v) => v && art.push([iid, kind, v.tag, v.path]);
+  const out = (o) => ({ lib: lid, height: 0, ...o });
+  for (const ar of [...artists.values()].sort((x, y) => (x.id < y.id ? -1 : 1))) {
+    // an artist folder holds artist.jpg or folder.jpg, when it is named for the artist
+    let nfo = null;
+    let poster = null;
+    for (const al of ar.albums) {
+      const d = dirname(al.files[0].albumDir);
+      if (d === al.files[0].root || !d.startsWith(al.files[0].root + sep) || nk(basename(d)) !== nk(ar.title)) continue;
+      poster ??= side(dirs, d, ['artist', 'folder']);
+      nfo ??= await nfoIn(dirs, d, 'artist.nfo', 'artist');
+    }
+    const newest = ar.albums.filter((al) => al.poster).sort((x, y) => (y.year ?? 0) - (x.year ?? 0) || y.added - x.added)[0];
+    poster ??= newest?.poster ?? null;
+    items.push(out({
+      id: ar.id, kind: 'artist', parent: null, index: null, ...merge(nfo, { title: ar.title }),
+      sort: nfo?.sort || sortKey(ar.title), duration: 0, added: Math.max(...ar.albums.map((al) => al.added)),
+      art: poster ? { poster: poster.tag } : {},
+    }));
+    art1(ar.id, 'poster', poster);
+    for (const al of ar.albums.sort((x, y) => (x.key < y.key ? -1 : 1))) {
+      items.push(out({
+        id: al.id, kind: 'album', parent: ar.id, index: null,
+        ...merge(al.nfo, { title: al.title, year: al.year, genres: al.genres, studio: al.label }),
+        sort: al.nfo?.sort || `${pad(al.year ?? 9999)} ${sortKey(al.title)}`,
+        duration: al.track.reduce((n, t) => n + t.fs.reduce((m, x) => Math.max(m, Math.round(Number(x.info.duration) || 0)), 0), 0),
+        added: al.added, art: al.poster ? { poster: al.poster.tag } : {},
+      }));
+      art1(al.id, 'poster', al.poster);
+      for (const t of al.track) {
+        items.push(out({
+          id: t.iid, kind: 'track', parent: al.id, index: t.f.track, ...merge(null, t.names), sort: t.sort,
+          duration: Math.max(...t.fs.map((x) => Math.round(Number(x.info.duration) || 0))), added: t.added, art: {},
+        }));
+      }
+    }
+  }
+  items.sort((x, y) => RANK[x.kind] - RANK[y.kind]);
+  return { items, art, links };
+}
+
+// at most CHUNK items and CHUNK_BYTES a poke, in the order given (parents first)
+function* chunks(list) {
+  let cur = [];
+  let bytes = 0;
+  for (const i of list) {
+    const n = JSON.stringify(i).length;
+    if (cur.length && (cur.length >= CHUNK || bytes + n > CHUNK_BYTES)) {
+      yield cur;
+      cur = [];
+      bytes = 0;
+    }
+    cur.push(i);
+    bytes += n;
+  }
+  if (cur.length) yield cur;
+}

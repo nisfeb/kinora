@@ -1,0 +1,71 @@
+import { mkdirSync } from 'node:fs'
+import { CODE, expect, owner, test, tvMode } from './fixture'
+
+// A picture of every screen, at three sizes, for a person to look at.
+const dir = 'shots'
+mkdirSync(dir, { recursive: true })
+
+test('screens', async ({ page, mock, csp }, info) => {
+  test.setTimeout(90000)
+  const size = info.project.name
+  if (size === 'tv') await tvMode(page)
+  const shot = async (name: string) => { await page.waitForTimeout(450); await page.screenshot({ path: `${dir}/${size}-${name}.png` }) }
+
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '~fed' })).toBeVisible()
+  await shot('01-pair')
+  await page.getByRole('button', { name: 'Get a pairing code' }).click()
+  await expect(page.locator('.paircode')).toHaveText('K7Q2MX')
+  await shot('02-pair-code')
+  await page.getByRole('tab', { name: 'I am the owner' }).click()
+  await page.getByLabel('Access code').fill(CODE)
+  await shot('03-owner')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { name: 'Who is watching?' })).toBeVisible()
+  await shot('04-profiles')
+  await page.getByRole('button', { name: /Juniper/ }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('button', { name: '1', exact: true }).click()
+  await shot('05-pin')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: /Sam/ }).click()
+
+  await expect(page.locator('.hero h1')).toBeVisible()
+  await shot('06-home')
+  await page.evaluate(() => window.scrollTo(0, 700))
+  await shot('07-home-rows')
+
+  await page.goto('/#/lib/' + encodeURIComponent('~fed:movies'))
+  await expect(page.locator('.grid .card').first()).toBeVisible()
+  await shot('08-library')
+  await page.goto('/#/i/' + encodeURIComponent('~fed:lantern'))
+  await expect(page.locator('.info h1')).toHaveText('The Lantern Keepers')
+  await page.waitForTimeout(300)
+  await shot('09-film')
+  await page.goto('/#/i/' + encodeURIComponent('~fed:orchard'))
+  await expect(page.locator('.info h1')).toHaveText('A Quiet Orchard')
+  await shot('10-film-no-art')
+  await page.goto('/#/i/' + encodeURIComponent('~fed:harbor'))
+  await expect(page.locator('.row h2', { hasText: 'Seasons' })).toBeVisible()
+  await shot('11-show')
+  await page.goto('/#/i/' + encodeURIComponent('~fed:harbors1'))
+  await expect(page.locator('.ep').first()).toBeVisible()
+  await shot('12-season')
+  await page.goto('/#/i/' + encodeURIComponent('~fed:harbors1e2'))
+  await expect(page.locator('.info h1')).toHaveText('Low Water')
+  await shot('13-episode')
+  await page.goto('/#/search?q=tide')
+  await expect(page.locator('.grid .card').first()).toBeVisible()
+  await shot('14-search')
+
+  await page.goto('/#/play/' + encodeURIComponent('~fed:lantern'))
+  await expect(page.getByRole('dialog', { name: 'Resume' })).toBeVisible()
+  await shot('15-resume')
+  await page.getByRole('button', { name: /Resume from/ }).click()
+  await expect.poll(() => page.evaluate(() => (window as any).__player?.currentTime)).toBeGreaterThan(18)
+  await page.mouse.move(100, 100)
+  await shot('16-player')
+  await page.getByRole('button', { name: 'Subtitles' }).click()
+  await shot('17-player-menu')
+  await page.keyboard.press('Escape')
+})

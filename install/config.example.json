@@ -1,0 +1,10 @@
+{
+  "ship": "http://127.0.0.1:8080",
+  "port": 8480,
+  "host": "0.0.0.0",
+  "hosts": [],
+  "data": "~/.local/share/kinora",
+  "scanMinutes": 15,
+  "trustProxy": false,
+  "tmdbKey": ""
+}

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs a command with a 4 GB memory limit, so that a runaway test dies alone.
+exec systemd-run --user --scope -q --collect -p MemoryMax=${CAP:-4G} -p MemorySwapMax=0 "$@"

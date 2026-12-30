@@ -1,0 +1,45 @@
+import { Card, epLine, fmtRun, img, isMusic, Row, useApi } from './api'
+import { useRestore } from './focus'
+import { href } from './route'
+import { RoomItem, RoomsRow } from './together'
+import { CardView, Icon, SkStrip, Strip } from './ui'
+
+export function Hero({ c }: { c: Card }) {
+  const play = c.kind === 'movie' || c.kind === 'episode'
+  const w = c.watch && !c.watch.done && c.watch.pos > 0
+  return (
+    <section class="hero">
+      <img src={img(c.art.backdrop, 1280)} alt="" decoding="async" fetchpriority="high" />
+      <div class="hero-in">
+        <h1>{c.title}</h1>
+        <p class="meta">{[c.kind === 'episode' && epLine(c), c.year, c.rating, c.duration ? fmtRun(c.duration) : '', c.genres.slice(0, 2).join(', ')].filter(Boolean).join('  \u00b7  ')}</p>
+        <p class="blurb">{c.tagline || c.summary}</p>
+        <div class="actions">
+          {play && <a class="btn primary" href={href('play', c.ref)} data-autofocus data-fk={'hero'}><Icon n="play" />{w ? 'Resume' : 'Play'}</a>}
+          <a class="btn" href={href('i', c.ref)} data-autofocus={!play || undefined}>Details</a>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+export function Home({ rooms }: { rooms: RoomItem[] }) {
+  const { data, error, reload } = useApi<{ rows: Row[] }>('/api/home')
+  useRestore(!!data)
+  if (error && !data) return <section class="gate"><h1>Could not load</h1><p class="lede">{error.message}</p><button class="btn primary" onClick={reload}><Icon n="retry" />Try again</button></section>
+  if (!data) return <><div class="hero sk-hero sk" /><SkStrip wide /><SkStrip /><SkStrip /></>
+  const rows = data.rows.filter(r => r.items.length)
+  const hero = rows.flatMap(r => r.items).find(c => c.art.backdrop && !isMusic(c))
+  if (!rows.length) return <section class="gate"><h1>Nothing to watch yet</h1><p class="lede">Once a library is added and scanned, it shows up here.</p></section>
+  return (
+    <>
+      {hero && <Hero c={hero} />}
+      <RoomsRow rooms={rooms} />
+      {rows.map(r => (
+        <Strip key={r.id} title={r.title}>
+          {r.items.map(c => <CardView key={c.ref} c={c} wide={r.kind === 'continue' || r.kind === 'next'} />)}
+        </Strip>
+      ))}
+    </>
+  )
+}

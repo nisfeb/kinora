@@ -1,0 +1,29 @@
+# A systemd user unit. Change these if yours differ:
+#   ExecStart        the folder of this repository and the config file. If node is not in
+#                    /usr/bin or /usr/local/bin (nvm and the like), put its full path, from
+#                    `command -v node`, in place of "/usr/bin/env node".
+#   ReadWritePaths   the folder that holds "data" from the config. It must exist.
+# Then:
+#   cp install/kinora.service ~/.config/systemd/user/
+#   systemctl --user enable --now kinora
+#   loginctl enable-linger      (so that it runs when you are not logged in)
+[Unit]
+Description=Kinora media gateway
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/env node %h/kinora/gateway/main.js %h/.config/kinora.json
+# file work and sign-in share these threads, and a network disk that is gone holds some
+Environment=UV_THREADPOOL_SIZE=16
+Restart=always
+RestartSec=3
+Nice=5
+UMask=0077
+NoNewPrivileges=true
+# the gateway writes only in its data folder
+ProtectSystem=strict
+ReadWritePaths=%h/.local/share
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

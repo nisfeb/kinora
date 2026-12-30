@@ -1,0 +1,18 @@
+// The schema of docs/BUILD.md, for tests that run without db.js.
+import { DatabaseSync } from 'node:sqlite';
+
+export function testDb() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`
+    CREATE TABLE libraries (lid TEXT PRIMARY KEY, name TEXT, kind TEXT);
+    CREATE TABLE paths (lid TEXT, path TEXT, PRIMARY KEY (lid, path));
+    CREATE TABLE files (id INTEGER PRIMARY KEY, lid TEXT, path TEXT UNIQUE, size INTEGER, mtime INTEGER,
+      info TEXT, keyframes TEXT, subs TEXT, error TEXT, seen INTEGER);
+    CREATE TABLE file_items (file INTEGER, iid TEXT, PRIMARY KEY (file, iid));
+    CREATE TABLE pushed (iid TEXT PRIMARY KEY, lid TEXT, hash TEXT);
+    CREATE TABLE art (iid TEXT, kind TEXT, tag TEXT, path TEXT, PRIMARY KEY (iid, kind));
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE added (iid TEXT PRIMARY KEY, lid TEXT, at INTEGER, gone INTEGER);
+  `);
+  return db;
+}

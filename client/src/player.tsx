@@ -1,0 +1,488 @@
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { api, ApiError, Card, Detail, fmtTime, img, Lists, playable, useApi } from './api'
+import { capabilities } from './caps'
+import { focusEl, isTv, mediaKey } from './focus'
+import { go, href } from './route'
+import { hlsConfig, loadHls } from './hls'
+import { NO_STEER, parseRoom, RoomNote, RoomStrip, useRoom } from './roomplay'
+import { skipAt } from './skip'
+import { Icon, Menu, Modal, Dialog, Slider } from './ui'
+
+type Sub = { n: number; lang: string; title: string; forced: boolean; kind: 'text' | 'image' }
+type Play = {
+  duration: number; segs: number[]; heights: number[]
+  audio: { n: number; lang: string; title: string; codec: string; channels: number }[]
+  subs: Sub[]; versions: { n: number; height: number; codec: string; size: number }[]
+  chapters: { at: number; title: string }[]
+}
+type Session = { id: string; mode: 'direct' | 'remux' | 'transcode'; url: string; play: Play; at: number; audio: number | null; sub: number | null; next: Card | null; prev: Card | null }
+type Pick = { height: number | null; audio: number | null; sub: number | null; version: number | null }
+type Thumbs = { interval: number }
+
+const VOL = 'kinora.volume'
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2]
+const KEYS: [string, string][] = [
+  ['Space or K', 'Play and pause'], ['Left, Right or J, L', 'Back and forward 10 seconds'], ['Up, Down', 'Volume'], ['M', 'Mute'],
+  ['F', 'Full screen'], ['P', 'Picture in picture'], ['C', 'Next subtitle track'], ['< and >', 'Slower and faster'],
+  ['N', 'Next title'], ['S', 'Skip the intro, recap or credits'], ['?', 'This list'], ['Escape', 'Close, or leave the player'],
+]
+const label = (x: { lang: string; title: string }, i: number) => [x.title, x.lang && x.lang.toUpperCase()].filter(Boolean).join(' / ') || 'Track ' + (i + 1)
+
+export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
+  const video = useRef<HTMLVideoElement>(null)
+  const shell = useRef<HTMLDivElement>(null)
+  // Everything that must outlive a render and that callbacks read.
+  const m = useRef({
+    sid: '', hls: null as any, pos: 0, held: false, stay: false, opening: false, dur: 0, hide: 0, ticker: 0, seekT: 0, reopens: [] as number[], gen: 0,
+    pick: { height: null, audio: null, sub: null, version: null } as Pick, subSel: null as number | null, thumbs: null as Thumbs | null,
+  })
+  const { data: card, error: cardError } = useApi<Detail>('/api/items/' + ref0)
+  const [phase, setPhase] = useState<'wait' | 'ask' | 'ok' | 'error'>('wait')
+  const [err, setErr] = useState('')
+  const [s, setS] = useState<Session | null>(null)
+  const [subSel, setSubSel] = useState<number | null>(null)
+  const [shown, setShown] = useState(true)
+  const [fs, setFs] = useState(false)
+  const [count, setCount] = useState<number | null>(null)
+  const [ui, setUi] = useState({ t: 0, dur: 0, paused: true, busy: true, buf: [] as [number, number][], vol: 1, muted: false })
+  const atParam = q.get('at')
+  const listId = q.get('list')
+  const [rate, setRate] = useState(1)
+  const [help, setHelp] = useState(false)
+  const lists = useApi<Lists>(listId ? '/api/lists' : null).data
+  // In a playlist the next title is the next one in the list. Otherwise it is the next episode.
+  const pl = lists?.playlists.find(p => p.id === listId)
+  const at = pl ? pl.items.findIndex(c => c.ref === ref0) : -1
+  const around = (d: 1 | -1) => (at >= 0 ? (d > 0 ? pl!.items.slice(at + 1) : pl!.items.slice(0, at).reverse()).find(playable) ?? null : null)
+  const nxt = pl && at >= 0 ? around(1) : s?.next ?? null
+  const prv = pl && at >= 0 ? around(-1) : s?.prev ?? null
+  // Watching together: the hook keeps the video with the room, and every control that steers asks it first.
+  const rm = useRoom({ key: parseRoom(q.get('room')), video, phase, dur: () => m.current.dur, poke: () => poke() })
+  const steerOff = rm.on && !rm.view.may
+  const why = steerOff ? NO_STEER : undefined
+  const playUrl = (c: Card) => href('play', c.ref) + '?at=0' + (listId ? '&list=' + encodeURIComponent(listId) : '')
+
+  const sync = () => {
+    const el = video.current
+    if (!el) return
+    const b: [number, number][] = []
+    for (let i = 0; i < el.buffered.length; i++) b.push([el.buffered.start(i), el.buffered.end(i)])
+    const mm = m.current
+    // A player that is loading or was let go stands at 0, and that is not where the viewer is.
+    if (mm.sid && !mm.held) mm.pos = el.currentTime
+    if (isFinite(el.duration)) mm.dur = el.duration
+    setUi(u => ({ ...u, t: el.currentTime, dur: mm.dur, paused: el.paused, buf: b, vol: el.volume, muted: el.muted }))
+  }
+  const poke = () => {
+    setShown(true)
+    clearTimeout(m.current.hide)
+    m.current.hide = window.setTimeout(() => { if (video.current && !video.current.paused && !shell.current?.querySelector('[data-trap]')) setShown(false) }, 3000)
+  }
+  // The end of this session. The server says why only once, so a player that went
+  // on asking would hear 404 next and open the stream that the owner just stopped.
+  const fail = (msg: string) => {
+    const mm = m.current
+    video.current?.pause()
+    mm.gen++; mm.opening = false; mm.hls?.destroy(); mm.hls = null
+    if (mm.sid) api(`/api/play/${mm.sid}`, { method: 'DELETE' }).catch(() => {})
+    mm.sid = ''
+    setErr(msg); setPhase('error'); setShown(true)
+  }
+
+  // Progress goes to the server every 30 seconds, on pause and on seek. The server
+  // ends a session that stays silent, so a paused player reports too.
+  const report = (state: 'playing' | 'paused' | 'ended') => {
+    const mm = m.current, sid = mm.sid
+    if (!sid) return Promise.resolve()
+    return api(`/api/play/${sid}/progress`, { method: 'POST', body: { pos: Math.round(mm.pos * 1000), state } }).then(() => {}, (e: ApiError) => {
+      // While another stream opens, the old one may already be gone, and that is no news. After the end nothing is missed until someone plays again.
+      if (sid !== mm.sid || mm.opening) return
+      if (e.status === 403) fail(e.message)
+      else if (e.status === 404 && !video.current?.ended) recover()
+    })
+  }
+  // A plain file says nothing about why it broke, so ask before opening it again.
+  const broken = () => { const { sid, gen } = m.current; report('paused').then(() => { if (sid && sid === m.current.sid && gen === m.current.gen && !m.current.opening) recover() }) }
+  // A session that vanished (server restart, expiry) is reopened where we were, a few times.
+  const recover = () => {
+    const mm = m.current, now = Date.now()
+    mm.reopens = mm.reopens.filter(t => now - t < 60000)
+    if (mm.reopens.length >= 3) return fail('Playback keeps failing. Check the connection and try again.')
+    mm.reopens.push(now)
+    open(mm.pos * 1000, {}, 60000)
+  }
+
+  const attach = async (r: Session, wasSub: number | null, gen: number) => {
+    const el = video.current!, mm = m.current
+    mm.held = true; mm.pos = r.at / 1000
+    mm.hls?.destroy(); mm.hls = null
+    el.querySelectorAll('track').forEach(t => t.remove())
+    el.removeAttribute('src'); el.load()
+    for (const t of r.play.subs.filter(t => t.kind === 'text')) {
+      const tr = document.createElement('track')
+      tr.kind = 'subtitles'; tr.label = label(t, t.n); tr.srclang = t.lang || 'und'; tr.src = `/api/play/${r.id}/sub/${t.n}.vtt`; tr.dataset.n = String(t.n)
+      el.appendChild(tr); tr.track.mode = 'disabled'
+    }
+    mm.dur = r.play.duration / 1000
+    const start = r.at / 1000
+    const native = el.canPlayType('application/vnd.apple.mpegurl')
+    if (r.mode !== 'direct') {
+      let Hls
+      try { Hls = await loadHls() } catch { if (gen === mm.gen) fail('Could not load the player. Check the connection and try again.'); return }
+      if (gen !== mm.gen) return
+      if (Hls.isSupported()) {
+        const h = new Hls(hlsConfig(start))
+        mm.hls = h
+        let net = 0, media = 0
+        h.on(Hls.Events.ERROR, (_e: unknown, d: any) => {
+          if (gen !== mm.gen) return
+          const code = d.response?.code
+          // hls.js retries these for a long time, so answer at once without waiting for a fatal error.
+          if (d.type === Hls.ErrorTypes.NETWORK_ERROR && (code === 404 || code === 410)) return recover()
+          if (d.type === Hls.ErrorTypes.NETWORK_ERROR && (code === 401 || code === 403)) return fail('This stream was stopped, or the video is no longer shared.')
+          if (!d.fatal) return
+          if (d.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            if (net++ < 2) h.startLoad()
+            else fail('The video stopped loading. Check the connection and try again.')
+          } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && media++ < 2) h.recoverMediaError()
+          else fail('This video cannot be played in this browser.')
+        })
+        h.loadSource(r.url)
+        h.attachMedia(el)
+      } else if (native) el.src = r.url
+      else return fail('This browser cannot play streamed video.')
+    } else { el.src = r.url }
+    if (r.mode === 'direct' || !mm.hls) el.addEventListener('loadedmetadata', () => { if (start > 0) el.currentTime = start }, { once: true })
+    // Choose the subtitle: what was on before, else what the server picked.
+    const want = wasSub ?? r.sub
+    const kind = r.play.subs.find(t => t.n === want)?.kind
+    select(kind === 'text' ? want : null)
+    if (!mm.stay) try { await el.play() } catch { /* autoplay refused: the play button is there */ }
+    if (gen !== mm.gen) return
+    setPhase('ok')
+    // thumbnails are optional
+    mm.thumbs = null
+    api<Thumbs>(`/api/play/${r.id}/thumbs.json`).then(t => { if (gen === mm.gen && t?.interval > 0) mm.thumbs = t }, () => {})
+  }
+  const select = (n: number | null) => {
+    m.current.subSel = n; setSubSel(n)
+    video.current?.querySelectorAll('track').forEach(t => { t.track.mode = t.dataset.n === String(n) ? 'showing' : 'disabled' })
+  }
+
+  // `patience` is how long to keep trying while a gateway or a ship restarts.
+  const open = async (at: number | null, change: Partial<Pick> = {}, patience = 0) => {
+    const mm = m.current, gen = ++mm.gen, until = Date.now() + patience
+    const pick = { ...mm.pick, ...change }
+    // Who paused stays paused. A player that is still loading says nothing about that.
+    if (!mm.sid) mm.stay = false
+    else if (!mm.held) mm.stay = video.current!.paused
+    mm.opening = true
+    setErr(''); setPhase('wait'); setUi(u => ({ ...u, busy: true }))
+    let r: Session
+    for (;;) {
+      try { r = await api<Session>('/api/play', { method: 'POST', body: { ref: ref0, caps: capabilities(), ...pick, at: at && Math.round(at) } }); break }
+      catch (e) {
+        if (gen !== mm.gen) return
+        const again = !(e instanceof ApiError) || e.status === 503 || e.status === 0
+        if (!again || Date.now() > until) return fail((e as Error).message)
+        await new Promise(ok => setTimeout(ok, 1500))
+        if (gen !== mm.gen) return
+      }
+    }
+    if (gen !== mm.gen) { api(`/api/play/${r.id}`, { method: 'DELETE' }).catch(() => {}); return }
+    const old = mm.sid
+    mm.sid = r.id; mm.opening = false
+    mm.pick = { ...pick, audio: r.audio, sub: r.play.subs.find(t => t.n === r.sub)?.kind === 'image' ? r.sub : pick.sub }
+    if (old && old !== r.id) api(`/api/play/${old}`, { method: 'DELETE' }).catch(() => {})
+    setS(r); setCount(null)
+    // `at` was for this opening. After a reload the place comes from the server, or the film would start over.
+    if (atParam !== null) history.replaceState(history.state, '', location.hash.replace(/([?&])at=[^&]*&?/, '$1').replace(/[?&]$/, ''))
+    await attach(r, change.sub == null ? mm.subSel : null, gen)
+  }
+
+  // First open: ask about resuming when there is something to resume.
+  const started = useRef(false)
+  const [again, setAgain] = useState(0) // the room was gone: start over, as if alone
+  useEffect(() => {
+    if (started.current) return
+    // In a room the place comes from the room, so there is nothing to resume.
+    if (rm.on) { const gen = m.current.gen; started.current = true; return void rm.first().then(at => { if (gen !== m.current.gen) return /* left meanwhile */; if (at !== null) open(at); else { started.current = false; setAgain(n => n + 1) } }) }
+    if (atParam !== null) { started.current = true; return void open(Number(atParam) || 0) }
+    if (cardError) { started.current = true; return fail(cardError.message) }
+    if (!card) return
+    started.current = true
+    const w = card.watch
+    if (w && !w.done && w.pos > 5000) setPhase('ask')
+    else open(null)
+  }, [!!card, !!cardError, rm.on, again])
+
+  useEffect(() => {
+    const el = video.current!
+    ;(window as any).__player = el
+    const saved = Number(localStorage.getItem(VOL))
+    if (localStorage.getItem(VOL) !== null) el.volume = Math.min(1, Math.max(0, saved))
+    sync()
+    const mm = m.current
+    mm.ticker = window.setInterval(() => { report(el.paused ? 'paused' : 'playing') }, 30000)
+    const bye = () => {
+      if (!mm.sid) return
+      fetch(`/api/play/${mm.sid}/progress`, { method: 'POST', keepalive: true, headers: { 'X-Kinora': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ pos: Math.round(mm.pos * 1000), state: 'paused' }) }).catch(() => {})
+      navigator.sendBeacon(`/api/play/${mm.sid}/stop`)
+      mm.sid = ''
+    }
+    addEventListener('pagehide', bye)
+    const fsc = () => setFs(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange', fsc)
+    poke()
+    return () => {
+      removeEventListener('pagehide', bye)
+      document.removeEventListener('fullscreenchange', fsc)
+      clearInterval(mm.ticker); clearTimeout(mm.hide); clearTimeout(mm.seekT)
+      const sid = mm.sid
+      if (sid) { api(`/api/play/${sid}/progress`, { method: 'POST', body: { pos: Math.round(mm.pos * 1000), state: 'paused' } }).catch(() => {}); api(`/api/play/${sid}`, { method: 'DELETE' }).catch(() => {}) }
+      mm.sid = ''; mm.gen++
+      mm.hls?.destroy()
+      el.removeAttribute('src'); el.load()
+      delete (window as any).__player
+      // the next film of a series keeps the full screen
+      if (document.fullscreenElement && !location.hash.startsWith('#/play/')) document.exitFullscreen().catch(() => {})
+    }
+  }, [])
+
+  // Up next countdown.
+  useEffect(() => {
+    if (count === null) return
+    if (count <= 0) return goNext()
+    const t = setTimeout(() => setCount(count - 1), 1000)
+    return () => clearTimeout(t)
+  }, [count])
+
+  // In a room, an act is sent by what the user chose here and by nothing else. The hook writes to the video itself.
+  const toggle = (want?: boolean) => {
+    const el = video.current!, play = want ?? el.paused
+    if (play === !el.paused || steerOff) return
+    if (rm.on) rm.act(play ? 'play' : 'pause')
+    if (play) el.play().catch(() => {}); else el.pause()
+  }
+  const seek = (secs: number) => {
+    const el = video.current!
+    if (!isFinite(secs) || steerOff || phase !== 'ok') return
+    const to = Math.min(Math.max(0, secs), m.current.dur || secs)
+    if (rm.on) rm.act({ seek: Math.round(to * 1000) })
+    el.currentTime = to
+  }
+  // a player that is still loading stands at 0, which is not where the viewer is
+  const skip = (d: number) => seek((m.current.held ? m.current.pos : video.current!.currentTime) + d)
+  const leave = () => { if (history.length > 1) history.back(); else go('#/') }
+  const goNext = () => { if (nxt && !rm.on) go(playUrl(nxt), true) }
+  const goPrev = () => { if (prv && !rm.on) go(playUrl(prv), true) }
+  const endAll = () => rm.endAll().then(ok => { if (ok) leave() })
+  const setSpeed = (v: number) => { if (rm.on) return; const el = video.current!; el.defaultPlaybackRate = v; el.playbackRate = v }
+  const pip = () => (document.pictureInPictureElement ? document.exitPictureInPicture() : video.current!.requestPictureInPicture()).catch(() => {})
+  const fullscreen = () => {
+    const el = video.current as any
+    if (document.fullscreenElement) document.exitFullscreen()
+    // the page and not the player, which is a new one for every film
+    else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {})
+    else el.webkitEnterFullscreen?.()
+  }
+  const cycleSubs = () => {
+    const t = s?.play.subs.filter(x => x.kind === 'text') || []
+    if (!t.length) return
+    const i = t.findIndex(x => x.n === m.current.subSel)
+    select(i + 1 < t.length ? t[i + 1].n : i === -1 ? t[0].n : null)
+  }
+
+  // Credits that nothing follows lead to the Up next card, so without a next title there is nothing to offer.
+  const found = phase === 'ok' && count === null && s ? skipAt(s.play.chapters, ui.t * 1000, (ui.dur || s.play.duration / 1000) * 1000) : null
+  const jump = found && (!found.end || nxt) && !steerOff ? found : null
+  const skipBtn = useRef<HTMLButtonElement>(null)
+  // A remote has no pointer, so the button takes the focus once the controls are out of the way.
+  useEffect(() => { if (isTv() && jump && !shown) skipBtn.current?.focus() }, [jump?.label, shown])
+
+  // Keyboard. Capture phase, so it sees keys before the focus handler.
+  const key = useRef<(e: KeyboardEvent) => void>()
+  key.current = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+    if (help) { if (e.key === 'Escape') { e.preventDefault(); setHelp(false) } return }
+    const t = e.target as HTMLElement
+    poke()
+    if (t.closest('[data-trap]')) return
+    const inControls = !!t.closest('.controls')
+    const inBar = !!t.closest('.controls, .topbar') // the arrows move focus there
+    const onButton = t instanceof HTMLButtonElement || t instanceof HTMLAnchorElement
+    switch (mediaKey(e)) {
+      case 'MediaPlayPause': toggle(); return
+      case 'MediaPlay': toggle(true); return
+      case 'MediaPause': toggle(false); return
+      case 'MediaTrackNext': goNext(); return
+      case 'MediaTrackPrevious': goPrev(); return
+      case 'MediaFastForward': skip(30); return
+      case 'MediaRewind': skip(-30); return
+      case '?': setHelp(true); return
+      case 'p': pip(); return
+      case '<': case '>': {
+        if (rm.on) return
+        const i = SPEEDS.indexOf(video.current!.playbackRate)
+        setSpeed(SPEEDS[Math.min(SPEEDS.length - 1, Math.max(0, (i < 0 ? SPEEDS.indexOf(1) : i) + (e.key === '>' ? 1 : -1)))])
+        return
+      }
+      case ' ': if (onButton) return; e.preventDefault(); toggle(); return
+      case 'k': toggle(); return
+      case 'j': skip(-10); return
+      case 'l': skip(10); return
+      case 'm': video.current!.muted = !video.current!.muted; return
+      case 'f': fullscreen(); return
+      case 'c': cycleSubs(); return
+      case 'n': goNext(); return
+      case 's': if (jump) seek(jump.to / 1000); return
+      case 'ArrowLeft': case 'ArrowRight':
+        if (inBar || phase !== 'ok') return
+        e.preventDefault(); skip(e.key === 'ArrowLeft' ? -10 : 10); return
+      case 'ArrowUp': case 'ArrowDown':
+        if (inBar || phase !== 'ok') return
+        e.preventDefault()
+        if (isTv()) setTimeout(() => focusEl(shell.current!.querySelector<HTMLElement>('.controls button:not(:disabled)')!), 60)
+        else video.current!.volume = Math.min(1, Math.max(0, video.current!.volume + (e.key === 'ArrowUp' ? 0.1 : -0.1)))
+        return
+      case 'Escape': if (!document.fullscreenElement && !inControls) { e.preventDefault(); leave() } return
+    }
+  }
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => key.current!(e)
+    addEventListener('keydown', f, true)
+    return () => removeEventListener('keydown', f, true)
+  }, [])
+
+  // Media keys and lock screen controls.
+  useEffect(() => {
+    const ms = navigator.mediaSession
+    if (!ms || !card) return
+    const el = video.current!
+    try {
+      ms.metadata = new MediaMetadata({ title: card.title, artist: card.parents?.[0]?.title || String(card.year || ''), artwork: card.art.poster ? [{ src: new URL(img(card.art.poster, 300)!, location.href).href, sizes: '300x450' }] : [] })
+      ms.setActionHandler('play', () => toggle(true))
+      ms.setActionHandler('pause', () => toggle(false))
+      ms.setActionHandler('seekbackward', d => skip(-(d.seekOffset || 10)))
+      ms.setActionHandler('seekforward', d => skip(d.seekOffset || 10))
+      ms.setActionHandler('seekto', d => seek(d.seekTime ?? 0))
+      ms.setActionHandler('nexttrack', nxt && !rm.on ? goNext : null)
+      ms.setActionHandler('previoustrack', prv && !rm.on ? goPrev : null)
+    } catch { /* an older browser lacks some of these */ }
+    return () => { try { for (const a of ['play', 'pause', 'seekbackward', 'seekforward', 'seekto', 'nexttrack', 'previoustrack'] as const) ms.setActionHandler(a, null); ms.metadata = null } catch { /* ignore */ } }
+  }, [card, s, phase, nxt?.ref, prv?.ref, rm.on, steerOff])
+
+  const play = s?.play
+  const dur = ui.dur || (play ? play.duration / 1000 : 0)
+  const chapters = play?.chapters.filter(c => c.at > 0) || []
+  const tip = (v: number) => {
+    const th = m.current.thumbs
+    const ch = [...(play?.chapters || [])].reverse().find(c => c.at / 1000 <= v)
+    return (
+      <>
+        {th && s && <img class="thumbimg" alt="" src={`/api/play/${s.id}/thumbs/${Math.floor((v * 1000) / th.interval)}.jpg`} />}
+        <b>{fmtTime(v * 1000)}</b>{ch && <small>{ch.title}</small>}
+      </>
+    )
+  }
+  const curChapter = [...(play?.chapters || [])].reverse().find(c => c.at / 1000 <= ui.t)
+  const curVersion = m.current.pick.version ?? play?.versions[0]?.n ?? null
+  const burned = m.current.pick.sub
+  const subValue = burned ?? subSel
+  const subName = (t: Sub, i: number) => label(t, i) + (t.forced ? ' (forced)' : '') + (t.kind === 'image' ? ' (burned in)' : '')
+
+  return (
+    <div class="playshell" ref={shell} data-hide={!shown || undefined} onPointerMove={poke}>
+      <video ref={video} playsInline preload="auto"
+        onClick={() => (shown ? toggle() : poke())}
+        onPlay={() => { sync(); setCount(null) }} onSeeking={() => { sync(); setCount(null) }} onPause={() => { sync(); if (!video.current!.ended && m.current.sid) report('paused') }}
+        onTimeUpdate={sync} onProgress={sync} onDurationChange={sync} onRateChange={() => { if (!rm.on) setRate(video.current!.playbackRate) }} onVolumeChange={() => { sync(); localStorage.setItem(VOL, String(video.current!.volume)) }}
+        onWaiting={() => setUi(u => ({ ...u, busy: true }))}
+        onPlaying={() => { m.current.held = false; setUi(u => ({ ...u, busy: false })) }}
+        onCanPlay={() => setUi(u => ({ ...u, busy: false }))}
+        onSeeked={() => { m.current.held = false; sync(); clearTimeout(m.current.seekT); m.current.seekT = window.setTimeout(() => report(video.current?.paused ? 'paused' : 'playing'), 800) }}
+        onEnded={() => { sync(); report('ended'); setShown(true); if (rm.on) { if (!steerOff) rm.act('pause') } else if (nxt) setCount(10) }}
+        onError={() => { if (s?.mode === 'direct' && phase === 'ok') (video.current!.error?.code === 4 ? fail('This video cannot be played in this browser.') : broken()) }} />
+      {(phase === 'wait' || (phase === 'ok' && ui.busy)) && <span class="spin big center" role="status" aria-label="Loading" />}
+
+      <div class="topbar">
+        <button class="btn round" onClick={leave} aria-label="Back"><Icon n="back" /></button>
+        <div class="ttl"><b>{card?.title}</b><small>{pl && at >= 0 ? `${pl.name} \u00b7 ${at + 1} of ${pl.items.length}` : card?.parents?.map(p => p.title).join(' / ') || (card?.year ? String(card.year) : '')}</small></div>
+        {rm.on && <RoomStrip rm={rm} leave={leave} end={endAll} />}
+      </div>
+      <RoomNote rm={rm} />
+
+      <div class="controls" inert={!shown || phase !== 'ok' || undefined}>
+        <div class="seekrow">
+          <span class="time">{fmtTime(ui.t * 1000)}</span>
+          <Slider class="seek" label="Seek" off={why} value={ui.t} max={dur} step={10} text={fmtTime(ui.t * 1000)} buffered={ui.buf} marks={chapters.map(c => c.at / 1000)} tip={tip} onChange={seek} />
+          <span class="time">{fmtTime(dur * 1000)}</span>
+        </div>
+        <div class="buttons">
+          <button class="btn round big" data-autofocus onClick={() => toggle()} disabled={steerOff} title={why} aria-label={ui.paused ? 'Play' : 'Pause'}><Icon n={ui.paused ? 'play' : 'pause'} /></button>
+          <button class="btn round" onClick={() => skip(-10)} disabled={steerOff} title={why} aria-label="Back 10 seconds"><Icon n="back10" /></button>
+          <button class="btn round" onClick={() => skip(10)} disabled={steerOff} title={why} aria-label="Forward 10 seconds"><Icon n="fwd10" /></button>
+          {nxt && !rm.on && <button class="btn round" onClick={goNext} aria-label={listId ? 'Next in playlist' : 'Next episode'}><Icon n="next" /></button>}
+          <button class="btn round mute" onClick={() => { video.current!.muted = !video.current!.muted }} aria-label={ui.muted ? 'Unmute' : 'Mute'}><Icon n={ui.muted || ui.vol === 0 ? 'mute' : 'volume'} /></button>
+          {!isTv() && <Slider class="vol" label="Volume" value={ui.muted ? 0 : ui.vol} max={1} step={0.1} live onChange={v => { video.current!.muted = false; video.current!.volume = v }} />}
+          <span class="grow" />
+          {play && play.audio.length > 1 && <Menu up icon="audio" label="Audio" value={s!.audio ?? m.current.pick.audio} options={play.audio.map((a, i) => ({ value: a.n as number | null, label: label(a, i) + (a.channels > 2 ? ` ${a.channels}ch` : '') }))}
+            onPick={n => open(m.current.pos * 1000, { audio: n })} />}
+          {play && play.subs.length > 0 && <Menu up icon="subs" label="Subtitles" value={subValue} options={[{ value: null as number | null, label: 'Off' }, ...play.subs.map((t, i) => ({ value: t.n as number | null, label: subName(t, i) }))]}
+            onPick={n => {
+              const t = play.subs.find(x => x.n === n)
+              if (t?.kind === 'image') open(m.current.pos * 1000, { sub: n })
+              else if (burned !== null) { select(n); open(m.current.pos * 1000, { sub: null }) }
+              else select(n)
+            }} />}
+          {play && play.heights.length > 1 && <Menu up icon="gear" label="Quality" value={m.current.pick.height} options={[{ value: null as number | null, label: 'Auto' }, ...play.heights.map(h => ({ value: h as number | null, label: h + 'p' }))]}
+            onPick={h => open(m.current.pos * 1000, { height: h })} />}
+          {play && play.versions.length > 1 && <Menu up icon="layers" label="Version" value={curVersion} options={play.versions.map(v => ({ value: v.n as number | null, label: `${v.height}p ${v.codec.toUpperCase()}` }))}
+            onPick={n => open(m.current.pos * 1000, { version: n })} />}
+          {play && play.chapters.length > 0 && (steerOff ? <button class="btn round" disabled title={why} aria-label="Chapters"><Icon n="chapters" /></button> : <Menu up icon="chapters" label="Chapters" value={curChapter?.at ?? null} options={play.chapters.map(c => ({ value: c.at as number | null, label: `${fmtTime(c.at)}  ${c.title}` }))}
+            onPick={n => seek((n ?? 0) / 1000)} />)}
+          {rm.on ? <button class="btn round" disabled title="Everybody in a room plays at normal speed." aria-label="Speed"><Icon n="speed" /></button>
+            : <Menu up icon="speed" label="Speed" value={rate} options={SPEEDS.map(v => ({ value: v as number | null, label: v === 1 ? 'Normal' : v + '\u00d7' }))} onPick={n => setSpeed(n ?? 1)} />}
+          {document.pictureInPictureEnabled && <button class="btn round" onClick={pip} aria-label="Picture in picture"><Icon n="pip" /></button>}
+          <button class="btn round kbhelp" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts"><Icon n="help" /></button>
+          <button class="btn round" onClick={fullscreen} aria-label={fs ? 'Exit full screen' : 'Full screen'}><Icon n={fs ? 'unfull' : 'full'} /></button>
+        </div>
+      </div>
+
+      {jump && <button class="btn skipbtn" ref={skipBtn} onClick={() => seek(jump.to / 1000)}><Icon n="next" />{jump.label}</button>}
+
+      {phase === 'ask' && card?.watch && (
+        <div class="scrim"><Dialog label="Resume">
+          <h2>{card.title}</h2>
+          <p class="muted">You stopped at {fmtTime(card.watch.pos)}.</p>
+          <button class="btn primary" data-autofocus onClick={() => open(card.watch!.pos)}><Icon n="play" />Resume from {fmtTime(card.watch.pos)}</button>
+          <button class="btn" onClick={() => open(0)}>Start from the beginning</button>
+          <button class="btn" onClick={leave}>Cancel</button>
+        </Dialog></div>
+      )}
+      {phase === 'error' && (
+        <div class="scrim"><Dialog label="Playback problem" role="alertdialog">
+          <h2>Cannot play this</h2>
+          <p class="err" role="alert">{err}</p>
+          <button class="btn primary" data-autofocus onClick={() => { m.current.reopens = []; open(m.current.pos > 1 ? m.current.pos * 1000 : atParam !== null ? Number(atParam) : null) }}><Icon n="retry" />Try again</button>
+          <button class="btn" onClick={leave}>Go back</button>
+        </Dialog></div>
+      )}
+      {help && (
+        <Modal label="Keyboard shortcuts" onClose={() => setHelp(false)}>
+          <h2>Keyboard shortcuts</h2>
+          <dl class="keys">{KEYS.map(([k, v]) => <><dt key={k}><kbd>{k}</kbd></dt><dd key={v}>{v}</dd></>)}</dl>
+          <button class="btn primary" data-autofocus onClick={() => setHelp(false)}>Close</button>
+        </Modal>
+      )}
+      {count !== null && nxt && (
+        <Dialog class="upnext" label="Up next">
+          <div class="up-art"><img src={img(nxt.art.thumb || nxt.art.backdrop || nxt.art.poster, 320)} alt="" /></div>
+          <div><small>Up next in {count}</small><b>{nxt.title}</b>
+            <div class="actions"><button class="btn primary" data-autofocus onClick={goNext}><Icon n="play" />Play now</button><button class="btn" onClick={() => setCount(null)}>Cancel</button></div>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  )
+}

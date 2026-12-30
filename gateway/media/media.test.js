@@ -1,0 +1,93 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { probe } from './probe.js';
+import { keyframes, mp4Times, slow } from './keyframes.js';
+import { decide } from './decide.js';
+import { clip, fixture, haveFixtures, tmp } from './kit.js';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+test('probe: container, start offset and the video length', async () => {
+  const dir = tmp();
+  const i = await probe(clip(dir, 'a.mkv', { v: 8, a: 5, ac: 'ac3', off: 1.4 }));
+  assert.equal(i.container, 'mkv');
+  assert.equal(i.start, 1400);
+  assert.equal(i.video.codec, 'h264');
+  assert.ok(Math.abs(i.video.duration - 8000) < 100);
+  assert.equal(i.audio[0].codec, 'ac3');
+  const m = await probe(clip(dir, 'b.mp4', { v: 4, a: 4 }));
+  assert.equal(m.container, 'mp4');
+  assert.equal(m.start, 0);
+});
+
+test('probe rejects a file that is not media, and a name that looks like an option', async () => {
+  const dir = tmp();
+  writeFileSync(join(dir, '-x.mkv'), 'not media');
+  await assert.rejects(probe(join(dir, '-x.mkv')));
+});
+
+test('keyframes: the fast readers agree with ffprobe', async () => {
+  const dir = tmp();
+  const files = [clip(dir, 'a.mp4', { v: 20, a: 20 }), clip(dir, 'b.mkv', { v: 20, a: 20, g: 30, off: 1.4 })];
+  if (haveFixtures) files.push(fixture('Movies/Night Ferry (1998)/Night Ferry (1998).mkv'), fixture('Movies/Harbor Lights (2001)/Harbor Lights (2001) - 720p.mp4'), fixture('Movies/Long Road (2005)/Long Road (2005).mkv'));
+  for (const f of files) {
+    const info = await probe(f);
+    assert.deepEqual(await keyframes(f, info), await slow(f, info), f);
+  }
+});
+
+const H264 = { container: 'mp4', video: { codec: 'h264', profile: 'High', level: 40, pixFmt: 'yuv420p', height: 1080 }, audio: [{ codec: 'aac', default: true }, { codec: 'ac3' }], subs: [{ kind: 'text' }, { kind: 'image' }] };
+const caps = { h264: 5.1, aac: true, maxHeight: 2160 };
+
+test('decide: the cheapest way that works', () => {
+  assert.equal(decide(H264, caps).mode, 'direct');
+  assert.equal(decide(H264, caps, { remote: true }).mode, 'remux');
+  assert.equal(decide({ ...H264, container: 'mkv' }, caps).mode, 'remux');
+  assert.equal(decide(H264, caps, { audio: 1 }).mode, 'remux');
+  assert.deepEqual(decide(H264, caps, { audio: 1 }).audio, { n: 1, copy: false });
+  assert.equal(decide(H264, caps, { height: 480 }).mode, 'transcode');
+  assert.equal(decide(H264, caps, { height: 480 }).height, 480);
+  assert.equal(decide(H264, caps, { sub: 1 }).burn, H264.subs[1]);
+  assert.equal(decide(H264, caps, { sub: 0 }).burn, null);
+  assert.equal(decide(H264, caps, { sub: 0 }).mode, 'direct');
+});
+
+test('decide: what the client cannot take is transcoded', () => {
+  assert.equal(decide(H264, { ...caps, h264: 3.1 }).mode, 'transcode');
+  assert.equal(decide({ ...H264, video: { ...H264.video, profile: 'High 10', pixFmt: 'yuv420p10le' } }, caps).mode, 'transcode');
+  assert.equal(decide({ ...H264, video: { ...H264.video, codec: 'hevc' } }, caps).mode, 'transcode');
+  assert.equal(decide({ ...H264, video: { ...H264.video, codec: 'hevc' } }, { ...caps, hevc: true }).video, 'copy');
+  assert.equal(decide(H264, { ...caps, maxHeight: 720 }).height, 720);
+  assert.equal(decide(H264, {}).mode, 'transcode');
+  assert.throws(() => decide({ ...H264, video: null }, caps));
+});
+
+// a hand-made moov: one video track whose tables hold what the test says
+const box = (type, ...body) => {
+  const b = Buffer.concat([Buffer.alloc(8), ...body]);
+  b.writeUInt32BE(b.length);
+  b.write(type, 4, 'latin1');
+  return b;
+};
+const u32 = (...v) => { const b = Buffer.alloc(4 * v.length); v.forEach((x, i) => b.writeUInt32BE(x, i * 4)); return b; };
+const moov = (stts, stss) => box('moov', box('trak', box('mdia',
+  box('mdhd', u32(0, 0, 0, 1000, 0)), box('hdlr', u32(0, 0), Buffer.from('vide')),
+  box('minf', box('stbl', box('stts', u32(0, stts.length / 2), u32(...stts)), ...(stss ? [box('stss', u32(0, stss.length), u32(...stss))] : []))))));
+
+test('keyframes: the fast mp4 reader reads a small table', () => {
+  assert.deepEqual(mp4Times(moov([4, 1000], [1, 3]), { video: { index: 0 } }), [0, 2000]);
+});
+
+test('keyframes: a crafted sample count is refused, not walked', () => {
+  const info = { video: { index: 0 } };
+  const t = Date.now();
+  assert.throws(() => mp4Times(moov([0xffffffff, 1]), info), /too many samples/);
+  assert.throws(() => mp4Times(moov([0x7fffffff, 1, 0x7fffffff, 1]), info), /too many samples/);
+  assert.ok(Date.now() - t < 1000);
+});
+
+test('H.264 in AVI, which gives no pts, keeps its last half minute', async () => {
+  const p = clip(tmp('kavi-'), 'film.avi', { v: 40, a: 40 });
+  const { video, duration } = await probe(p);
+  assert.ok(Math.abs(video.duration - 40000) < 200, `${video.duration} of ${duration}`);
+});

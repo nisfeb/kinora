@@ -1,0 +1,232 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDb } from './db.js';
+import { Ship } from './ship.js';
+import { Mirror, Unavailable } from './mirror.js';
+import { FakeShip, until } from './testing/fake-ship.js';
+
+const item = (id, extra = {}) => ({ id, lib: 'movies', kind: 'movie', parent: null, title: id, labels: [], ...extra });
+
+async function rig(t, seed) {
+  const fake = await FakeShip.start();
+  seed?.(fake.data);
+  const db = openDb(join(mkdtempSync(join(tmpdir(), 'kmir-')), 'd'));
+  const ship = new Ship({ url: fake.url, db, retry: 20 });
+  const mirror = new Mirror(ship);
+  t.after(async () => { await ship.stop(); await fake.stop(); db.close(); });
+  ship.start();
+  await until(() => ship.state === 'login');
+  await ship.login(fake.code);
+  await mirror.ready;
+  await until(() => !(() => { try { mirror.all(); return false; } catch { return true; } })());
+  return { fake, ship, mirror };
+}
+
+test('reads the catalog, shelves, libraries and profiles', async (t) => {
+  const { mirror } = await rig(t, (d) => {
+    d.libs.movies = { name: 'Movies', kind: 'movie' };
+    d.items.set('show00001', item('show00001', { kind: 'show', lib: 'tv' }));
+    d.items.set('epi000001', item('epi000001', { kind: 'episode', lib: 'tv', parent: 'show00001' }));
+    d.items.set('film0001a', item('film0001a'));
+    d.shelves['~pel'] = { state: 'live', libs: { films: { name: 'Films', kind: 'movie' } }, items: [item('friend001', { lib: 'films' })] };
+  });
+  assert.equal(mirror.item('~fed:film0001a').title, 'film0001a');
+  assert.equal(mirror.item('~fed:film0001a').ship, '~fed');
+  assert.equal(mirror.item('~pel:friend001').ref, '~pel:friend001');
+  assert.equal(mirror.item('~fed:nope0000'), null);
+  assert.equal(mirror.item('../../x'), null);
+  assert.deepEqual(mirror.children('~fed:show00001').map((i) => i.id), ['epi000001']);
+  assert.equal(mirror.all().length, 4);
+  assert.deepEqual(mirror.libs().map((l) => l.ref), ['~fed:movies', '~pel:films']);
+  assert.equal(mirror.profiles().owner.owner, true);
+});
+
+test('hostile ids from a friend are dropped', async (t) => {
+  const { mirror } = await rig(t, (d) => {
+    d.shelves['~pel'] = { state: 'live', libs: { '../x': { name: 'x', kind: 'movie' } }, items: [item('../../etc'), item('good00001')] };
+  });
+  assert.deepEqual(mirror.all().map((i) => i.id), ['good00001']);
+  assert.deepEqual(mirror.libs(), []);
+});
+
+test('facts update items, shelves and emit changed', async (t) => {
+  const { fake, ship, mirror } = await rig(t);
+  let changed = 0;
+  mirror.on('changed', () => changed++);
+  await ship.poke({ items: { set: [item('film0001a')], del: [] } });
+  await until(() => mirror.item('~fed:film0001a'));
+  await ship.poke({ items: { set: [], del: ['film0001a'] } });
+  await until(() => !mirror.item('~fed:film0001a'));
+  fake.fact({ shelf: { ship: '~pel', shelf: { state: 'live', libs: {}, items: [item('friend001')] } } });
+  await until(() => mirror.item('~pel:friend001'));
+  fake.fact({ shelf: { ship: '~pel', shelf: null } });
+  await until(() => !mirror.item('~pel:friend001'));
+  assert.ok(changed >= 4);
+});
+
+test('visible is cached, and a catalog change voids it', async (t) => {
+  const { ship, mirror } = await rig(t, (d) => d.items.set('film0001a', item('film0001a')));
+  let scries = 0;
+  const orig = ship.scry.bind(ship);
+  ship.scry = (p) => { if (p.startsWith('/visible')) scries++; return orig(p); };
+  assert.deepEqual([...(await mirror.visible('owner'))], ['~fed:film0001a']);
+  await mirror.visible('owner');
+  assert.equal(scries, 1);
+  await ship.poke({ items: { set: [item('film0002b')], del: [] } });
+  await until(() => mirror.item('~fed:film0002b'));
+  assert.equal((await mirror.visible('owner')).size, 2);
+  assert.equal(scries, 2);
+  assert.equal((await mirror.visible('nobody')).size, 0);
+  assert.equal((await mirror.visible('../x')).size, 0);
+});
+
+test('visible and may follow the agent policy', async (t) => {
+  const { ship, mirror } = await rig(t, (d) => {
+    d.items.set('film0001a', item('film0001a'));
+    d.items.set('scary0001', item('scary0001', { labels: ['horror'] }));
+  });
+  await ship.poke({ profile: { pid: 'kid', profile: { name: 'Kid', color: '#aabbcc', owner: false, limits: { block: ['horror'] } } } });
+  await until(() => mirror.profiles().kid);
+  assert.deepEqual([...(await mirror.visible('kid'))], ['~fed:film0001a']);
+  assert.deepEqual(await mirror.may('kid', '~fed:film0001a', 'play'), { ok: true, height: null });
+  assert.deepEqual(await mirror.may('kid', '~fed:scary0001', 'play'), { ok: false, reason: 'missing' });
+  assert.deepEqual(await mirror.may('kid', '~fed:film0001a/../x', 'play'), { ok: false, reason: 'missing' });
+  assert.deepEqual(await mirror.may('kid', '~fed:film0001a', 'rm'), { ok: false, reason: 'missing' });
+});
+
+test('watch state follows facts, lists are cached', async (t) => {
+  const { ship, mirror } = await rig(t);
+  assert.equal((await mirror.watch('owner')).size, 0);
+  const seen = [];
+  mirror.on('watch', (e) => seen.push(e.ref));
+  await ship.poke({ progress: { pid: 'owner', ref: '~fed:film0001a', pos: 5000, duration: 90000 } });
+  await until(() => seen.length);
+  assert.equal((await mirror.watch('owner')).get('~fed:film0001a').pos, 5000);
+  assert.deepEqual(await mirror.lists('owner'), { later: [], playlists: {} });
+});
+
+test('it throws Unavailable while the subscription is down and recovers', async (t) => {
+  const { fake, mirror, ship } = await rig(t, (d) => d.items.set('film0001a', item('film0001a')));
+  await mirror.visible('owner');
+  await fake.stop();
+  await until(() => !ship.up);
+  assert.throws(() => mirror.item('~fed:film0001a'), Unavailable);
+  assert.throws(() => mirror.all(), Unavailable);
+  await assert.rejects(mirror.visible('owner'), Unavailable);
+  await assert.rejects(mirror.may('owner', '~fed:film0001a', 'play'), Unavailable);
+  await fake.start();
+  await until(() => ship.up);
+  assert.equal(mirror.item('~fed:film0001a').id, 'film0001a');
+});
+
+test('a new subscription reads everything again', async (t) => {
+  const { fake, mirror, ship } = await rig(t, (d) => d.items.set('film0001a', item('film0001a')));
+  fake.data.items.set('film0002b', item('film0002b'));
+  fake.killChannels();
+  await until(() => !ship.up);
+  await until(() => ship.up);
+  await until(() => { try { return mirror.item('~fed:film0002b'); } catch { return false; } });
+  assert.equal(mirror.all().length, 2);
+});
+
+test('a shelf delta changes items and libraries, and a stale one is ignored', async (t) => {
+  const { fake, mirror } = await rig(t, (d) => {
+    d.shelves['~pel'] = { state: 'live', rev: 3, libs: { films: { name: 'Films', kind: 'movie' } }, items: [item('friend001', { lib: 'films' })] };
+  });
+  let changed = 0;
+  mirror.on('changed', () => changed++);
+  const part = (rev, set, del) => ({ 'shelf-part': { ship: '~pel', rev, libs: { tv: { name: 'TV', kind: 'show' } }, set, del } });
+  fake.fact(part(4, [item('friend002', { lib: 'tv' })], ['friend001']));
+  await until(() => mirror.item('~pel:friend002'));
+  assert.equal(mirror.item('~pel:friend001'), null);
+  assert.deepEqual(mirror.libs().map((l) => l.ref), ['~pel:tv']);
+  assert.equal(changed, 1);
+  fake.fact(part(4, [item('friend003')], []));
+  fake.fact(part(5, [item('friend004')], []));
+  await until(() => mirror.item('~pel:friend004'));
+  assert.equal(mirror.item('~pel:friend003'), null);
+});
+
+test('a gap in the shelf revs reads the shelves again', async (t) => {
+  const { fake, mirror } = await rig(t, (d) => {
+    d.shelves['~pel'] = { state: 'live', rev: 3, libs: {}, items: [item('friend001')] };
+  });
+  fake.data.shelves['~pel'] = { state: 'live', rev: 9, libs: {}, items: [item('friend001'), item('friend009')] };
+  fake.fact({ 'shelf-part': { ship: '~pel', rev: 8, libs: {}, set: [], del: [] } });
+  await until(() => { try { return mirror.item('~pel:friend009'); } catch { return false; } });
+  assert.equal(mirror.item('~pel:friend001').ship, '~pel');
+});
+
+test('a fact that was too large to take reads everything again', async (t) => {
+  const { fake, ship, mirror } = await rig(t);
+  fake.data.shelves['~pel'] = { state: 'live', rev: 1, libs: {}, items: [item('friend009')] };
+  ship.emit('missed');
+  await until(() => { try { return mirror.item('~pel:friend009'); } catch { return false; } });
+});
+
+test('a profile that is removed while everything is read again stays removed', async (t) => {
+  const { ship, mirror } = await rig(t);
+  await ship.poke({ profile: { pid: 'kid', profile: { name: 'Kid', color: '#aabbcc', owner: false, limits: {} } } });
+  await until(() => mirror.profiles().kid);
+  const scry = ship.scry.bind(ship), slow = Promise.withResolvers();
+  let old = 0;
+  ship.scry = async (p) => { const r = await scry(p); if (p === '/profiles') old++; if (p === '/catalog') await slow.promise; return r; };
+  ship.emit('missed');
+  await until(() => old === 1); // the read has the list with the profile in it
+  await ship.poke({ 'drop-profile': { pid: 'kid' } });
+  await until(() => old === 2);
+  slow.resolve();
+  await until(() => { try { mirror.all(); return !mirror.profiles().kid; } catch { return false; } });
+  assert.equal(mirror.profiles().kid, undefined);
+});
+
+test('a profile that is made again does not inherit the old watch state and lists', async (t) => {
+  const { fake, ship, mirror } = await rig(t);
+  const kid = { name: 'Kid', color: '#aabbcc', owner: false, limits: {} };
+  await ship.poke({ profile: { pid: 'kid', profile: kid } });
+  await until(() => mirror.profiles().kid);
+  await ship.poke({ progress: { pid: 'kid', ref: '~fed:film0001a', pos: 5000, duration: 90000 } });
+  await until(async () => (await mirror.watch('kid')).size === 1);
+  await mirror.lists('kid');
+  delete fake.data.watch.kid;
+  await ship.poke({ 'drop-profile': { pid: 'kid' } });
+  await ship.poke({ profile: { pid: 'kid', profile: kid } });
+  await until(async () => (await mirror.watch('kid')).size === 0);
+});
+
+test('it says changed when the stream comes back with nothing missed', async (t) => {
+  const { fake, mirror, ship } = await rig(t, (d) => d.items.set('film0001a', item('film0001a')));
+  await fake.stop();
+  await until(() => !ship.up);
+  let changed = 0;
+  mirror.on('changed', () => changed++);
+  await fake.start();
+  await until(() => ship.up);
+  await until(() => changed > 0);
+  assert.equal(mirror.item('~fed:film0001a').id, 'film0001a');
+});
+
+test('an id that a delta both removes and sets stays, as in the agent', async (t) => {
+  const { fake, mirror } = await rig(t, (d) => {
+    d.shelves['~pel'] = { state: 'live', rev: 3, libs: {}, items: [item('friend001')] };
+  });
+  fake.fact({ 'shelf-part': { ship: '~pel', rev: 4, libs: {}, set: [item('friend001'), item('friend002')], del: ['friend001'] } });
+  await until(() => mirror.item('~pel:friend002'));
+  assert.ok(mirror.item('~pel:friend001'));
+});
+
+test('a change that fails while it is replayed after a read does not keep the catalog away', async () => {
+  let go;
+  const gate = new Promise((r) => { go = r; });
+  const ship = Object.assign(new EventEmitter(), { name: '~fed', up: true, scry: async (p) => { await gate; return p === '/catalog' ? { items: [], libs: {} } : {}; } });
+  const mirror = new Mirror(ship);
+  mirror.once('changed', () => { throw new Error('once'); });
+  ship.emit('up', true);
+  ship.emit('fact', { catalog: { set: [], del: [], libs: {} } });
+  go();
+  await until(() => mirror.up);
+});

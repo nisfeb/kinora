@@ -1,0 +1,127 @@
+import { useState } from 'preact/hooks'
+import { Card, forget, useApi } from '../api'
+import { useRestore } from '../focus'
+import { Art } from '../ui'
+import { adm, Busy, Confirm, Empty, enc, Err, Field, Head, Lib, Modal, Switch, useAct, when } from './common'
+import { describe, Limits, LimitsForm, NO_LIMITS, useLibRefs } from './limits'
+
+type Share = { ship: string; limits: Limits; accepted: boolean; comet: boolean; since: number; cut?: number }
+type Friend = { ship: string; state: 'invited' | 'live' | 'gone'; libraries: number; items: number; downloads: boolean; height: number | null; since: number }
+
+const SHIP = /^~[a-z]+(--?[a-z]+)*$/ // a comet has a double hyphen
+
+function Preview({ ship, onClose }: { ship: string; onClose: () => void }) {
+  const { data, error } = useApi<{ total: number; items: Card[] }>('/api/admin/shares/' + enc(ship) + '/preview')
+  return (
+    <Modal label={'What ' + ship + ' sees'} onClose={onClose} wide>
+      <h2>What {ship} sees</h2>
+      {!data && !error && <p class="muted"><span class="spin" /> Asking your ship</p>}
+      {error && <p class="err" role="alert">{error.message}</p>}
+      {data && <p class="muted" role="status">{data.total === 0 ? 'Nothing at the moment.' : `${data.total} title${data.total > 1 ? 's' : ''}${data.total > data.items.length ? `, the first ${data.items.length} shown` : ''}. This is the saved share.`}</p>}
+      <ul class="tiles" aria-label="Titles">
+        {data?.items.map(c => <li key={c.ref}><div class="frame"><Art c={c} kind="poster" w={200} /></div><b>{c.title}</b><small>{[c.year, c.rating].filter(Boolean).join(' · ')}</small></li>)}
+      </ul>
+      <div class="row-btns"><button class="btn primary" data-autofocus onClick={onClose}>Close</button></div>
+    </Modal>
+  )
+}
+
+function ShareForm({ s, taken, ship, libs, done, onClose, onPreview }: { s: Share | null; taken: string[]; ship: string; libs: Lib[] | undefined; done: () => void; onClose: () => void; onPreview: (s: string) => void }) {
+  const [who, setWho] = useState(s?.ship ?? '')
+  const [lim, setLim] = useState<Limits>(s?.limits ?? NO_LIMITS)
+  const [comet, setComet] = useState(s?.comet ?? false)
+  const { busy, run } = useAct()
+  const name = who.trim()
+  const has = !s && taken.includes(name) // saving would replace that share and its limits
+  const good = SHIP.test(name) && name !== ship && !has
+  const save = (e: Event) => {
+    e.preventDefault()
+    run(async () => { await adm('/shares/' + enc(name), 'PUT', { limits: lim, comet }); forget(); done() }, 'Share saved')
+  }
+  return (
+    <Modal label={s ? 'Edit share with ' + s.ship : 'Share with a ship'} onClose={onClose} wide>
+      <form class="stack" onSubmit={save}>
+        <h2>{s ? 'Share with ' + s.ship : 'Share with a ship'}</h2>
+        {!s && <Field label="Ship name" help="For example ~sampel-palnet. They get an invitation and choose whether to accept.">
+          <input data-autofocus value={who} placeholder="~sampel-palnet" autocapitalize="off" autocomplete="off" spellcheck={false} onInput={e => setWho(e.currentTarget.value)} aria-invalid={!!name && !good} />
+        </Field>}
+        {name && !good && <p class="err" role="alert">{name === ship ? 'That is your own ship.' : has ? 'You already share with this ship. Edit that share instead.' : 'That is not a ship name. It starts with ~ and has lowercase letters and dashes.'}</p>}
+        <Switch label="They may be a comet" on={comet} onChange={setComet} help="A comet is a ship with no known owner. Off keeps strangers out. On gives a comet a ticket to watch." />
+        <LimitsForm share value={lim} onChange={setLim} libs={useLibRefs(ship, libs)} />
+        <div class="row-btns">
+          {s && <button type="button" class="btn" onClick={() => onPreview(s.ship)}>Preview what they see</button>}
+          <button type="button" class="btn" onClick={onClose}>Cancel</button>
+          <button class="btn primary" disabled={busy || !good}><Busy on={busy}>Save share</Busy></button>
+        </div>
+        {s && <p class="help">The preview shows the share as saved. Save first to see a change.</p>}
+      </form>
+    </Modal>
+  )
+}
+
+export function Sharing({ ship }: { ship: string }) {
+  const given = useApi<Share[]>('/api/admin/shares')
+  const got = useApi<Friend[]>('/api/admin/friends')
+  const libs = useApi<Lib[]>('/api/admin/libraries').data
+  const [form, setForm] = useState<Share | null | 'new'>(null)
+  const [look, setLook] = useState<string | null>(null)
+  const [del, setDel] = useState<Share | Friend | null>(null)
+  const { busy, run } = useAct()
+  useRestore(!!given.data && !!got.data)
+  const names = Object.fromEntries((libs ?? []).map(l => [`${ship}:${l.lid}`, l.name]))
+  const answer = (f: Friend, accept: boolean) => run(async () => { await adm('/friends/' + enc(f.ship), 'POST', { accept }); forget(); got.reload() }, accept ? 'Accepted' : 'Done')
+  return (
+    <>
+      <section aria-labelledby="h-given">
+        <Head title="Shares you give" id="h-given"><button class="btn primary" data-autofocus onClick={() => setForm('new')}>Share with a ship</button></Head>
+        <p class="muted lede">A share lets another ship watch part of your library. You choose what, and you can end it at any time.</p>
+        {given.error && !given.data && <Err e={given.error} retry={given.reload} />}
+        {given.data && !given.data.length && <Empty>You are not sharing with anyone.</Empty>}
+        <ul class="cards">
+          {given.data?.map(s => (
+            <li key={s.ship} class="oc">
+              <div class="oc-main">
+                <h3>{s.ship} {s.comet && <small class="chip">Comets allowed</small>} <small class="chip">{s.accepted ? 'Accepted' : 'Invited'}</small></h3>
+                <p class="muted">{describe(s.limits, names)}</p>
+                {!!s.cut && <p class="err">{s.cut.toLocaleString()} titles do not fit in this share and are left out, songs first. Share fewer libraries to change what is left out.</p>}
+              </div>
+              <div class="row-btns">
+                <button class="btn" data-fk={'sp' + s.ship} aria-label={'Preview what ' + s.ship + ' sees'} onClick={() => setLook(s.ship)}>Preview</button>
+                <button class="btn" data-fk={'se' + s.ship} aria-label={'Edit share with ' + s.ship} onClick={() => setForm(s)}>Edit</button>
+                <button class="btn" data-fk={'sr' + s.ship} aria-label={'Revoke share with ' + s.ship} onClick={() => setDel(s)}>Revoke</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section aria-labelledby="h-got">
+        <Head title="Shares you receive" id="h-got" />
+        {got.error && !got.data && <Err e={got.error} retry={got.reload} />}
+        {got.data && !got.data.length && <Empty>No ship is sharing with you.</Empty>}
+        <ul class="cards">
+          {got.data?.map(f => (
+            <li key={f.ship} class="oc">
+              <div class="oc-main">
+                <h3>{f.ship} <small class="chip">{f.state === 'invited' ? 'Invitation' : f.state === 'live' ? 'Active' : 'Ended'}</small></h3>
+                <p class="muted">{f.libraries} librar{f.libraries === 1 ? 'y' : 'ies'}, {f.items} title{f.items === 1 ? '' : 's'}{f.downloads ? ', downloads allowed' : ''}{f.height ? `, up to ${f.height}p` : ''} · since {when(f.since)}</p>
+              </div>
+              <div class="row-btns">
+                {f.state === 'invited' && <button class="btn primary" data-fk={'fa' + f.ship} aria-label={'Accept the share from ' + f.ship} disabled={busy} onClick={() => answer(f, true)}>Accept</button>}
+                {f.state === 'invited' && <button class="btn" data-fk={'fd' + f.ship} aria-label={'Decline the share from ' + f.ship} disabled={busy} onClick={() => answer(f, false)}>Decline</button>}
+                {f.state !== 'invited' && <button class="btn" data-fk={'fl' + f.ship} aria-label={'Leave the share from ' + f.ship} onClick={() => setDel(f)}>Leave</button>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+      {form && <ShareForm s={form === 'new' ? null : form} taken={(given.data ?? []).map(x => x.ship)} ship={ship} libs={libs} onClose={() => setForm(null)} onPreview={setLook} done={() => { setForm(null); given.reload() }} />}
+      {look && <Preview ship={look} onClose={() => setLook(null)} />}
+      {del && 'limits' in del && <Confirm title={'Revoke the share with ' + del.ship + '?'} yes="Revoke share" busy={busy} onNo={() => setDel(null)}
+        text="They lose access at once, and anything they are watching stops."
+        onYes={() => run(async () => { await adm('/shares/' + enc(del.ship), 'DELETE'); forget(); setDel(null); given.reload() }, 'Share revoked')} />}
+      {del && !('limits' in del) && <Confirm title={'Leave the share from ' + del.ship + '?'} yes="Leave share" busy={busy} onNo={() => setDel(null)}
+        text="Their titles disappear from your Kinora. They can invite you again."
+        onYes={() => run(async () => { await adm('/friends/' + enc(del.ship), 'POST', { accept: false }); forget(); setDel(null); got.reload() }, 'You left the share')} />}
+    </>
+  )
+}

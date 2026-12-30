@@ -1,0 +1,1572 @@
+::  tests for the agent. No ship is needed.
+::
+::    Two ships, ~fed (the host) and ~pel (the viewer), each an agent door
+::    and a harness bowl. +route carries every card from one to the other
+::    the way gall would, so a test reads as the exchange it checks.
+::
+/-  sur=kinora
+/+  *test-agent, pol=kinora-policy, rm=kinora-room
+/=  agent  /app/kinora
+|%
++$  world  (map ship state)
++$  left   (list [from=ship =card])     ::  cards that went nowhere
+++  fed  ~fed
+++  pel  ~pel
+++  nec  ~nec
+++  t0   ~2026.6.1
+++  lim
+  ^-  limits:sur
+  =/  l=limits:sur  no-limits:pol
+  l(age `13, unrated %.n)
+++  lims
+  |=  [s=(unit @ud) u=(unit @da)]
+  ^-  limits:sur
+  =/  l=limits:sur  lim
+  l(streams s, until u)
+++  mk
+  |=  [id=@t rating=(unit @t)]
+  ^-  item:sur
+  [id %movies %movie ~ ~ id id ~ rating ~ ~ ~ ~ '' '' '' '' 0 1.080 ~2026.1.1 ~]
+++  to-r
+  ^-  edit:sur
+  =/  e=edit:sur  *edit:sur
+  e(rating `'R')
+++  ok
+  |=  [n=@tas c=?]
+  ^-  tang
+  ?:(c ~ ~[leaf+"failed: {(trip n)}"])
+::  one ship, started
+::
+++  boot
+  |=  who=ship
+  ^-  state
+  =/  m  (mare ,(list card))
+  =/  f=form:m
+    ;<  ~  bind:m  (jab-bowl |=(b=bowl b(our who)))
+    (do-init %kinora agent)
+  =/  r  (f %*(. *state agent skeleton))
+  ?>  ?=(%& -.r)
+  state.p.r
+++  sav
+  |=  [w=world who=ship]
+  ^-  state-5:sur
+  =/  s  (~(got by w) who)
+  !<(state-5:sur ~(on-save agent.s bowl.s))
+::  one step on one ship. A crash is a ~.
+::
+++  run
+  |=  [w=world who=ship src=ship now=@da f=(form-raw (list card))]
+  ^-  (unit [(list card) world])
+  =/  s=state  (~(got by w) who)
+  =/  r  (f s(bowl bowl.s(src src, now now)))
+  ?:  ?=(%| -.r)  ~
+  `[out.p.r (~(put by w) who state.p.r)]
+++  fan
+  |=  [who=ship now=@da r=(unit [(list card) world])]
+  ^-  [left world]
+  ?~  r  ~|(%crashed !!)
+  (route +.u.r who now -.u.r)
+++  go
+  |=  [w=world who=ship now=@da a=action:sur]
+  ^-  [left world]
+  (fan who now (run w who who now (do-poke %kinora-action !>(a))))
+++  gw
+  |=  [w=world who=ship now=@da]
+  ^-  [left world]
+  (fan who now (run w who who now (do-watch /gateway)))
+++  has-sup
+  |=  [w=world host=ship pax=path who=ship]
+  ^-  ?
+  (~(any by sup.bowl:(~(got by w) host)) |=([s=ship q=path] &(=(s who) =(q pax))))
+++  has-wex
+  |=  [w=world sub=ship =wire host=ship]
+  ^-  ?
+  (~(has by wex.bowl:(~(got by w) sub)) [wire [host %kinora]])
+++  sign
+  |=  [w=world sub=ship host=ship now=@da =wire sg=sign:agent:gall]
+  ^-  [left world]
+  (fan sub now (run w sub host now (do-agent wire [host %kinora] sg)))
+++  facts
+  |=  [w=world sub=ship host=ship now=@da =wire cs=(list card)]
+  ^-  [left world]
+  =|  out=left
+  |-  ^-  [left world]
+  ?~  cs  [out w]
+  ?.  ?=([%give %fact ~ *] i.cs)  $(cs t.cs)
+  =^  more  w  (sign w sub host now wire [%fact cage.p.i.cs])
+  $(cs t.cs, out (weld out more), w w)
+::  what gall would do with each card
+::
+++  route
+  |=  [w=world from=ship now=@da cs=(list card)]
+  ^-  [left world]
+  =|  out=left
+  |-  ^-  [left world]
+  ?~  cs  [out w]
+  =^  more  w  (one w from now i.cs)
+  $(cs t.cs, out (weld out more), w w)
+++  one
+  |=  [w=world from=ship now=@da c=card]
+  ^-  [left world]
+  ?+  c  [~[[from c]] w]
+      [%pass * %agent * %poke *]
+    =/  to=ship  ship.q.c
+    =/  r  (run w to from now (do-poke p.cage.task.q.c q.cage.task.q.c))
+    ?~  r  (sign w from to now p.c [%poke-ack `~[leaf+"nack"]])
+    (route +.u.r to now -.u.r)
+  ::
+      [%pass * %agent * %watch *]
+    =/  to=ship  ship.q.c
+    =/  r  (run w to from now (do-watch path.task.q.c))
+    ?~  r  (sign w from to now p.c [%watch-ack `~[leaf+"nack"]])
+    =/  cs=(list card)  -.u.r
+    =/  rest  (skip cs |=(x=card ?=([%give %fact ~ *] x)))
+    =^  l1  w  (sign +.u.r from to now p.c [%watch-ack ~])
+    =^  l2  w  (facts w from to now p.c cs)
+    =^  l3  w  (route w to now rest)
+    [:(weld l1 l2 l3) w]
+  ::
+      [%pass * %agent * %leave *]
+    =/  to=ship  ship.q.c
+    =/  pax=path  [%shelf (scot %p from) ~]
+    ?.  (has-sup w to pax from)  [~ w]
+    (fan to now (run w to from now (do-leave pax)))
+  ::
+      [%give %fact [[%shelf @ ~] ~] *]
+    =/  sub=ship  (slav %p i.t.i.paths.p.c)
+    =/  pax=path  i.paths.p.c
+    ?.  (has-sup w from pax sub)  [~ w]
+    (sign w sub from now [%shelf (scot %p from) ~] [%fact cage.p.c])
+  ::
+      [%give %kick *]
+    ?~  ship.p.c  [~ w]
+    =/  wir=wire  [%shelf (scot %p from) ~]
+    ?.  (has-wex w u.ship.p.c wir from)  [~ w]
+    (sign w u.ship.p.c from now wir [%kick ~])
+  ==
+::  what the agents and the gateway saw
+::
+++  ups-c
+  |=  cs=(list card)
+  ^-  (list update:sur)
+  %+  murn  cs
+  |=  c=card
+  ?.  ?=([%give %fact *] c)  ~
+  ?.  &(=(~[/gateway] paths.p.c) =(%kinora-update p.cage.p.c))  ~
+  `!<(update:sur q.cage.p.c)
+++  ups
+  |=  [l=left who=ship]
+  ^-  (list update:sur)
+  %-  ups-c
+  (murn l |=([f=ship c=card] ?:(=(f who) `c ~)))
+++  peers
+  |=  cs=(list card)
+  ^-  (list [ship peer:sur])
+  %+  murn  cs
+  |=  c=card
+  ?.  ?=([%pass * %agent * %poke *] c)  ~
+  ?.  =(%kinora-peer p.cage.task.q.c)  ~
+  `[ship.q.c !<(peer:sur q.cage.task.q.c)]
+++  peek
+  |=  [w=world who=ship src=ship p=path]
+  ^-  (unit (unit cage))
+  =/  s  (~(got by w) who)
+  (~(on-peek agent.s bowl.s(src src)) p)
+++  jsn
+  |=  [w=world who=ship p=path]
+  ^-  json
+  =/  r  (peek w who who p)
+  ?>  ?=([~ ~ *] r)
+  ?>  =(%json p.u.u.r)
+  !<(json q.u.u.r)
+::  both ships, a library, two films, a shelf for ~pel (age 13 or below)
+::  that ~pel accepted, and a gateway on each ship
+::
+++  mk-base
+  |=  gate=?
+  ^-  world
+  =/  w=world  (~(gas by *world) ~[[fed (boot fed)] [pel (boot pel)]])
+  =^  l  w  (go w fed t0 [%library 'movies' ['Movies' %movie]])
+  =^  l  w  (go w fed t0 [%items ~[(mk 'a1' `'PG') (mk 'b1' `'R')] ~])
+  =^  l  w  ?.(gate [~ w] (gw w fed t0))
+  =^  l  w  ?.(gate [~ w] (gw w pel t0))
+  =^  l  w  (go w fed t0 [%share pel lim %.n])
+  =^  l  w  (go w pel t0 [%accept fed])
+  w
+++  base  (mk-base %.y)
+++  ask1
+  ^-  action:sur
+  [%ask 'q1' %owner fed [%open 's1' 'a1' %play '{}']]
+++  peer-answer
+  |=  [id=@t r=result:sur]
+  ^-  vase
+  !>(`peer:sur`[%0 %answer id r])
+::
+::  state
+::
+++  test-init-owner
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  caz=(list card)  bind:m  (do-init %kinora agent)
+  ;<  ~                bind:m  (ex-cards caz ~)
+  ;<  v=vase           bind:m  get-save
+  =/  s  !<(state-5:sur v)
+  ;<  ~                bind:m  (ex-equal !>(=(1 ~(wyt by profiles.s))) !>(%.y))
+  (ex-equal !>(owner:(~(got by profiles.s) %owner)) !>(%.y))
+++  test-upgrade-from-state-0
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  *                bind:m  (do-init %kinora agent)
+  ;<  caz=(list card)  bind:m  (do-load agent `!>(`state-0:sur`[%0 4]))
+  ;<  ~                bind:m  (ex-cards caz ~)
+  ;<  v=vase           bind:m  get-save
+  =/  s  !<(state-5:sur v)
+  ;<  ~                bind:m  (ex-equal !>(-.s) !>(%5))
+  (ex-equal !>((~(has by profiles.s) %owner)) !>(%.y))
+++  test-upgrade-from-state-1
+  =/  it  (mk 'a1' `'PG')
+  =/  old=state-1:sur  *state-1:sur
+  =.  shelves.old
+    (~(put by shelves.old) fed [%live ~ (~(put by *(map iid:sur item:sur)) 'a1' it) %.y ~ t0])
+  =.  rev.old  7
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  *                bind:m  (do-init %kinora agent)
+  ;<  caz=(list card)  bind:m  (do-load agent `!>(old))
+  ;<  ~                bind:m  (ex-cards caz ~)
+  ;<  v=vase           bind:m  get-save
+  =/  s  !<(state-5:sur v)
+  =/  sh  (~(got by shelves.s) fed)
+  ;<  ~                bind:m  (ex-equal !>([-.s rev.s]) !>([%5 7]))
+  ;<  ~                bind:m  (ex-equal !>([rev.sh bytes.sh]) !>([0 (met 3 (jam it))]))
+  (ex-equal !>(items.sh) !>(items:(~(got by shelves.old) fed)))
+++  test-upgrade-from-state-2
+  =/  it  (mk 'a1' `'PG')
+  =/  old=state-2:sur  *state-2:sur
+  =.  rev.old  9
+  =.  items.old  (~(put by items.old) 'a1' it)
+  =.  libs.old  (~(put by libs.old) 'movies' ['Movies' %movie])
+  =.  shelves.old
+    (~(put by shelves.old) fed [%live ~ (~(put by *(map iid:sur item:sur)) 'a1' it) %.y ~ t0 5 77])
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  *                bind:m  (do-init %kinora agent)
+  ;<  caz=(list card)  bind:m  (do-load agent `!>(old))
+  ;<  ~                bind:m  (ex-cards caz ~)
+  ;<  v=vase           bind:m  get-save
+  =/  s  !<(state-5:sur v)
+  ;<  ~                bind:m  (ex-equal !>(-.s) !>(%5))
+  ;<  ~                bind:m  (ex-equal !>([rev.s libs.s items.s edits.s profiles.s shares.s shelves.s watched.s later.s lists.s streams.s serving.s asking.s]) !>([rev.old libs.old items.old edits.old profiles.old shares.old shelves.old watched.old later.old lists.old streams.old serving.old asking.old]))
+  ;<  ~                bind:m  (ex-equal !>([rooms.s visits.s]) !>(`[(map @t room:sur) (map [ship @t] visit:sur)]`[~ ~]))
+  ::  and a music library is now a library
+  ;<  *                bind:m  (do-poke %kinora-action !>(`action:sur`[%library 'tunes' ['Tunes' %music]]))
+  ;<  v2=vase          bind:m  get-save
+  (ex-equal !>((~(get by libs:!<(state-5:sur v2)) 'tunes')) !>(`(unit library:sur)``['Tunes' %music]))
+++  test-save-and-load
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  *                bind:m  (do-init %kinora agent)
+  ;<  *                bind:m  (do-poke %kinora-action !>(`action:sur`[%library 'movies' ['Movies' %movie]]))
+  ;<  before=vase      bind:m  get-save
+  ;<  *                bind:m  (do-load agent ~)
+  ;<  after=vase       bind:m  get-save
+  (ex-equal after before)
+++  test-no-fact-for-nobody
+  =/  w=world  (~(gas by *world) ~[[fed (boot fed)]])
+  =^  l  w  (go w fed t0 [%library 'movies' ['Movies' %movie]])
+  =^  l2  w  (go w fed t0 [%items ~[(mk 'a1' `'PG')] ~])
+  (ok %nothing-sent &(?=(~ l) ?=(~ l2)))
+::
+::  who may do what
+::
+++  test-foreign-poke-of-an-action
+  =/  w  base
+  =/  a=action:sur  [%unshare pel]
+  (ok %refused ?=(~ (run w fed pel t0 (do-poke %kinora-action !>(a)))))
+++  test-unknown-peer-version
+  =/  w  base
+  =/  r  (run w pel fed t0 (do-poke %kinora-peer !>([%1 %invite ~])))
+  (ok %nacked ?=(~ r))
+++  test-peer-poke-from-ourselves
+  =/  w  base
+  =/  p=peer:sur  [%0 %invite ~]
+  (ok %refused ?=(~ (run w fed fed t0 (do-poke %kinora-peer !>(p)))))
+++  test-foreign-watches
+  =/  w  base
+  =/  gate  (run w fed pel t0 (do-watch /gateway))
+  =/  other  (run w fed pel t0 (do-watch /shelf/'~nec'))
+  =/  stranger  (run w fed nec t0 (do-watch /shelf/'~nec'))
+  =/  odd  (run w fed pel t0 (do-watch /bogus))
+  ;:  weld
+    (ok %gateway ?=(~ gate))
+    (ok %others-shelf ?=(~ other))
+    (ok %no-share ?=(~ stranger))
+    (ok %unknown-path ?=(~ odd))
+  ==
+++  test-foreign-scry
+  =/  w  base
+  ;:  weld
+    (ok %foreign ?=(~ (peek w fed pel /x/state)))
+    (ok %ours ?=([~ ~ *] (peek w fed fed /x/state)))
+    (ok %unknown ?=(~ (peek w fed fed /x/nothing)))
+  ==
+++  test-scries-are-json
+  =/  w  base
+  =/  cat  (jsn w fed /x/catalog)
+  ?>  ?=([%o *] cat)
+  =/  its  (~(got by p.cat) 'items')
+  =/  vis  (jsn w fed /x/visible/owner)
+  =/  vis-pel  (jsn w pel /x/visible/owner)
+  =/  may  (jsn w fed /x/may/owner/'~fed'/a1/play)
+  ;:  weld
+    (ok %two-items ?=([%a [* [* ~]]] its))
+    (ok %visible ?=([%o *] vis))
+    (ok %shelf-seen ?=([%o *] vis-pel))
+    (ok %may ?=([%o *] may))
+    (ok %no-profile ?=(~ (peek w fed fed /x/visible/nobody)))
+    (ok %shelves ?=([%o *] (jsn w pel /x/shelves)))
+    (ok %shares ?=([%o *] (jsn w fed /x/shares)))
+    (ok %streams ?=([%a *] (jsn w fed /x/streams)))
+    (ok %profiles ?=([%o *] (jsn w fed /x/profiles)))
+  ==
+::
+::  a share, an invitation, the shelf
+::
+++  test-share-and-shelf
+  =/  w  base
+  =/  h  (sav w fed)
+  =/  v  (sav w pel)
+  =/  sh  (~(got by shelves.v) fed)
+  ;:  weld
+    (ok %accepted accepted:(~(got by shares.h) pel))
+    (ok %live =(%live state.sh))
+    (ok %sees-a1 (~(has by items.sh) 'a1'))
+    (ok %not-b1 !(~(has by items.sh) 'b1'))
+    (ok %library (~(has by libs.sh) 'movies'))
+    (ok %downloads downloads.sh)
+    (ok %subscribed (has-sup w fed /shelf/'~pel' pel))
+    (ok %our-wire (has-wex w pel /shelf/'~fed' fed))
+  ==
+++  test-invite-waits-for-accept
+  =/  w=world  (~(gas by *world) ~[[fed (boot fed)] [pel (boot pel)]])
+  =^  l  w  (go w fed t0 [%share pel lim %.n])
+  =/  sh  (~(got by shelves:(sav w pel)) fed)
+  ;:  weld
+    (ok %invited =(%invited state.sh))
+    (ok %empty =(~ items.sh))
+    (ok %not-accepted !accepted:(~(got by shares:(sav w fed)) pel))
+    (ok %no-watch !(has-sup w fed /shelf/'~pel' pel))
+  ==
+++  test-comet-needs-the-flag
+  =/  w=world  (~(gas by *world) ~[[fed (boot fed)]])
+  =/  comet=ship  (add (bex 64) 7)
+  =/  a=action:sur  [%share comet lim %.n]
+  =/  b=action:sur  [%share comet lim %.y]
+  ;:  weld
+    (ok %refused ?=(~ (run w fed fed t0 (do-poke %kinora-action !>(a)))))
+    (ok %allowed ?=(^ (run w fed fed t0 (do-poke %kinora-action !>(b)))))
+  ==
+++  test-new-item-and-hidden-item
+  =/  w  base
+  =^  l  w  (go w fed t0 [%items ~[(mk 'c1' `'PG')] ~])
+  =/  s1  (~(got by shelves:(sav w pel)) fed)
+  ::  a rescan made it an R: it must go from the friend's shelf
+  =^  l  w  (go w fed t0 [%items ~[(mk 'c1' `'R')] ~])
+  =/  s2  (~(got by shelves:(sav w pel)) fed)
+  =^  l  w  (go w fed t0 [%items ~[(mk 'd1' `'R')] ~])
+  =/  s3  (~(got by shelves:(sav w pel)) fed)
+  =^  l  w  (go w fed t0 [%items ~ ~['a1']])
+  =/  s4  (~(got by shelves:(sav w pel)) fed)
+  ;:  weld
+    (ok %appears (~(has by items.s1) 'c1'))
+    (ok %disappears !(~(has by items.s2) 'c1'))
+    (ok %a1-stays (~(has by items.s2) 'a1'))
+    (ok %hidden-never-sent !(~(has by items.s3) 'd1'))
+    (ok %deleted !(~(has by items.s4) 'a1'))
+  ==
+::  an id is a plain hash of title and year: a friend is told that one went
+::  only when they could see it, not that a hidden one came, changed or went
+::
+++  test-hidden-ids-are-not-told
+  =/  told
+    |=  [w=world a=action:sur]
+    ^-  [(list [set=(list item:sur) del=(list iid:sur)]) world]
+    =/  r  (need (run w fed fed t0 (do-poke %kinora-action !>(a))))
+    :_  +.r
+    %+  murn  -.r
+    |=  c=card
+    ?.  ?=([%give %fact [[%shelf @ ~] ~] *] c)  ~
+    =/  f  !<(shelf-fact:sur q.cage.p.c)
+    ?.(?=(%part +<.f) ~ `[set.f del.f])
+  =/  w  base
+  =^  l1  w  (told w [%items ~[(mk 'd1' `'R')] ~])
+  =^  l2  w  (told w [%items ~[(mk 'd1' `'NC-17')] ~])
+  =^  l3  w  (told w [%items ~ ~['d1']])
+  =^  l4  w  (told w [%items ~[(mk 'e1' `'R')] ~['a1']])
+  =^  l5  w  (told w [%items ~[(mk 'c1' `'PG')] ~])
+  =^  l6  w  (told w [%items ~[(mk 'c1' `'R')] ~])
+  ;:  weld
+    (ok %added =(~ l1))
+    (ok %changed =(~ l2))
+    (ok %deleted =(~ l3))
+    (ok %only-the-seen ?=([[~ [%a1 ~]] ~] l4))
+    (ok %came ?=([[[* ~] ~] ~] l5))
+    (ok %went ?=([[~ [%c1 ~]] ~] l6))
+  ==
+++  test-edit-hides-an-item
+  =/  w  base
+  =^  l  w  (go w fed t0 [%edit 'a1' to-r])
+  =/  s1  (~(got by shelves:(sav w pel)) fed)
+  =^  l  w  (go w fed t0 [%edit 'a1' *edit:sur])
+  =/  s2  (~(got by shelves:(sav w pel)) fed)
+  ;:  weld
+    (ok %gone !(~(has by items.s1) 'a1'))
+    (ok %back (~(has by items.s2) 'a1'))
+    (ok %edits-cleared =(~ edits:(sav w fed)))
+  ==
+++  test-edit-outlives-a-disk-that-was-away
+  =/  w  base
+  =^  l  w  (go w fed t0 [%edit 'a1' to-r])
+  =^  l  w  (go w fed t0 [%items ~ ~['a1']])
+  =^  l  w  (go w fed t0 [%items ~[(mk 'a1' `'PG')] ~])
+  =/  s  (~(got by shelves:(sav w pel)) fed)
+  =/  kept  edits:(sav w fed)
+  =^  l  w  (go w fed t0 [%drop-library 'movies'])
+  ;:  weld
+    (ok %still-hidden !(~(has by items.s) 'a1'))
+    (ok %edit-kept (~(has by kept) 'a1'))
+    (ok %gone-with-the-library =(~ edits:(sav w fed)))
+  ==
+++  test-drop-library-leaves-the-limits
+  ::  a later library with the same id is not shared by what was allowed before
+  =/  w  base
+  =/  l=limits:sur  lim
+  =/  two=limits:sur
+    l(libs `(sy ~[[fed 'movies'] [fed 'tv'] [pel 'movies']]))
+  =/  kid=profile:sur  ['Kid' '#112233' %.n two]
+  =^  l  w  (go w fed t0 [%profile 'kid' kid])
+  =^  l  w  (go w fed t0 [%share pel two(libs `(sy ~[[fed 'movies']])) %.n])
+  =^  l  w  (go w fed t0 [%drop-library 'movies'])
+  =/  h  (sav w fed)
+  =/  p  (~(got by profiles.h) 'kid')
+  =/  s  (~(got by shares.h) pel)
+  =/  o  (~(got by profiles.h) %owner)
+  ;:  weld
+    (ok %profile =(libs.limits.p `(sy ~[[fed 'tv'] [pel 'movies']])))
+    (ok %share-has-none =(libs.limits.s `~))
+    (ok %every-library-stays =(~ libs.limits.o))
+  ==
+++  test-drop-library
+  =/  w  base
+  =^  l  w  (go w fed t0 [%drop-library 'movies'])
+  =/  s  (~(got by shelves:(sav w pel)) fed)
+  =/  h  (sav w fed)
+  ;:  weld
+    (ok %items-gone =(~ items.h))
+    (ok %shelf-empty =(~ items.s))
+  ==
+++  test-unshare
+  =/  w  base
+  =^  l  w  (go w fed t0 [%unshare pel])
+  =/  s  (~(got by shelves:(sav w pel)) fed)
+  ;:  weld
+    (ok %gone =(%gone state.s))
+    (ok %emptied =(~ items.s))
+    (ok %share-gone !(~(has by shares:(sav w fed)) pel))
+    (ok %kicked !(has-sup w fed /shelf/'~pel' pel))
+    (ok %left !(has-wex w pel /shelf/'~fed' fed))
+  ==
+++  test-friend-leaves
+  =/  w  base
+  =^  l  w  (go w pel t0 [%leave fed])
+  ;:  weld
+    (ok %share-gone !(~(has by shares:(sav w fed)) pel))
+    (ok %shelf-gone !(~(has by shelves:(sav w pel)) fed))
+    (ok %unsubscribed !(has-sup w fed /shelf/'~pel' pel))
+  ==
+++  test-kick-and-watch-again
+  =/  w  base
+  ::  the host restarted: no subscriber is left on its side
+  =/  r  (run w fed pel t0 (do-leave /shelf/'~pel'))
+  ?~  r  ~[leaf+"leave failed"]
+  =^  l  w  (sign +.u.r pel fed t0 /shelf/'~fed' [%kick ~])
+  =/  s  (~(got by shelves:(sav w pel)) fed)
+  ;:  weld
+    (ok %live =(%live state.s))
+    (ok %items (~(has by items.s) 'a1'))
+    (ok %watching (has-sup w fed /shelf/'~pel' pel))
+    (ok %our-wire (has-wex w pel /shelf/'~fed' fed))
+  ==
+++  test-until-timer
+  =/  w  base
+  =/  end  (add t0 ~h1)
+  =^  l  w  (go w fed t0 [%share pel (lims ~ `end) %.n])
+  =/  timers  (skim l |=([f=ship c=card] ?=([%pass * %arvo %b %wait *] c)))
+  =/  early  (fan fed t0 (run w fed fed (add t0 ~m5) (do-arvo /until/'~pel' [%behn %wake ~])))
+  =^  l2  w  (fan fed (add t0 ~h2) (run w fed fed (add t0 ~h2) (do-arvo /until/'~pel' [%behn %wake ~])))
+  =/  s  (~(got by shelves:(sav w pel)) fed)
+  ;:  weld
+    (ok %timer-set ?=(^ timers))
+    (ok %not-yet =(~ -.early))
+    (ok %expired !(~(has by shares:(sav w fed)) pel))
+    (ok %pel-told =(%gone state.s))
+  ==
+++  test-until-passed-refuses-watch
+  =/  w=world  (~(gas by *world) ~[[fed (boot fed)] [pel (boot pel)]])
+  =^  l  w  (go w fed t0 [%share pel (lims ~ `(add t0 ~h1)) %.n])
+  =/  early  (run w fed pel (add t0 ~m5) (do-watch /shelf/'~pel'))
+  =/  late  (run w fed pel (add t0 ~h2) (do-watch /shelf/'~pel'))
+  ;:  weld
+    (ok %early-fine ?=(^ early))
+    (ok %late-refused ?=(~ late))
+  ==
+::
+::  asks
+::
+++  test-ask-serve-answer
+  =/  w  base
+  =^  l1  w  (go w pel t0 ask1)
+  =^  l2  w  (go w fed t0 [%serve 'q1' pel &+'{"x":1}'])
+  =/  h  (sav w fed)
+  ;:  weld
+    %+  ok  %gateway-asked
+    =((ups l1 fed) ~[[%serve 'q1' pel [%open 's1' 'a1' %play '{}'] lim]])
+    (ok %answered =((ups l2 pel) ~[[%answer 'q1' &+'{"x":1}']]))
+    (ok %nothing-waits &(=(~ serving.h) =(~ asking:(sav w pel))))
+    (ok %stream-open (~(has by streams.h) [pel 's1']))
+  ==
+++  test-ask-of-a-hidden-item
+  =/  w  base
+  =^  l  w  (go w pel t0 [%ask 'q1' %owner fed [%open 's1' 'b1' %play '{}']])
+  ;:  weld
+    (ok %host-silent =(~ (ups l fed)))
+    (ok %refused =((ups l pel) ~[[%answer 'q1' |+%missing]]))
+  ==
+++  test-ask-without-a-gateway
+  =/  w=world  (mk-base %.n)
+  =^  l  w  (gw w pel t0)
+  =^  l  w  (go w pel t0 ask1)
+  (ok %offline =((ups l pel) ~[[%answer 'q1' |+%offline]]))
+++  test-ask-from-a-stranger
+  =/  w  base
+  =/  p=peer:sur  [%0 %ask 'q1' [%close 's1']]
+  (ok %nacked ?=(~ (run w fed nec t0 (do-poke %kinora-peer !>(p)))))
+++  test-nack-becomes-an-answer
+  =/  w  base
+  ::  the host forgets the share, the viewer does not know
+  =/  r  (run w fed fed t0 (do-poke %kinora-action !>(`action:sur`[%unshare pel])))
+  ?~  r  ~[leaf+"unshare failed"]
+  =/  w2=world  +.u.r
+  =^  l  w2  (go w2 pel t0 ask1)
+  (ok %error =((ups l pel) ~[[%answer 'q1' |+%error]]))
+++  test-serve-checks-again-after-unshare
+  =/  w  base
+  =^  l  w  (go w pel t0 ask1)
+  ::  the host unshares but the viewer is not told
+  =/  r  (run w fed fed t0 (do-poke %kinora-action !>(`action:sur`[%unshare pel])))
+  ?~  r  ~[leaf+"unshare failed"]
+  =/  w2=world  +.u.r
+  =/  r2  (run w2 fed fed t0 (do-poke %kinora-action !>(`action:sur`[%serve 'q1' pel &+'secret'])))
+  ?~  r2  ~[leaf+"serve failed"]
+  =/  pe  (peers -.u.r2)
+  ;:  weld
+    (ok %refused ?=([[* [%0 %answer * %| *]] ~] pe))
+    (ok %gateway-told ?=(^ (skim (ups-c -.u.r2) |=(u=update:sur =([%revoke pel &] u)))))
+  ==
+++  test-serve-checks-again-after-an-edit
+  =/  w  base
+  =^  l  w  (go w pel t0 ask1)
+  =^  l1  w  (go w fed t0 [%edit 'a1' to-r])
+  =^  l2  w  (go w fed t0 [%serve 'q1' pel &+'secret'])
+  =/  h  (sav w fed)
+  ;:  weld
+    (ok %viewer-gets-missing =((ups l2 pel) ~[[%answer 'q1' |+%missing]]))
+    (ok %gateway-stops =((ups l2 fed) ~[[%stop pel 's1' %rating]]))
+    (ok %stream-gone =(~ streams.h))
+  ==
+++  test-gateway-refuses
+  =/  w  base
+  =^  l  w  (go w pel t0 ask1)
+  =^  l2  w  (go w fed t0 [%serve 'q1' pel |+%busy])
+  (ok %passed-on =((ups l2 pel) ~[[%answer 'q1' |+%busy]]))
+++  test-stop-a-stream
+  =/  w  base
+  =^  l  w  (go w pel t0 ask1)
+  =^  l  w  (go w fed t0 [%serve 'q1' pel &+'{}'])
+  =^  l  w  (go w fed t0 [%stop pel 's1'])
+  =/  told  (ups l pel)
+  =^  l2  w  (go w pel t0 [%ask 'q2' %owner fed [%more 's1' '{}']])
+  ;:  weld
+    (ok %viewer-told =(told ~[[%stop fed 's1' %stopped]]))
+    (ok %stream-gone =(~ streams:(sav w fed)))
+    (ok %more-refused =((ups l2 pel) ~[[%answer 'q2' |+%stopped]]))
+  ==
+++  test-stream-expires-by-time
+  =/  w  base
+  =^  l  w  (go w fed t0 [%share pel (lims `1 ~) %.n])
+  =^  l  w  (go w pel t0 ask1)
+  =^  l2  w  (go w pel t0 [%ask 'q2' %owner fed [%open 's2' 'a1' %play '{}']])
+  =/  later  (add t0 ~m3)
+  =^  l3  w  (go w pel later [%ask 'q3' %owner fed [%open 's2' 'a1' %play '{}']])
+  ;:  weld
+    (ok %second-refused =((ups l2 pel) ~[[%answer 'q2' |+%streams]]))
+    (ok %third-allowed ?=([[%serve *] ~] (ups l3 fed)))
+  ==
+++  test-more-keeps-a-stream-alive
+  =/  w  base
+  =^  l  w  (go w fed t0 [%share pel (lims `1 ~) %.n])
+  =^  l  w  (go w pel t0 ask1)
+  =^  l  w  (go w fed t0 [%serve 'q1' pel &+'{}'])
+  =/  t1  (add t0 ~m1)
+  =^  l  w  (go w pel t1 [%ask 'q2' %owner fed [%more 's1' '{}']])
+  =^  l  w  (go w fed t1 [%serve 'q2' pel &+'{}'])
+  =/  t2  (add t0 ~m2)
+  =^  l3  w  (go w pel t2 [%ask 'q3' %owner fed [%open 's2' 'a1' %play '{}']])
+  (ok %still-full =((ups l3 pel) ~[[%answer 'q3' |+%streams]]))
+++  test-art-ask
+  =/  w  base
+  =^  l  w  (go w pel t0 [%ask 'q1' %owner fed [%art ~['a1' 'b1'] '{}']])
+  =^  l2  w  (go w fed t0 [%serve 'q1' pel &+'{}'])
+  =/  sv  (ups l fed)
+  ?>  ?=([[%serve *] ~] sv)
+  =/  o  op.i.sv
+  ?>  ?=(%art -.o)
+  ;:  weld
+    (ok %only-a1 =(~['a1'] iids.o))
+    (ok %answered =((ups l2 pel) ~[[%answer 'q1' &+'{}']]))
+  ==
+++  test-wrong-ship-answers
+  =/  w  base
+  =^  l  w  (go w pel t0 ask1)
+  =/  r  (run w pel nec t0 (do-poke %kinora-peer (peer-answer 'q1' &+'forged')))
+  (ok %refused ?=(~ r))
+++  test-answer-twice
+  =/  w  base
+  =^  l  w  (go w pel t0 ask1)
+  =^  l  w  (go w fed t0 [%serve 'q1' pel &+'{}'])
+  =/  r  (run w pel fed t0 (do-poke %kinora-peer (peer-answer 'q1' &+'{}')))
+  (ok %replay-refused ?=(~ r))
+++  test-answer-nobody-asked-for
+  =/  w  base
+  =/  r  (run w pel fed t0 (do-poke %kinora-peer (peer-answer 'zz' &+'{}')))
+  (ok %refused ?=(~ r))
+++  test-gateway-leaves-with-asks-pending
+  =/  w  base
+  =^  l  w  (go w pel t0 ask1)
+  =^  l  w  (fan fed t0 (run w fed fed t0 (do-leave /gateway)))
+  =^  l2  w  (go w fed t0 [%serve 'q1' pel &+'late'])
+  ;:  weld
+    (ok %offline =((ups l pel) ~[[%answer 'q1' |+%offline]]))
+    (ok %late-answer-ignored =(~ (ups l2 pel)))
+    (ok %stream-slot-free =(~ streams:(sav w fed)))
+  ==
+++  test-close-without-a-gateway
+  =/  w  base
+  =^  l  w  (go w pel t0 ask1)
+  =^  l  w  (go w fed t0 [%serve 'q1' pel &+'{}'])
+  =^  l  w  (fan fed t0 (run w fed fed t0 (do-leave /gateway)))
+  =^  l  w  (go w pel t0 [%ask 'q2' %owner fed [%close 's1']])
+  ;:  weld
+    (ok %answered =((ups l pel) ~[[%answer 'q2' &+'{}']]))
+    (ok %slot-free =(~ streams:(sav w fed)))
+  ==
+++  test-gateway-comes-back-with-asks-pending
+  =/  w  base
+  =^  l  w  (go w pel t0 ask1)
+  =/  r  (run w fed fed t0 (do-leave /gateway))
+  ?~  r  ~[leaf+"leave failed"]
+  =^  l  w  (gw +.u.r fed t0)
+  (ok %serving-empty =(~ serving:(sav w fed)))
+++  test-friend-leaves-with-asks-pending
+  =/  w  base
+  =^  l  w  (go w pel t0 ask1)
+  =^  l  w  (go w pel t0 [%leave fed])
+  =/  rev  |=(u=update:sur ?=(%revoke -.u))
+  ;:  weld
+    (ok %asks-failed &(=(~ asking:(sav w pel)) =((skim (ups l pel) |=(u=update:sur ?=(%answer -.u))) ~[[%answer 'q1' |+%revoked]])))
+    (ok %host-side =(~[[%revoke pel &]] (skim (ups l fed) rev)))
+  ==
+++  test-each-side-knows-whose-share-ended
+  =/  w  base
+  =^  l  w  (go w fed t0 [%unshare pel])
+  =/  rev  |=(u=update:sur ?=(%revoke -.u))
+  ;:  weld
+    (ok %host-side =(~[[%revoke pel &]] (skim (ups l fed) rev)))
+    (ok %viewer-side =(~[[%revoke fed |]] (skim (ups l pel) rev)))
+  ==
+::
+::  limits on what a stranger can make us hold
+::
+++  test-invite-cap
+  =/  w  base
+  =/  n=@ud  1
+  |-  ^-  tang
+  =/  r  (run w pel (add 70.000 n) t0 (do-poke %kinora-peer !>(`peer:sur`[%0 %invite ~])))
+  ?:  (lte n 200)
+    ?~  r  ~[leaf+"crashed early"]
+    $(w +.u.r, n +(n))
+  (ok %capped ?=(~ r))
+++  test-ask-cap
+  =/  w  base
+  =/  n=@ud  1
+  |-  ^-  tang
+  =/  id  (crip ((d-co:co 1) n))
+  =/  p=peer:sur  [%0 %ask id [%art ~['a1'] '{}']]
+  =/  r  (run w fed pel t0 (do-poke %kinora-peer !>(p)))
+  ?~  r  ~[leaf+"crashed"]
+  ?:  (lte n 64)
+    $(w +.u.r, n +(n))
+  (ok %busy =((peers -.u.r) ~[[pel [%0 %answer id |+%busy]]]))
+::  asks that a silent ship never answered do not block new ones for long
+++  test-lost-asks-free-their-place
+  =/  w  base
+  =/  n=@ud  1
+  |-  ^-  tang
+  =/  id  (crip ((d-co:co 1) n))
+  =/  a=action:sur  [%ask id %owner fed [%art ~['a1'] '{}']]
+  ?:  (lte n 64)
+    =^  l  w  (go w pel t0 a)
+    $(n +(n))
+  =/  r1  (run w pel pel (add t0 ~s29) (do-poke %kinora-action !>(a)))
+  =/  r2  (run w pel pel (add t0 ~s31) (do-poke %kinora-action !>(a)))
+  ;:  weld
+    (ok %busy &(?=(^ r1) =((ups-c -.u.r1) ~[[%answer id |+%busy]])))
+    (ok %free &(?=(^ r2) =(1 (lent (peers -.u.r2)))))
+  ==
+++  test-big-and-odd-asks
+  =/  w  base
+  =/  big  (fil 3 262.145 'x')
+  =/  fine  (fil 3 262.144 'x')
+  =/  many  (reap 101 'a1')
+  =/  a1=action:sur  [%ask 'q1' %owner fed [%open 's1' 'a1' %play big]]
+  =/  a2=action:sur  [%ask 'q1' %owner fed [%art many '{}']]
+  =/  a3=action:sur  [%ask 'bad id' %owner fed [%close 's1']]
+  =/  a4=action:sur  [%ask 'q1' %owner fed [%open 's 1' 'a1' %play '{}']]
+  =/  a5=action:sur  [%ask 'q1' %owner pel [%close 's1']]
+  =/  a6=action:sur  [%ask 'q1' %nobody fed [%close 's1']]
+  =/  a7=action:sur  [%ask 'q1' %owner fed [%open 's1' 'a1' %play fine]]
+  =/  p1=peer:sur  [%0 %ask 'q1' [%open 's1' 'a1' %play big]]
+  =/  p2=peer:sur  [%0 %ask 'q1' [%art many '{}']]
+  =/  p3=peer:sur  [%0 %ask 'bad id' [%close 's1']]
+  =/  p4=peer:sur  [%0 %ask 'q1' [%open 's1' 'a b' %play '{}']]
+  =/  no
+    |=  [who=ship src=ship =mark =vase]
+    (ok %refused ?=(~ (run w who src t0 (do-poke mark vase))))
+  ;:  weld
+    (no pel pel %kinora-action !>(a1))
+    (no pel pel %kinora-action !>(a2))
+    (no pel pel %kinora-action !>(a3))
+    (no pel pel %kinora-action !>(a4))
+    (no pel pel %kinora-action !>(a5))
+    (no pel pel %kinora-action !>(a6))
+    (no fed pel %kinora-peer !>(p1))
+    (no fed pel %kinora-peer !>(p2))
+    (no fed pel %kinora-peer !>(p3))
+    (no fed pel %kinora-peer !>(p4))
+    (ok %fine-size ?=(^ (run w pel pel t0 (do-poke %kinora-action !>(a7)))))
+  ==
+++  test-huge-answer-becomes-an-error
+  =/  w  base
+  =^  l  w  (go w pel t0 ask1)
+  =^  l  w  (go w fed t0 [%serve 'q1' pel &+(fil 3 262.145 'x')])
+  (ok %error =((ups l pel) ~[[%answer 'q1' |+%error]]))
+++  test-shelf-is-bound
+  =/  w  base
+  =/  its=(list item:sur)
+    %+  turn  (gulf 1 50.001)
+    |=(n=@ud (mk (crip ((d-co:co 1) n)) `'PG'))
+  =/  f=shelf-fact:sur  [%0 %full ~ its %.n ~]
+  =^  l  w  (sign w pel fed t0 /shelf/'~fed' [%fact %kinora-shelf !>(f)])
+  =/  s  (~(got by shelves:(sav w pel)) fed)
+  (ok %capped =(50.000 ~(wyt by items.s)))
+++  test-hostile-shelf-facts
+  =/  w  base
+  =/  bad  (mk 'a b' `'PG')
+  =/  f=shelf-fact:sur  [%0 %full ~ ~[bad (mk 'ok1' `'PG')] %.n ~]
+  =^  l  w  (sign w pel fed t0 /shelf/'~fed' [%fact %kinora-shelf !>(f)])
+  =/  s  (~(got by shelves:(sav w pel)) fed)
+  ::  not a shelf at all, and the wrong mark
+  =^  l  w  (sign w pel fed t0 /shelf/'~fed' [%fact %kinora-shelf !>(42)])
+  =^  l  w  (sign w pel fed t0 /shelf/'~fed' [%fact %noun !>(f)])
+  =/  s2  (~(got by shelves:(sav w pel)) fed)
+  ;:  weld
+    (ok %bad-id-dropped &((~(has by items.s) 'ok1') =(1 ~(wyt by items.s))))
+    (ok %junk-ignored =(s s2))
+  ==
+::  numbers from a friend are bound, and so is what a part may delete
+::
+++  test-hostile-shelf-numbers
+  =/  w  base
+  =/  i  (mk 'ok1' `'PG')
+  =/  big  (bex 100.000)
+  =/  its=(list item:sur)
+    :~  i  i(iid 'du', duration big)  i(iid 'he', height big)
+        i(iid 'ye', year `big)  i(iid 'in', index `big)  i(iid 'ad', added `@da`big)
+        i(iid 'ok2', duration (dec (bex 64)))
+    ==
+  =^  l  w  (sign w pel fed t0 /shelf/'~fed' [%fact %kinora-shelf !>(`shelf-fact:sur`[%0 %full ~ its %.n `big])])
+  =/  s  (~(got by shelves:(sav w pel)) fed)
+  =^  l  w  (sign w pel fed t0 /shelf/'~fed' [%fact %kinora-shelf !>(`shelf-fact:sur`[%0 %part ~ ~ ~['ok2' 'ok2' 'none']])])
+  ;:  weld
+    (ok %only-sane-numbers =((silt `(list @t)`~['ok1' 'ok2']) ~(key by items.s)))
+    (ok %height-bound =(~ height.s))
+    (ok %del-once (lien (ups l pel) |=(u=update:sur &(?=(%shelf-part -.u) =(~['ok2'] del.u)))))
+  ==
+::  a stranger cannot crowd out a friend
+::
+++  inv
+  |=  [w=world who=ship]
+  ^-  (unit world)
+  =/  r  (run w pel who t0 (do-poke %kinora-peer !>(`peer:sur`[%0 %invite ~])))
+  ?~(r ~ `+.u.r)
+++  many
+  |=  [w=world l=(list ship)]
+  ^-  (unit world)
+  ?~  l  `w
+  =/  r  (inv w i.l)
+  ?~  r  ~
+  $(w u.r, l t.l)
+++  moon-of
+  |=  [par=@ n=@ud]
+  ^-  ship
+  (add par (mul n (bex 32)))
+++  test-comets-have-their-own-quota
+  =/  w=world  (~(gas by *world) ~[[pel (boot pel)]])
+  =/  r  (many w (turn (gulf 1 20) |=(n=@ud (add (bex 64) n))))
+  ?~  r  ~[leaf+"the first 20 comets must get in"]
+  ;:  weld
+    (ok %comet-over-quota ?=(~ (inv u.r (add (bex 64) 21))))
+    (ok %planet-unaffected ?=(^ (inv u.r `@p`70.001)))
+    (ok %star-unaffected ?=(^ (inv u.r `@p`7.000)))
+  ==
+++  test-moons-have-a-quota-per-parent
+  =/  w=world  (~(gas by *world) ~[[pel (boot pel)]])
+  =/  r  (many w (turn (gulf 1 5) |=(n=@ud (moon-of 70.000 n))))
+  ?~  r  ~[leaf+"the first 5 moons must get in"]
+  ;:  weld
+    (ok %moon-over-quota ?=(~ (inv u.r (moon-of 70.000 6))))
+    (ok %other-parent-ok ?=(^ (inv u.r (moon-of 70.001 1))))
+    (ok %planet-unaffected ?=(^ (inv u.r `@p`70.002)))
+  ==
+++  test-planets-are-not-crowded-by-comets
+  =/  w=world  (~(gas by *world) ~[[pel (boot pel)]])
+  =/  r  (many w (turn (gulf 1 20) |=(n=@ud (add (bex 64) n))))
+  ?~  r  ~[leaf+"comets"]
+  =/  r2  (many u.r (turn (gulf 1 200) |=(n=@ud (add 70.000 n))))
+  ?~  r2  ~[leaf+"200 planets must still get in"]
+  (ok %planet-over-cap ?=(~ (inv u.r2 `@p`80.000)))
+++  test-revoked-invitation-leaves-nothing
+  =/  w=world  (~(gas by *world) ~[[fed (boot fed)] [pel (boot pel)]])
+  =^  l  w  (go w fed t0 [%share pel lim %.n])
+  =/  before  (~(has by shelves:(sav w pel)) fed)
+  =^  l  w  (go w fed t0 [%unshare pel])
+  ;:  weld
+    (ok %invited before)
+    (ok %deleted !(~(has by shelves:(sav w pel)) fed))
+    (ok %gateway-told =((ups l pel) ~))
+  ==
+::
+::  a friend's shelf: libraries, descendants, deltas, size
+::
+++  kid
+  |=  [id=@t par=@t rating=(unit @t)]
+  ^-  item:sur
+  =/  i  (mk id rating)
+  i(parent `par)
+++  tv
+  |=  id=@t
+  ^-  item:sur
+  =/  i  (mk id `'PG')
+  i(lid 'tv')
+++  test-part-carries-libraries-and-is-a-delta
+  =/  w  base
+  =/  rev0  rev:(~(got by shelves:(sav w pel)) fed)
+  =^  l  w  (go w fed t0 [%library 'tv' ['TV' %show]])
+  =^  l  w  (go w fed t0 [%items ~[(tv 'c1')] ~])
+  =/  s  (~(got by shelves:(sav w pel)) fed)
+  =^  l2  w  (go w fed t0 [%items ~[(tv 'c2')] ~])
+  =/  s2  (~(got by shelves:(sav w pel)) fed)
+  =/  u  (ups l2 pel)
+  ;:  weld
+    (ok %library-arrived (~(has by libs.s) 'tv'))
+    (ok %rev-counts =(rev.s2 +(rev.s)))
+    (ok %rev-moved (gth rev.s rev0))
+    (ok %one-delta ?=([[%shelf-part *] ~] u))
+    (ok %delta-is-exact ?&(?=([[%shelf-part *] ~] u) =(rev.i.u rev.s2) =(1 (lent set.i.u)) (~(has by libs.i.u) 'tv')))
+  ==
+++  test-descendants-follow-a-changed-parent
+  =/  w=world  (~(gas by *world) ~[[fed (boot fed)] [pel (boot pel)]])
+  =^  l  w  (go w fed t0 [%library 'movies' ['Movies' %movie]])
+  =^  l  w  (go w fed t0 [%items ~[(mk 'sh1' `'PG') (kid 'ep1' 'sh1' ~)] ~])
+  =^  l  w  (go w fed t0 [%share pel lim %.n])
+  =^  l  w  (go w pel t0 [%accept fed])
+  =/  s1  (~(got by shelves:(sav w pel)) fed)
+  =^  l  w  (go w fed t0 [%items ~[(mk 'sh1' `'R')] ~])
+  =/  s2  (~(got by shelves:(sav w pel)) fed)
+  =^  l  w  (go w fed t0 [%items ~[(mk 'sh1' `'PG')] ~])
+  =/  s3  (~(got by shelves:(sav w pel)) fed)
+  =^  l  w  (go w fed t0 [%items ~ ~['sh1']])
+  =/  s4  (~(got by shelves:(sav w pel)) fed)
+  ;:  weld
+    (ok %both-first &((~(has by items.s1) 'sh1') (~(has by items.s1) 'ep1')))
+    (ok %child-hidden-with-parent &(!(~(has by items.s2) 'sh1') !(~(has by items.s2) 'ep1')))
+    (ok %child-back-with-parent &((~(has by items.s3) 'sh1') (~(has by items.s3) 'ep1')))
+    (ok %orphan-removed =(~ items.s4))
+  ==
+++  test-items-poke-bounds-del
+  =/  w  base
+  =/  d  (turn (gulf 1 201) |=(n=@ud (crip ((d-co:co 1) n))))
+  =/  ok-a=action:sur  [%items ~ (scag 200 d)]
+  =/  bad-a=action:sur  [%items ~ d]
+  ;:  weld
+    (ok %at-the-cap ?=(^ (run w fed fed t0 (do-poke %kinora-action !>(ok-a)))))
+    (ok %over-the-cap ?=(~ (run w fed fed t0 (do-poke %kinora-action !>(bad-a)))))
+  ==
+++  big
+  |=  n=@ud
+  ^-  item:sur
+  =/  i  (mk (crip ((d-co:co 1) n)) `'PG')
+  i(title (fil 3 16.000 'x'))
+++  bytes-of
+  |=  sh=shelf:sur
+  ^-  @ud
+  (roll ~(val by items.sh) |=([i=item:sur n=@ud] (add n (met 3 (jam i)))))
+++  test-shelf-bytes-are-bound-and-tracked
+  =/  w=world  base
+  =/  f=shelf-fact:sur  [%0 %full ~ (turn (gulf 1 2.200) big) %.n ~]
+  =^  l  w  (sign w pel fed t0 /shelf/'~fed' [%fact %kinora-shelf !>(f)])
+  =/  s  (~(got by shelves:(sav w pel)) fed)
+  ::  a part cannot add past the limit, and a del makes room again
+  =/  p1=shelf-fact:sur  [%0 %part ~ ~[(big 4.000)] ~]
+  =^  l1  w  (sign w pel fed t0 /shelf/'~fed' [%fact %kinora-shelf !>(p1)])
+  =/  s1  (~(got by shelves:(sav w pel)) fed)
+  =/  p2=shelf-fact:sur  [%0 %part ~ ~[(big 4.000)] ~['1' '2']]
+  =^  l2  w  (sign w pel fed t0 /shelf/'~fed' [%fact %kinora-shelf !>(p2)])
+  =/  s2  (~(got by shelves:(sav w pel)) fed)
+  ;:  weld
+    (ok %full-is-bound &((lte bytes.s 33.554.432) (lth ~(wyt by items.s) 2.200) (gth ~(wyt by items.s) 2.000)))
+    (ok %tracked =(bytes.s (bytes-of s)))
+    (ok %part-refused &(!(~(has by items.s1) '4000') =(s s1(rev rev.s))))
+    (ok %gateway-told-nothing-was-kept ?=([[%shelf-part * * * ~ *] ~] (ups l1 pel)))
+    (ok %del-made-room (~(has by items.s2) '4000'))
+    (ok %still-tracked =(bytes.s2 (bytes-of s2)))
+  ==
+::
+::  profiles, watching, lists
+::
+++  test-profiles
+  =/  w=world  (~(gas by *world) ~[[fed (boot fed)]])
+  =/  kid=profile:sur  ['Kid' '#aabbcc' %.n lim]
+  =^  l  w  (go w fed t0 [%profile %kid kid])
+  =/  made  (~(has by profiles:(sav w fed)) %kid)
+  =^  l  w  (go w fed t0 [%drop-profile %kid])
+  =/  fake=profile:sur  ['Me' '#aabbcc' %.n lim]
+  =/  drop-owner=action:sur  [%drop-profile %owner]
+  =/  demote=action:sur  [%profile %owner fake]
+  ;:  weld
+    (ok %made made)
+    (ok %dropped !(~(has by profiles:(sav w fed)) %kid))
+    (ok %no-drop-owner ?=(~ (run w fed fed t0 (do-poke %kinora-action !>(drop-owner)))))
+    (ok %owner-stays-owner ?=(~ (run w fed fed t0 (do-poke %kinora-action !>(demote)))))
+  ==
+++  test-watch-state
+  =/  w=world  (~(gas by *world) ~[[fed (boot fed)]])
+  =/  r=ref:sur  [fed 'a1']
+  =^  l  w  (go w fed t0 [%progress %owner r 50.000 100.000])
+  =/  mid  (~(got by watched:(sav w fed)) [%owner r])
+  =^  l  w  (go w fed t0 [%progress %owner r 95.000 100.000])
+  =/  fin  (~(got by watched:(sav w fed)) [%owner r])
+  =^  l  w  (go w fed t0 [%progress %owner r 99.000 100.000])
+  =/  twice  (~(got by watched:(sav w fed)) [%owner r])
+  =^  l  w  (go w fed t0 [%progress %owner r 10.000 100.000])
+  =/  again  (~(got by watched:(sav w fed)) [%owner r])
+  =^  l  w  (go w fed t0 [%watched %owner ~[r] %.n])
+  =/  nobody=action:sur  [%progress %nobody r 1 2]
+  ;:  weld
+    (ok %halfway &(=(50.000 pos.mid) !done.mid =(0 plays.mid)))
+    (ok %finished &(=(0 pos.fin) done.fin =(1 plays.fin)))
+    (ok %counts-once =(1 plays.twice))
+    (ok %rewatch-stays-watched &(done.again =(1 plays.again) =(10.000 pos.again)))
+    (ok %unwatched =(~ watched:(sav w fed)))
+    (ok %no-profile ?=(~ (run w fed fed t0 (do-poke %kinora-action !>(nobody)))))
+  ==
+++  test-lists
+  =/  w=world  (~(gas by *world) ~[[fed (boot fed)]])
+  =/  r=ref:sur  [fed 'a1']
+  =^  l  w  (go w fed t0 [%later %owner r %.y])
+  =^  l  w  (go w fed t0 [%later %owner r %.y])
+  =/  on  (~(got by later:(sav w fed)) %owner)
+  =^  l  w  (go w fed t0 [%playlist %owner 'p1' ['Friday' ~[r] t0]])
+  =/  js  (jsn w fed /x/lists/owner)
+  =^  l  w  (go w fed t0 [%later %owner r %.n])
+  =^  l  w  (go w fed t0 [%drop-playlist %owner 'p1'])
+  ;:  weld
+    (ok %once =(~[r] on))
+    (ok %json ?=([%o *] js))
+    (ok %off =(~ later:(sav w fed)))
+    (ok %playlist-gone =(~ (~(got by lists:(sav w fed)) %owner)))
+  ==
+++  test-playlists-are-bound
+  =/  w=world  (~(gas by *world) ~[[fed (boot fed)]])
+  =/  put
+    |=  [w=world n=@ud]
+    (run w fed fed t0 (do-poke %kinora-action !>(`action:sur`[%playlist %owner (scot %ud n) ['P' ~ t0]])))
+  =/  k=@ud  1
+  |-  ^-  tang
+  =/  r  (need (put w k))
+  ?:  (lth k 100)  $(k +(k), w +.r)
+  ;:  weld
+    (ok %full ?=(~ (put +.r 101)))
+    (ok %old-one-can-change ?=(^ (put +.r 7)))
+  ==
+++  test-gateway-hears-changes
+  =/  w=world  (~(gas by *world) ~[[fed (boot fed)]])
+  =^  l0  w  (gw w fed t0)
+  =^  l1  w  (go w fed t0 [%library 'movies' ['Movies' %movie]])
+  =^  l2  w  (go w fed t0 [%items ~[(mk 'a1' `'PG')] ~])
+  =^  l3  w  (go w fed t0 [%progress %owner [fed 'a1'] 1 2])
+  ;:  weld
+    (ok %library ?=([[%catalog *] ~] (ups l1 fed)))
+    (ok %items ?=([[%catalog *] ~] (ups l2 fed)))
+    (ok %watch ?=([[%watch *] ~] (ups l3 fed)))
+  ==
+::
+::  the shelf cap. A host with one artist, 300 albums and 50,000 tracks has
+::  50,301 items for a friend who may see all. The shelf keeps every
+::  container and a track only with its album.
+::
+++  music-item
+  |=  [id=@t k=kind:sur par=(unit iid:sur)]
+  ^-  item:sur
+  [id %music k par ~ id id ~ `'PG' ~ ~ ~ ~ '' '' '' '' 0 0 ~2026.1.1 ~]
+++  music-host
+  ^-  state-3:sur
+  =/  st=state-3:sur  *state-3:sur
+  =.  libs.st  (~(put by *(map lid:sur library:sur)) 'music' ['Music' %music])
+  =/  its=(list item:sur)
+    :-  (music-item 'ar' %artist ~)
+    %+  weld
+      (turn (gulf 1 300) |=(n=@ud (music-item (crip "al{((d-co:co 1) n)}") %album `'ar')))
+    %+  turn  (gulf 1 50.000)
+    |=  n=@ud
+    (music-item (crip "t{((d-co:co 1) n)}") %track `(crip "al{((d-co:co 1) +((mod n 300)))}"))
+  =.  items.st  (~(gas by *(map iid:sur item:sur)) (turn its |=(i=item:sur [iid.i i])))
+  =.  shares.st  (~(put by *(map ship share:sur)) pel [no-limits:pol %.y %.n t0])
+  st
+++  music-world
+  ^-  world
+  =/  w=world  (~(gas by *world) ~[[fed (boot fed)] [pel (boot pel)]])
+  (need (bind (run w fed fed t0 (do-load agent `!>(music-host))) |=([* x=world] x)))
+++  fact-of
+  |=  cs=(list card)
+  ^-  (list shelf-fact:sur)
+  %+  murn  cs
+  |=  c=card
+  ?.  ?=([%give %fact * *] c)  ~
+  ?.  =(%kinora-shelf p.cage.p.c)  ~
+  `!<(shelf-fact:sur q.cage.p.c)
+++  test-full-cap-keeps-every-container
+  =/  w=world  music-world
+  =/  r  (need (run w fed pel t0 (do-watch /shelf/'~pel')))
+  =/  f  (fact-of -.r)
+  ?>  ?=([[%0 %full *] ~] f)
+  =/  its=(list item:sur)  items.+>.i.f
+  =/  have  (~(gas in *(set iid:sur)) (turn its |=(i=item:sur iid.i)))
+  =/  orphans  (skim its |=(i=item:sur &(?=(^ parent.i) !(~(has in have) u.parent.i))))
+  ;:  weld
+    (ok %capped =(50.000 (lent its)))
+    (ok %no-orphan =(~ orphans))
+    (ok %all-containers &((~(has in have) 'ar') (levy (gulf 1 300) |=(n=@ud (~(has in have) (crip "al{((d-co:co 1) n)}"))))))
+  ==
+++  test-owner-learns-the-cut
+  =/  w=world  music-world
+  =/  j  (jsn w fed /x/shares)
+  ?>  ?=([%o *] j)
+  =/  one  (~(got by p.j) '~pel')
+  ?>  ?=([%o *] one)
+  (ok %cut =(`n+'301' (~(get by p.one) 'cut')))
+++  test-delta-over-the-cap-is-a-full-shelf
+  =/  w=world  music-world
+  =/  r  (need (run w fed pel t0 (do-watch /shelf/'~pel')))
+  =/  w2=world  +.r
+  =/  new  (music-item 'tnew' %track `'al1')
+  =/  r2u  (run w2 fed fed t0 (do-poke %kinora-action !>(`action:sur`[%items ~[new] ~])))
+  ?~  r2u  (ok %poke-crashed %.n)
+  =/  r2  u.r2u
+  =/  f  (fact-of -.r2)
+  ?.  ?=([[%0 %full *] ~] f)  (ok %not-one-full %.n)
+  ::  one fact, a whole shelf, and the cut track is not in it
+  ?>  ?=([[%0 %full *] ~] f)
+  =/  its=(list item:sur)  items.+>.i.f
+  =/  have  (~(gas in *(set iid:sur)) (turn its |=(i=item:sur iid.i)))
+  ;:  weld
+    (ok %capped =(50.000 (lent its)))
+    (ok %no-orphan =(~ (skim its |=(i=item:sur &(?=(^ parent.i) !(~(has in have) u.parent.i))))))
+  ==
+++  test-delete-back-under-the-cap-is-a-full-shelf
+  =/  w=world  music-world
+  =/  r  (need (run w fed pel t0 (do-watch /shelf/'~pel')))
+  =/  del
+    |=  [lo=@ud hi=@ud]
+    ^-  action:sur
+    [%items ~ (turn (gulf lo hi) |=(n=@ud (crip "t{((d-co:co 1) n)}")))]
+  =/  r1  (need (run +.r fed fed t0 (do-poke %kinora-action !>((del 1 200)))))
+  =/  r2u  (run +.r1 fed fed t0 (do-poke %kinora-action !>((del 201 400))))
+  ?~  r2u  (ok %poke-crashed %.n)
+  =/  f  (fact-of -.u.r2u)
+  ?.  ?=([[%0 %full *] ~] f)  (ok %not-one-full %.n)
+  ::  50,301 less 400, and the shelf holds all of it
+  (ok %every-visible-item =(49.901 (lent items.+>.i.f)))
+::  three albums go and take 500 tracks out of sight with them, which is what
+::  brings the shelf under the cap
+::
+++  test-hidden-children-count-toward-the-cap
+  =/  w=world  music-world
+  =/  r  (need (run w fed pel t0 (do-watch /shelf/'~pel')))
+  =/  r2u  (run +.r fed fed t0 (do-poke %kinora-action !>(`action:sur`[%items ~ ~['al1' 'al2' 'al3']])))
+  ?~  r2u  (ok %poke-crashed %.n)
+  =/  f  (fact-of -.u.r2u)
+  ?.  ?=([[%0 %full *] ~] f)  (ok %not-one-full %.n)
+  (ok %every-visible-item =(49.798 (lent items.+>.i.f)))
+::
+::  watching together
+::
+++  rid   'aaaaaaaaaaaaaaaa'
+++  d1    'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+++  d2    'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+++  fa    ^-(ref:sur [fed 'a1'])
+++  fb    ^-(ref:sur [fed 'b1'])
+++  sec   |=(n=@ud ^-(@da (add t0 (mul n ~s1))))
+++  dn    |=(n=@ud ^-(@t (crip (snoc `tape`(reap 31 'e') (snag n "0123456789abcdef")))))
+++  begin  ^-(action:sur [%room rid %owner d1 fa (sy ~[pel]) &])
+++  beat-a
+  |=  [host=ship id=@t pid=@ta d=@t act=beat-act:sur w=?]
+  ^-  action:sur
+  [%beat host id pid d act w]
+++  rview
+  |=  l=(list update:sur)
+  ^-  (list view:sur)
+  (murn l |=(u=update:sur ?:(?=(%room -.u) `view.u ~)))
+++  v1
+  |=  l=(list view:sur)
+  ^-  view:sur
+  ?>(?=(^ l) i.l)
+++  r1
+  |=  l=(list (map @t json))
+  ^-  (map @t json)
+  ?>(?=(^ l) i.l)
+++  rep
+  |=  [n=@ud w=world f=$-([@ud world] world)]
+  ^-  world
+  =/  i  0
+  |-  ^-  world
+  ?:  =(i n)  w
+  $(i +(i), w (f i w))
+++  rid-n
+  |=  n=@ud
+  ^-  @t
+  (crip (weld "aaaaaaaaaaaaaaa" (trip (snag n "012345678"))))
+++  many-ships
+  |=  n=@ud
+  ^-  (set ship)
+  %-  silt
+  %+  turn  (gulf 1 n)
+  |=(k=@ud `@p`(add 1.000.000 k))
+++  rover
+  |=  l=(list update:sur)
+  ^-  (list [ship @t])
+  (murn l |=(u=update:sur ?:(?=(%room-over -.u) `[host.u id.u] ~)))
+++  has-c
+  |=  [l=left c=card]
+  ^-  ?
+  ?=(^ (find ~[c] (turn l |=([* x=card] x))))
+++  timers-of
+  |=  l=left
+  ^-  (list card)
+  (skim (turn l |=([* x=card] x)) |=(c=card ?=([%pass * %arvo *] c)))
+++  rows
+  |=  [w=world who=ship pid=@ta]
+  ^-  (list (map @t json))
+  =/  j  (jsn w who /x/rooms/[pid])
+  ?>  ?=([%a *] j)
+  (turn p.j |=(x=json ?>(?=([%o *] x) p.x)))
+++  peer-to
+  |=  [w=world to=ship from=ship now=@da p=peer:sur]
+  ^-  (unit [(list card) world])
+  (run w to from now (do-poke %kinora-peer !>(p)))
+++  act-at
+  |=  [w=world who=ship now=@da a=action:sur]
+  ^-  (unit [(list card) world])
+  (run w who who now (do-poke %kinora-action !>(a)))
+++  has-atom
+  |=  [n=* a=@]
+  ^-  ?
+  ?@(n =(n a) |((has-atom -.n a) (has-atom +.n a)))
+++  more-ships
+  |=  w=world
+  ^-  world
+  =.  w  (~(put by w) nec (boot nec))
+  =^  l  w  (go w fed t0 [%share nec lim %.n])
+  =^  l  w  (go w nec t0 [%accept fed])
+  w
+::  the world of ~fed with a room, ~pel invited
+++  with-room
+  ^-  world
+  =/  w  base
+  =^  l  w  (go w fed t0 begin)
+  w
+++  test-room-start-and-beat
+  =/  w  base
+  =^  l1  w  (go w fed t0 begin)
+  =^  l2  w  (go w pel (sec 10) (beat-a fed rid %owner d2 ~ |))
+  =^  l3  w  (go w fed (sec 20) (beat-a fed rid %owner d1 %play |))
+  =/  vf  (rview (ups l1 fed))
+  =/  vp  (rview (ups l1 pel))
+  =/  v2f  (rview (ups l2 fed))
+  =/  v2p  (rview (ups l2 pel))
+  =/  v3p  (rview (ups l3 pel))
+  ;:  weld
+    (ok %fed-view =(`(list view:sur)`~[[fed rid `fa `d1 & | 0 ~[[fed 1]] ~]] vf))
+    (ok %pel-view =(`(list view:sur)`~[[fed rid `fa ~ | | 0 ~ ~]] vp))
+    (ok %timer-at-30 =(~[[%pass /room %arvo %b %wait (sec 30)]] (timers-of l1)))
+    ::  pel is in the room
+    (ok %fed-sees-pel =(1 (lent v2f)))
+    (ok %seats-of-fed =(1 (lent v2f)))
+    (ok %both-seated =((silt seats:(v1 v2f)) (silt `(list [ship @ud])`~[[fed 1] [pel 1]])))
+    (ok %pel-sees-room &(=(1 (lent v2p)) =(open:(v1 v2p) &) =(by:(v1 v2p) ~) =(play:(v1 v2p) |)))
+    (ok %no-timer-change =(~ (timers-of l2)))
+    ::  fed plays: pel sees it, and the timer moves to pel's seat
+    (ok %pel-sees-play &(=(1 (lent v3p)) play:(v1 v3p)))
+    (ok %timer-moves =(~[[%pass /room %arvo %b %rest (sec 30)] [%pass /room %arvo %b %wait (sec 40)]] (timers-of l3)))
+  ==
+++  test-room-timers-and-end
+  =/  w  with-room
+  =^  l2  w  (go w pel (sec 10) `action:sur`[%beat fed rid %owner d2 ~ |])
+  ::  every seat is gone at 40, and an empty room lasts five minutes
+  =^  l3  w  (fan fed (sec 40) (run w fed fed (sec 40) (do-arvo /room [%behn %wake ~])))
+  =/  mid  ~(wyt by rooms:(sav w fed))
+  =/  before  (rows w pel %owner)
+  =^  l6  w  (fan fed (sec 340) (run w fed fed (sec 340) (do-arvo /room [%behn %wake ~])))
+  ;:  weld
+    (ok %empty-for-five-minutes =(~[[%pass /room %arvo %b %wait (sec 340)]] (timers-of l3)))
+    (ok %still-there =(1 mid))
+    (ok %still-listed =(1 (lent before)))
+    (ok %over-told-fed =(~[[fed rid]] (rover (ups l6 fed))))
+    (ok %over-told-pel =(~[[fed rid]] (rover (ups l6 pel))))
+    (ok %gone-on-fed =(~ rooms:(sav w fed)))
+    (ok %gone-on-pel =(~ visits:(sav w pel)))
+    (ok %no-timer-left =(~ (timers-of l6)))
+    (ok %empty-list =(~ (rows w pel %owner)))
+  ==
+++  test-room-limits-of-the-ship
+  =/  w  base
+  ::  eight rooms and no more
+  =/  w  (rep 8 base |=([i=@ud w=world] (need (bind (act-at w fed t0 [%room (rid-n i) %owner d1 fa ~ &]) |=([* x=world] x)))))
+  =/  ninth  (act-at w fed t0 [%room (rid-n 8) %owner d1 fa ~ &])
+  =/  again  (act-at w fed t0 [%room (rid-n 0) %owner d1 fa ~ &])
+  ;:  weld
+    (ok %eight-rooms =(8 ~(wyt by rooms:(sav w fed))))
+    (ok %ninth-refused ?=(~ ninth))
+    (ok %same-id-refused ?=(~ again))
+  ==
+++  test-room-refused-actions
+  =/  w  (more-ships base)
+  =/  w2  (mk-with-kid w)
+  =/  run-a  |=(a=action:sur ^-(? ?=(~ (act-at w2 fed t0 a))))
+  ;:  weld
+    (ok %bad-id (run-a [%room 'short' %owner d1 fa ~ &]))
+    (ok %upper-id (run-a [%room 'AAAAAAAAAAAAAAAA' %owner d1 fa ~ &]))
+    (ok %bad-dev (run-a [%room rid %owner 'bbbb' fa ~ &]))
+    (ok %no-profile (run-a [%room rid 'nobody' d1 fa ~ &]))
+    (ok %no-film (run-a [%room rid %owner d1 [fed 'zz9999zz'] ~ &]))
+    (ok %stranger (run-a [%room rid %owner d1 fa (sy ~[~bus]) &]))
+    (ok %ourselves (run-a [%room rid %owner d1 fa (sy ~[fed]) &]))
+    (ok %managed-invites (run-a [%room rid 'kid' d1 fa (sy ~[pel]) &]))
+    (ok %seventeen-ships ?=(~ (act-at w2 fed t0 [%room rid %owner d1 fa (many-ships 17) &])))
+    (ok %end-unknown (run-a [%room-end rid %owner d1]))
+    (ok %beat-unknown (run-a (beat-a fed rid %owner d1 ~ |)))
+    (ok %beat-bad-profile (run-a (beat-a pel rid 'nobody' d1 ~ |)))
+    (ok %start-ok ?=(^ (act-at w2 fed t0 [%room rid 'kid' d1 fa ~ &])))
+  ==
+++  mk-with-kid
+  |=  w=world
+  ^-  world
+  =^  l  w  (go w fed t0 [%profile 'kid' ['Kid' '#112233' %.n lim]])
+  =^  l  w  (go w pel t0 [%profile 'kid' ['Kid' '#112233' %.n lim]])
+  w
+++  test-room-end-and-steering
+  =/  w  (mk-with-kid with-room)
+  =^  l  w  (go w pel (sec 5) (beat-a fed rid 'kid' d2 ~ |))
+  ::  a seek past 48 hours refuses the whole beat
+  =/  far  (act-at w pel (sec 6) (beat-a fed rid %owner d2 [%seek 172.800.001] |))
+  =/  far2  (peer-to w fed pel (sec 6) [%0 %beat rid d2 [%seek 172.800.001] |])
+  =/  ok2  (peer-to w fed pel (sec 6) [%0 %beat rid d2 [%seek 172.800.000] |])
+  ::  a stranger device that is not the starter's cannot end the room, an owner can
+  =/  no  (act-at w fed (sec 6) [%room-end rid 'kid' d2])
+  =/  yes  (act-at w fed (sec 6) [%room-end rid 'kid' d1])
+  =/  own  (act-at w fed (sec 6) [%room-end rid %owner d2])
+  ;:  weld
+    (ok %local-seek-refused ?=(~ far))
+    (ok %peer-seek-refused ?=(~ far2))
+    (ok %max-seek-ok ?=(^ ok2))
+    (ok %kid-cannot-end ?=(~ no))
+    (ok %starter-ends ?=(^ yes))
+    (ok %owner-ends ?=(^ own))
+  ==
+++  test-room-hostile-peers
+  =/  w  (more-ships with-room)
+  =/  keep  (sav w fed)
+  ::  nec has a share with fed but was not invited
+  =/  not-invited  (peer-to w fed nec (sec 5) [%0 %beat rid d2 ~ |])
+  ::  a ship with no share at all
+  =/  w0  (~(put by with-room) ~bus (boot ~bus))
+  =/  no-share  (peer-to w0 fed ~bus (sec 5) [%0 %beat rid d2 ~ |])
+  =/  no-invite  (peer-to w0 pel ~bus (sec 5) [%0 %room 'cccccccccccccccc' fa])
+  ::  unknown room, bad ids
+  =/  unknown  (peer-to w fed pel (sec 5) [%0 %beat 'cccccccccccccccc' d2 ~ |])
+  =/  bad-id  (peer-to w fed pel (sec 5) [%0 %beat 'short' d2 ~ |])
+  =/  bad-dev  (peer-to w fed pel (sec 5) [%0 %beat rid 'bbbb' ~ |])
+  =/  nuke  (run w fed pel (sec 5) (do-poke %kinora-peer !>([%0 %nuke ~])))
+  ::  we do not beat on our own room from outside
+  =/  self  (run w fed fed (sec 5) (do-poke %kinora-peer !>(`peer:sur`[%0 %beat rid d2 ~ |])))
+  =/  fine  (peer-to w fed pel (sec 5) [%0 %beat rid d2 ~ |])
+  ;:  weld
+    (ok %not-invited ?=(~ not-invited))
+    (ok %no-share ?=(~ no-share))
+    (ok %no-share-invite ?=(~ no-invite))
+    (ok %unknown-room ?=(~ unknown))
+    (ok %bad-room-id ?=(~ bad-id))
+    (ok %bad-device ?=(~ bad-dev))
+    (ok %unknown-tag ?=(~ nuke))
+    (ok %self-refused ?=(~ self))
+    (ok %invited-fine ?=(^ fine))
+    (ok %nothing-changed =(keep (sav w fed)))
+  ==
+++  test-room-devices-of-one-ship
+  =/  w  with-room
+  =/  n  0
+  =|  oks=(list ?)
+  |-  ^-  tang
+  ?:  =(n 9)
+    ;:  weld
+      (ok %eight-devices-fine =(oks (reap 8 %.y)))
+    ==
+  =/  r  (peer-to w fed pel (sec 5) [%0 %beat rid (dn n) ~ |])
+  ?:  =(n 8)
+    (weld (ok %ninth-device-refused ?=(~ r)) $(n +(n)))
+  ?~  r  (ok %device-refused %.n)
+  $(n +(n), w +.u.r, oks [%.y oks])
+++  test-room-invitations-are-bounded
+  =/  w  base
+  =/  w  (rep 8 base |=([i=@ud w=world] (need (bind (peer-to w pel fed t0 [%0 %room (rid-n i) fa]) |=([* x=world] x)))))
+  =/  ninth  (peer-to w pel fed t0 [%0 %room (rid-n 8) fa])
+  ::  a repeat is no change, and it does not count
+  =/  repeat  (peer-to w pel fed t0 [%0 %room (rid-n 0) fb])
+  ::  128 in all
+  =/  st  (sav w pel)
+  =.  visits.st
+    =/  i  1
+    =/  m=(map [ship @t] visit:sur)  ~
+    |-  ^-  (map [ship @t] visit:sur)
+    ?:  (gth i 128)  m
+    $(i +(i), m (~(put by m) [`@p`(add 1.000.000 i) (scot %ud i)] [fa | 0 | ~ ~ t0]))
+  =/  big  (need (run w pel pel t0 (do-load agent `!>(st))))
+  =/  w2  +.big
+  =/  full  (peer-to w2 pel fed t0 [%0 %room 'cccccccccccccccc' fa])
+  ;:  weld
+    (ok %eight-invites =(8 ~(wyt by visits:(sav w pel))))
+    (ok %ninth-refused ?=(~ ninth))
+    (ok %repeat-ignored &(?=(^ repeat) =(ref:(~(got by visits:(sav +.u.repeat pel)) [fed (rid-n 0)]) fa)))
+    (ok %over-128-refused ?=(~ full))
+  ==
+++  test-room-place-is-only-from-the-host
+  =/  w  (more-ships with-room)
+  =/  keep  (sav w pel)
+  =/  st  [%0 %place rid & 5.000 & ~[[pel 1]] ~]
+  ::  from a ship that did not invite us, and one we have no share with
+  =/  from-nec  (peer-to w pel nec (sec 5) st)
+  =/  from-bus  (peer-to (~(put by w) ~bus (boot ~bus)) pel ~bus (sec 5) st)
+  ::  for a room we do not know
+  =/  unknown  (peer-to w pel fed (sec 5) [%0 %place 'cccccccccccccccc' & 5.000 & ~ ~])
+  ::  from the host, but too big
+  =/  far  (peer-to w pel fed (sec 5) [%0 %place rid & 172.800.001 & ~ ~])
+  =/  many  (peer-to w pel fed (sec 5) [%0 %place rid & 5 & (turn (gulf 1 17) |=(n=@ud [`@p`(add 1.000.000 n) 1])) ~])
+  =/  many-h  (peer-to w pel fed (sec 5) [%0 %place rid & 5 & ~ (turn (gulf 1 17) |=(n=@ud `@p`(add 1.000.000 n)))])
+  =/  huge  (peer-to w pel fed (sec 5) [%0 %place rid & 5 & ~[[pel 33]] ~])
+  =/  big-ship  (peer-to w pel fed (sec 5) [%0 %place rid & 5 & ~[[(bex 128) 1]] ~])
+  =/  comet  (peer-to w pel fed (sec 5) [%0 %place rid & 5 & ~[[(bex 80) 1]] ~])
+  =/  good  (peer-to w pel fed (sec 5) st)
+  ;:  weld
+    (ok %nec-dropped &(?=(^ from-nec) =(~ -.u.from-nec) =(keep (sav +.u.from-nec pel))))
+    (ok %bus-dropped &(?=(^ from-bus) =(~ -.u.from-bus)))
+    (ok %unknown-dropped &(?=(^ unknown) =(keep (sav +.u.unknown pel))))
+    (ok %too-far ?=(~ far))
+    (ok %too-many-seats ?=(~ many))
+    (ok %too-many-holds ?=(~ many-h))
+    (ok %too-many-devices ?=(~ huge))
+    (ok %ship-too-big ?=(~ big-ship))
+    (ok %comet-may-sit ?=(^ comet))
+    (ok %host-place ?=(^ good))
+    (ok %place-taken =(5.000 pos:(~(got by visits:(sav +:(need good) pel)) [fed rid])))
+  ==
+++  test-room-hide
+  =/  w  with-room
+  =^  l  w  (go w pel (sec 1) [%room-hide fed rid])
+  =/  late  (peer-to w pel fed (sec 2) [%0 %place rid & 5 & ~ ~])
+  =/  gone  (rover (ups l pel))
+  ;:  weld
+    (ok %told-gateway =(~[[fed rid]] gone))
+    (ok %visit-gone =(~ visits:(sav w pel)))
+    (ok %late-place-dropped &(?=(^ late) =(~ visits:(sav +.u.late pel))))
+  ==
+++  test-room-scry-by-profile
+  =/  w  (mk-with-kid base)
+  =^  l  w  (go w fed t0 [%room rid %owner d1 fa (sy ~[pel]) &])
+  =^  l  w  (go w fed t0 [%room 'bbbbbbbbbbbbbbbb' %owner d1 fb (sy ~[pel]) &])
+  =/  kid  (rows w pel 'kid')
+  =/  own  (rows w pel %owner)
+  =/  hidden  (skim own |=(m=(map @t json) =(~ (~(got by m) 'ref'))))
+  =/  fed-own  (rows w fed %owner)
+  ::  a managed profile of the host that cannot play the film, but an owner can
+  =/  w2  (mk-with-kid w)
+  =/  nobody  (jsn w pel /x/state)
+  ;:  weld
+    (ok %kid-sees-only-its-film &(=(1 (lent kid)) =(s+rid (~(got by (r1 kid)) 'id')) =(s+'~fed:a1' (~(got by (r1 kid)) 'ref'))))
+    (ok %owner-sees-both =(2 (lent own)))
+    (ok %owner-hidden-one &(=(1 (lent hidden)) =(s+'bbbbbbbbbbbbbbbb' (~(got by (r1 hidden)) 'id'))))
+    (ok %host-sees-both =(2 (lent fed-own)))
+    (ok %no-such-profile =(~ (peek w pel pel /x/rooms/nobody)))
+    (ok %version-is-5 =(n+'5' (~(got by ?>(?=(%o -.nobody) p.nobody)) 'version')))
+  ==
+++  test-room-ends-with-its-starter
+  =/  w  (mk-with-kid base)
+  =^  l  w  (go w fed t0 [%room rid 'kid' d1 fa ~ &])
+  =^  l2  w  (go w fed (sec 5) [%drop-profile 'kid'])
+  =/  w3  (mk-with-kid base)
+  =^  l3  w3  (go w3 fed t0 [%room rid 'kid' d1 fa ~ &])
+  =^  l4  w3  (go w3 fed (sec 5) [%items ~ ~['a1']])
+  ;:  weld
+    (ok %profile-gone =(~ rooms:(sav w fed)))
+    (ok %told-of-profile =(~[[fed rid]] (rover (ups l2 fed))))
+    (ok %timer-removed ?=([[%pass * %arvo %b %rest *] ~] (timers-of l2)))
+    (ok %film-gone =(~ rooms:(sav w3 fed)))
+    (ok %told-of-film =(~[[fed rid]] (rover (ups l4 fed))))
+  ==
+++  test-room-ends-with-a-share
+  =/  w  with-room
+  =^  l  w  (go w pel (sec 5) (beat-a fed rid %owner d2 ~ |))
+  =/  w2  w
+  ::  the host stops sharing
+  =^  l2  w  (go w fed (sec 6) [%unshare pel])
+  ::  the viewer leaves
+  =^  l3  w2  (go w2 pel (sec 6) [%leave fed])
+  =/  r2  (~(got by rooms:(sav w fed)) rid)
+  =/  r3  (~(got by rooms:(sav w2 fed)) rid)
+  ;:  weld
+    (ok %pel-visit-gone =(~ visits:(sav w pel)))
+    (ok %pel-told =(~[[fed rid]] (rover (ups l2 pel))))
+    (ok %fed-seat-gone =(~ (skim ~(tap by devs.r2) |=([k=[s=ship @t] *] =(s.k pel)))))
+    (ok %fed-invite-gone !(~(has in ships.r2) pel))
+    (ok %leave-clears-visit =(~ visits:(sav w2 pel)))
+    (ok %leave-clears-seat =(~ (skim ~(tap by devs.r3) |=([k=[s=ship @t] *] =(s.k pel)))))
+    (ok %leave-clears-invite !(~(has in ships.r3) pel))
+    ::  and ~pel can no more beat
+    (ok %pel-cannot-beat ?=(~ (peer-to w fed pel (sec 7) [%0 %beat rid d2 ~ |])))
+  ==
+++  test-room-names-stay-home
+  =/  w  base
+  =^  l  w  (go w fed t0 [%profile 'zed' ['Zaphod Prime' '#7c8aa5' %.y no-limits:pol]])
+  =^  l  w  (go w pel t0 [%profile 'tri' ['Trillian Prime' '#7c8aa5' %.y no-limits:pol]])
+  =/  it  (mk 'a1' `'PG')
+  =^  l  w  (go w fed t0 [%items ~[it(title 'Harbor Lights Secret')] ~])
+  =/  s1  (need (act-at w fed t0 [%room rid 'zed' d1 fa (sy ~[pel]) &]))
+  =/  s2  (need (peer-to +.s1 pel fed t0 [%0 %room rid fa]))
+  =/  s3  (need (act-at +.s2 pel (sec 5) (beat-a fed rid 'tri' d2 ~ |)))
+  =/  s4  (need (run +.s3 fed pel (sec 5) (do-poke %kinora-peer !>(`peer:sur`[%0 %beat rid d2 %pause &]))))
+  =/  all=(list card)  :(weld -.s1 -.s2 -.s3 -.s4)
+  =/  out  (peers all)
+  =/  leak
+    |=  a=@
+    ^-  ?
+    (lien out |=([* p=peer:sur] (has-atom p a)))
+  ;:  weld
+    (ok %sent-something =(3 (lent out)))
+    (ok %no-fed-name !(leak 'Zaphod Prime'))
+    (ok %no-pel-name !(leak 'Trillian Prime'))
+    (ok %no-title !(leak 'Harbor Lights Secret'))
+    (ok %no-pid !(leak 'zed'))
+  ==
+++  test-upgrade-from-state-3-keeps-everything
+  =/  it  (mk 'a1' `'PG')
+  =/  old=state-3:sur  *state-3:sur
+  =.  rev.old  11
+  =.  libs.old  (~(put by libs.old) 'movies' ['Movies' %movie])
+  =.  items.old  (~(put by items.old) 'a1' it)
+  =.  edits.old  (~(put by edits.old) 'z9' to-r)
+  =.  profiles.old  (~(put by profiles.old) 'kid' ['Kid' '#112233' %.n lim])
+  =.  shares.old  (~(put by shares.old) pel [lim %.y %.n t0])
+  =.  watched.old  (~(put by watched.old) ['kid' fa] [10 100 %.n 1 t0])
+  =.  later.old  (~(put by later.old) 'kid' ~[fa])
+  =.  shelves.old
+    (~(put by shelves.old) nec [%live ~ (~(put by *(map iid:sur item:sur)) 'a1' it) %.y ~ t0 5 77])
+  =/  w=world  (~(gas by *world) ~[[fed (boot fed)]])
+  =/  r  (need (run w fed fed t0 (do-load agent `!>(old))))
+  =.  w  +.r
+  =/  s  (sav w fed)
+  ::  and it takes a room
+  =/  w2  (need (bind (act-at w fed t0 [%room rid 'kid' d1 fa ~ &]) |=([* x=world] x)))
+  ;:  weld
+    (ok %no-cards =(~ -.r))
+    (ok %tag =(%5 -.s))
+    (ok %same-fields =([rev.s libs.s items.s edits.s profiles.s shares.s shelves.s watched.s later.s lists.s streams.s serving.s asking.s] [rev.old libs.old items.old edits.old profiles.old shares.old shelves.old watched.old later.old lists.old streams.old serving.old asking.old]))
+    (ok %nothing-else =([~ ~] [rooms.s visits.s]))
+    (ok %room-starts =(1 ~(wyt by rooms:(sav w2 fed))))
+  ==
+::  a room that is waiting when the upgrade comes
+::
+++  test-upgrade-from-state-4-keeps-a-hold
+  =/  w  with-room
+  =/  s  (sav w fed)
+  =/  r=room:sur  (~(got by rooms.s) rid)
+  =/  was=room-4:sur
+    :*  ref.r  pid.r  by.r  open.r  t0  t0  ships.r
+        %-  ~(gas by *(map [ship @t] seat-4:sur))
+        ~[[[fed d1] [(sec 9) | *@da]] [[pel d2] [(sec 9) & (sec 17)]] [[pel d1] [(sec 9) & (sec 20)]]]
+        &  4.000  (sec 9)
+    ==
+  =/  old=state-4:sur
+    s(- %4, rooms (~(put by *(map @t room-4:sur)) rid was))
+  =/  l  (need (run w fed fed (sec 10) (do-load agent `!>(old))))
+  =/  n  (sav +.l fed)
+  =/  m=room:sur  (~(got by rooms.n) rid)
+  ;:  weld
+    (ok %no-cards =(~ -.l))
+    (ok %tag =(%5 -.n))
+    (ok %the-rest =([rev.n libs.n items.n profiles.n shares.n shelves.n visits.n] [rev.s libs.s items.s profiles.s shares.s shelves.s visits.s]))
+    (ok %same-room =([ref.was pid.was by.was open.was ships.was play.was pos.was at.was] [ref.m pid.m by.m open.m ships.m play.m pos.m at.m]))
+    (ok %same-deadline =((sec 17) (next:rm m)))
+    (ok %held =((sy ~[pel]) (hold-ships:rm m)))
+    (ok %still-held =((sy ~[pel]) (hold-ships:rm (need (tick:rm m (sec 16))))))
+    (ok %let-go =(~ (hold-ships:rm (need (tick:rm m (sec 17))))))
+  ==
+++  test-room-visit-ages-out
+  =/  w  with-room
+  =/  poke  |=([w=world now=@da] (fan pel now (peer-to w pel fed now [%0 %room-over 'cccccccccccccccc'])))
+  =^  l1  w  (poke w (add t0 (sub ~h12 ~s1)))
+  =/  kept  ~(wyt by visits:(sav w pel))
+  =^  l2  w  (poke w (add t0 ~h12))
+  ;:  weld
+    (ok %kept-until-then &(=(1 kept) =(~ (rover (ups l1 pel)))))
+    (ok %gone-after =(~ visits:(sav w pel)))
+    (ok %told =(~[[fed rid]] (rover (ups l2 pel))))
+  ==
+++  test-reload-with-a-room-sets-no-second-timer
+  =/  w  with-room
+  =/  r  (need (run w fed fed (sec 3) (do-load agent ~)))
+  (ok %no-cards =(~ -.r))
+--

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+mock/media/
+mock/music/
+test-results/
+shots/

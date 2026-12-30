@@ -1,0 +1,214 @@
+# Kinora contracts
+
+Four parties talk to each other: the client, the gateway, the agent, and the agent of another ship. This file is the contract between them. `desk/sur/kinora.hoon` is the source of truth for the agent's types. Change a contract here first, in its own commit, and then change the code.
+
+## 1. Common shapes
+
+- **Ref**: `~ship:iid`, for example `~fed:k3m9x2ab`. It names an item everywhere outside its host. An item id (`iid`) matches `[a-z0-9]{8,32}`. The gateway derives it from the library id and the item's identity (film title and year, or show, season and episode), so a rescan gives the same id and two versions of a film share one.
+- **Times** are integers in milliseconds. Dates are milliseconds since 1970, except `aired`, which is `YYYY-MM-DD` or empty.
+- **Missing values** are `null` where the Hoon type is a unit. Sets and lists are arrays. Maps are objects. Every key is always present in what the agent and gateway send. A decoder ignores keys that it does not know.
+- **Item**
+
+```json
+{"id":"k3m9x2ab","lib":"movies","kind":"movie","parent":null,"index":null,
+ "title":"Harbor Lights","sort":"harbor lights","year":2001,"rating":"PG",
+ "labels":[],"genres":["Drama"],"collections":[],
+ "people":[{"name":"Ann Example","role":"Mara","job":"actor"}],
+ "studio":"","tagline":"","summary":"...","aired":"","duration":90000,
+ "height":1080,"added":1766966400000,"art":{"poster":"9f3c21aa"}}
+```
+
+`kind` is `movie`, `show`, `season`, `episode`, `artist`, `album` or `track`. Music is in `docs/MUSIC.md`. An `art` value is a short hash of the image, so a changed image gets a new URL. `added` is when the gateway first saw the file, in milliseconds. A show or season takes its newest child's date, and the first scan of a library uses file times. A child without a rating takes the nearest ancestor's rating. Labels add up from ancestors.
+
+- **Library**: `{"name":"Movies","kind":"movie"}`, kind `movie`, `show` or `music`.
+- **Limits**
+
+```json
+{"libs":["~fed:movies"],"items":["~fed:k3m9x2ab"],"age":13,"unrated":false,
+ "allow":[],"block":["horror"],"downloads":false,"height":1080,"streams":2,
+ "until":null}
+```
+
+`libs: null` means every library. `age: null` means no age limit. `height`, `streams` and `until` may be null.
+
+- **Reason**: the terms of `+$reason` as strings. A visibility reason (`library`, `rating`, `unrated`, `label`, `expired`) is only ever shown to the owner. Everyone else gets `missing`.
+
+## 2. Gateway to agent
+
+The gateway uses the owner's Eyre session: `POST /~/login`, `/~/channel/<uid>` for pokes and the subscription, and `/~/scry/kinora/<path>.json` for reads. All of it is refused unless the source is our own ship.
+
+### Pokes, mark `kinora-action`
+
+Each is an object with one key, the action's name.
+
+| JSON | Meaning |
+|---|---|
+| `{"library":{"lid":"movies","library":{...}}}` | add or rename a library |
+| `{"drop-library":{"lid":"movies"}}` | remove it and its items |
+| `{"items":{"set":[item...],"del":["iid"...]}}` | scan results, at most 200 a poke, parents before children |
+| `{"edit":{"iid":"..","edit":{"title":null,"sort":null,"year":null,"rating":"PG","labels":["x"],"summary":null,"genres":null,"collections":null}}}` | replace an item's edits, null is untouched |
+| `{"profile":{"pid":"kid","profile":{"name":"Kid","color":"#aabbcc","owner":false,"limits":{...}}}}` | add or change |
+| `{"drop-profile":{"pid":"kid"}}` | the profile `owner` cannot be dropped |
+| `{"share":{"ship":"~pel","limits":{...},"comet":false}}` | share, or change a share |
+| `{"unshare":{"ship":"~pel"}}` | |
+| `{"accept":{"ship":"~fed"}}`, `{"leave":{"ship":"~fed"}}` | shares that we receive |
+| `{"progress":{"pid":"owner","ref":"~fed:..","pos":61000,"duration":90000}}` | past 92 percent counts as watched and clears the position |
+| `{"watched":{"pid":"owner","refs":["~fed:.."],"done":true}}` | |
+| `{"later":{"pid":"owner","ref":"~fed:..","on":true}}` | the watchlist |
+| `{"playlist":{"pid":"owner","id":"p1","playlist":{"name":"Friday","items":["~fed:.."],"at":0}}}` | replace a playlist |
+| `{"drop-playlist":{"pid":"owner","id":"p1"}}` | |
+| `{"ask":{"id":"<random>","pid":"owner","ship":"~fed","op":{...}}}` | ask another ship, section 4 |
+| `{"serve":{"id":"..","ship":"~pel","result":{"ok":true,"body":"<json text>"}}}` | answer a friend. Or `{"ok":false,"reason":"busy"}` |
+| `{"stop":{"ship":"~pel","sid":".."}}` | end a friend's stream |
+| `{"room":{..}}`, `{"room-end":{..}}`, `{"room-hide":{..}}`, `{"beat":{..}}` | watching together, see [TOGETHER.md](TOGETHER.md) |
+
+An `op` is one of `{"open":{"sid","iid","what":"play"|"load","want"}}`, `{"more":{"sid","want"}}`, `{"close":{"sid"}}`, `{"art":{"iids":[..],"want"}}`. `want` and `body` are JSON text inside a string.
+
+### Scries
+
+| Path | Result |
+|---|---|
+| `/state` | `{"ship":"~fed","version":5,"rev":12}` |
+| `/catalog` | `{"rev":12,"libs":{"movies":library},"items":[item...],"edits":{"iid":edit}}`, items with edits applied |
+| `/shelves` | `{"~fed":{"state":"live","libs":{..},"items":[..],"downloads":false,"height":null,"since":0,"rev":3}}`, state `invited`, `live` or `gone`. `rev` counts the facts the shelf has taken |
+| `/profiles` | `{"owner":profile,"kid":profile}` |
+| `/shares` | `{"~pel":{"limits":{..},"accepted":true,"comet":false,"since":0,"cut":0}}`. `cut` is how many items that ship may see and its shelf cannot hold (more than 50,000). It is 0 for a shelf that fits |
+| `/streams` | `[{"ship":"~pel","sid":"..","iid":"..","what":"play","since":0,"last":0}]` |
+| `/visible/<pid>` | `{"rev":12,"refs":["~fed:.."..]}`, every item, ours and shared, that the profile may see |
+| `/may/<pid>/<ship>/<iid>/<what>` | `{"ok":true,"height":null}` or `{"ok":false,"reason":"rating"}`, `what` is `play` or `load` |
+| `/visible-to/<ship>` | the same as visible, for a friend's share, so the owner can preview it |
+| `/watch/<pid>` | `[{"ref":"..","pos":0,"duration":0,"done":true,"plays":1,"at":0}]` |
+| `/lists/<pid>` | `{"later":["ref"..],"playlists":{"p1":playlist}}` |
+| `/rooms/<pid>` | the rooms of ours and the invitations that the profile may see, see [TOGETHER.md](TOGETHER.md) |
+
+### Facts on `/gateway`, mark `kinora-update`
+
+One key each: `{"catalog":{"rev","libs","set","del"}}` (libs is the whole map), `{"shelf":{"ship","shelf":shelf|null}}` (the whole shelf), `{"shelf-part":{"ship","rev","libs","set","del"}}` (what one `part` changed: libs is the whole map of the shelf), `{"profiles":{"rev"}}`, `{"shares":null}`, `{"watch":{"pid","ref","watch":{..}|null}}`, `{"lists":{"pid"}}`, `{"serve":{"id","ship","op","limits"}}`, `{"answer":{"id","result"}}`, `{"revoke":{"ship","mine"}}` (mine: our share to that ship is over, else theirs to us), `{"stop":{"ship","sid","why"}}`, `{"room":{..}}`, `{"room-over":{"host","id"}}` (the last two are in TOGETHER.md).
+
+The gateway keeps a mirror of the catalog and shelves. A fact of more than 16 MB is acked and skipped, and the mirror reads everything again. It reads everything once after it subscribes, then follows facts. A new subscription means a full new read. A `shelf-part` applies only when its `rev` is the shelf's rev plus one. An older one is already in the read and is ignored, and a gap means a fact was lost, so the mirror reads everything again.
+
+**Who decides.** The gateway filters browsing, search and artwork by `/visible/<pid>`, which it caches until a `catalog`, `shelf` or `profiles` fact arrives, or for 60 seconds. It asks `/may` when playback starts and every 30 seconds while it runs. If the agent cannot be reached or the subscription is down, the cache is void and the gateway answers 503. It never decides alone.
+
+## 3. Agent to agent
+
+Mark `kinora-peer` for pokes and `kinora-shelf` for facts, both nouns with a version number at the head. The rules:
+
+1. `share` stores the share and pokes `invite`. If the friend already accepted, their shelf is sent again in full.
+2. `invite` makes a shelf in state `invited`. Nothing else happens until the owner accepts. An invite costs the receiver almost nothing. At most 200 pending ones are kept from planets and up, 20 from comets and 5 from the moons of one planet, so strangers cannot crowd out a friend. Over the limit the invite is nacked.
+3. `accept` pokes the host and subscribes to `/shelf/~pel`. The host checks that `src.bowl` is the ship in the path and has a share, then sends `full`.
+4. A catalog, edit or limits change sends `part` with only what changed for that ship, or `full` when that is simpler. A friend who may see more than 50,000 items gets `full` for every change, because the shelf is cut and a `part` could orphan or bring back a cut item. A `part` is `{libs, set, del}`: `libs` are the libraries of the items in `set`, and the items below a changed item are judged again and sent or deleted with it. An item that stops being visible is a `del`. The host cuts a shelf of more than 50,000 items so that films, shows, artists come first, then seasons and albums, then episodes, then tracks. A kept item always has the parent that the whole shelf had. A viewer keeps at most 50,000 items and about 32 MB (jammed) of a shelf, and skips what does not fit. It also skips an item with a duration, height, year or index of 2^64 or more, and takes from `del` only ids that it has.
+5. `unshare`, or a passed `until`, sends `revoke`, kicks the subscription, forgets the ship's streams and tells our gateway `revoke`. The friend marks a live shelf `gone` and empties it. A shelf that was only invited is deleted. A share with `until` has a timer. Every check also compares the time itself.
+6. A viewer that is kicked without a revoke subscribes again. A refused watch means `gone`.
+7. `ask` runs the viewer's own profile limits first, then travels. The host judges it with the share's limits, records or refreshes the stream, and passes it to the gateway as `serve`. When the gateway answers, the host judges again before it pokes `answer`. With no gateway subscribed, the answer is `offline` at once.
+8. A stream slot is freed by `close`, `stop`, or two minutes without an ask. `more` needs an open stream of that ship and that sid.
+9. A body over 256 KB, an unknown version, more than 100 iids in an `art` ask, or an ask from a ship with no share is refused.
+10. An answer is only accepted from the ship that we asked, once.
+11. The messages `room`, `room-over`, `beat` and `place` are for watching together and are described in TOGETHER.md. A ship that does not know them nacks them, which does no harm.
+
+## 4. Gateway to gateway
+
+These are the `want` and `body` texts. The host treats `want` as hostile input. Bodies carry no file paths and no reasons beyond section 1.
+
+A **lot** is one blob to pull: `{"root":"<64 hex>","len":123,"grant":"<32 hex>","ticket":"..","ttl":120}`. The grant is locked to the asking ship, or is an open ticket when that ship is a comet.
+
+| Op | want | body |
+|---|---|---|
+| `open`, play | `{"caps":caps,"height":720\|null,"audio":0,"sub":null,"version":null,"at":61000}` | `{"play":play,"init":lot,"segs":[[n,lot]...]}` |
+| `open`, load | the same as play. A download is the same stream opened with `load`, and the viewer writes init and then every segment in order as one fragmented mp4 | the same as play. The host checks `load` in the agent, and answers `downloads` when it is not allowed |
+| `more` | `{"segs":[n...]}` up to 12, or `{"sub":2}`, or `{"thumb":n}`, or `{"keep":true}`, or `{"open":{..}}` to switch quality, audio or version | `{"segs":[[n,lot]..]}`, or `{"sub":lot}`, or `{"thumb":lot}` (a jpeg of at most 1 MiB), or `{}`, or as for open |
+| `close` | | `{}` |
+| `art` | `{"kind":"poster","w":300}` | `{"pack":lot,"index":[["iid",offset,length]..]}` |
+
+`{"keep":true}` only counts as a sign of life. A viewer sends it about every 30 seconds for a download, so that the idle limits do not end a slow one. `{"thumb":n}` is checked like any other `more`, so a thumbnail needs a stream that is still allowed. Its lot has no stream id, so closing the stream does not take it back. It lives for its ttl and only the asking ship can pull it.
+
+`play` is the common description of a playback:
+
+```json
+{"mode":"remux","duration":90000,
+ "segs":[6000,6000,4200],
+ "video":{"codec":"avc1.640028","width":1920,"height":1080},
+ "audio":[{"n":0,"lang":"eng","title":"Stereo","codec":"aac","channels":2}],
+ "subs":[{"n":2,"lang":"eng","title":"","forced":false,"kind":"text"}],
+ "versions":[{"n":0,"height":1080,"codec":"h264","size":1}],
+ "chapters":[{"at":0,"title":"Intro"}],
+ "heights":[1080,720,480]}
+```
+
+`segs` are the segment lengths. Segment n covers the source time from the sum of the lengths before it, and its media timestamps are on that same timeline. `kind` is `text` (WebVTT) or `image` (burned in, so choosing it needs a transcode).
+
+`caps` is what the browser can play: `{"h264":5.1,"hevc":false,"av1":true,"vp9":true,"aac":true,"opus":true,"flac":true,"ac3":false,"maxHeight":2160}`. `flac` is for music, and `mp3` and wav are always taken as playable.
+
+## 5. Client to gateway
+
+JSON over HTTP on the gateway's own port. The session is an `HttpOnly; SameSite=Strict` cookie named `kinora`. Every request other than GET needs the header `X-Kinora: 1`. Errors are `{"error":"<reason>","message":"<plain words>"}` with 400, 401, 403, 404, 409, 429 or 503. An item that the profile may not see is always 404 `missing`, the same as one that does not exist.
+
+### Signing in
+
+| Request | Result |
+|---|---|
+| `GET /api/me` | `{"ship","state":"ok"\|"login"\|"ship-down"\|"no-blob"\|"no-agent","owner":bool,"device":{"id","name"}\|null,"profile":pid\|null,"profiles":[{"id","name","color","pin":bool,"owner":bool}]}`. Without a cookie, only `ship` and `state`. |
+| `POST /api/login` `{"code","name"}` | signs this device in as the owner's. Checked against the ship. Attempts are limited. |
+| `POST /api/logout` | |
+| `POST /api/pair` `{"name"}` | `{"code":"K7Q2MX","poll":"<secret>"}`, good for 10 minutes |
+| `GET /api/pair/<secret>` | `{"state":"waiting"\|"ok"\|"gone"}`, and sets the cookie on `ok` |
+| `POST /api/profile` `{"id","pin"?}` | switch. A managed device can only use the profiles that it was given, and never an owner profile. |
+
+Owner powers need both an owner's device and an owner profile. A managed profile on the owner's own device therefore cannot administer, and a PIN on the owner profile keeps a child from switching back.
+
+### Browsing
+
+`Card` is an item with `ref`, `ship` and `from` (null for local, else the ship), plus `watch: {pos,duration,done}|null`, `later`, and `unwatched` (episodes left) for shows and seasons. An episode also has `show` (the show's title) and `season` (its number, 0 for specials), both null when the profile may not see the show. Specials come after the numbered seasons. An art value is a complete URL.
+
+| Request | Result |
+|---|---|
+| `GET /api/home` | `{"rows":[{"id","title","kind":"continue"\|"next"\|"recent"\|"friend"\|"later","items":[Card]}]}`. The row `recent-music`, "Recently added music", has albums, and a friend's albums go into that friend's row |
+| `GET /api/libraries` | `[{"ref":"~fed:movies","name","kind","from","count"}]`. `count` of a music library counts its artists |
+| `GET /api/items?lib=&kind=&genre=&label=&collection=&year=&unwatched=1&sort=title\|added\|year\|rating\|duration&dir=&offset=&limit=` | `{"total","items":[Card],"genres":[..],"years":[..],"collections":[..]}`. Without `lib` or `kind` it lists films and shows only. With a music `lib` it lists artists. `kind` is one of `movie`, `show`, `artist`, `album` or `track`. Albums sort by year and then title by default |
+| `GET /api/items/<ref>` | Card, plus `parents` (the show or artist first), `children` (an album's tracks in order), `next` (for an episode the one after it, for a show or a season the one to play, which is the first when all are watched), `related`, and for a movie, episode or track `download`, true when the agent allows a load |
+| `GET /api/search?q=` | `{"items":[Card],"people":[{"name","items":[Card]}]}`. Of equal hits artists come first, then albums, then tracks. The people of tracks are not in `people` |
+| `GET /api/person?name=` | `{"name","items":[Card]}` |
+| `GET /api/art/<ref>/<kind>/<tag>?w=` | the image |
+| `POST /api/watched` `{"refs","done"}`, `POST /api/later` `{"ref","on"}` | |
+| `GET /api/lists`, `PUT /api/lists/<id>`, `DELETE /api/lists/<id>` | playlists with Cards. Items that the profile may not see are left out. |
+| `GET /api/history` | `[{"at","done","item":Card}]` |
+| `GET /api/events` | server-sent events: `library`, `lists`, `watch`, `profiles`, `shares`, `scan`, `stop`. A device keeps at most 6 streams, and opening another closes its oldest |
+
+### Playing
+
+| Request | Result |
+|---|---|
+| `POST /api/play` `{"ref","caps","height":null,"audio":null,"sub":null,"version":null,"at":null}` | `{"id","mode":"direct"\|"remux"\|"transcode","url","play":play,"at":61000,"audio":0,"sub":null,"next":Card\|null,"prev":Card\|null}` |
+| `GET /api/play/<id>/file` | direct play, with ranges |
+| `GET /api/play/<id>/index.m3u8`, `/init.mp4`, `/<n>.m4s` | HLS |
+| `GET /api/play/<id>/sub/<n>.vtt` | |
+| `GET /api/play/<id>/thumbs.json` | `{"interval":10000}`, the milliseconds between pictures. It is longer for a long film, so there are at most 400 |
+| `GET /api/play/<id>/thumbs/<n>.jpg` | picture n, about 240 px wide, made when it is first asked for and kept. One at a time, so they never slow the playback. They need the stream and are refused as the stream is |
+| `POST /api/play/<id>/progress` `{"pos","state":"playing"\|"paused"\|"ended"}` | `{"ok":true}`, or 403 with the reason when playback must stop |
+| `GET /api/download/<ref>?height=&audio=&version=` | the film as one attachment, with a file name made from the title and year. A local mp4 or m4v that needs no change is sent as it is, with ranges. Anything else is one fragmented mp4 with no length, and video and audio are copied when a normal player can use them. Only `height` or the share's height limit makes it transcode. It has a slot of its own, 2 per device apart from the 3 plays, and a third gets 429 `streams`. The refusals are those of a play. If it fails after it has begun, the connection is cut, so the file is never one that looks whole. `HEAD` checks without taking a slot |
+| `DELETE /api/play/<id>` | also accepts `POST /api/play/<id>/stop`, for `sendBeacon` |
+
+A track is played with the same calls. `play.video` is `null`, `play.heights` and `play.subs` are empty, and `height` has no meaning. The mode is `direct` when the browser plays the file as it is (the type is sent from what the probe found, never from the name), `remux` when the sound is copied (AAC, Opus) and `transcode` when it is encoded to AAC. A track on another ship is never `direct`. Sound is always one ffmpeg run from the start of the track, because two AAC runs do not join cleanly, so a seek past what is made waits for that run. The segments are a 6 second grid. `next` and `prev` are the tracks of the same album by their sort field. `thumbs.json` is `{"interval":0}`, there are no pictures, and `thumbs/<n>.jpg` is 404. Progress of a track is not a watch, so only `ended` is poked. A run of sound takes a copy slot, never a transcode slot, and a download at home is the file as it is, with its own type and extension. From a friend it is one fragmented `.m4a` (`audio/mp4`).
+
+Changing quality, audio, version or a burned-in subtitle is a new `POST /api/play` with `at`. Text subtitles are switched in the player. A device has at most 3 plays, and one more ends its oldest. When a friend's stream limit is reached, the new play takes over a slot that this device already holds there. The play that lost its place answers 403 `streams`.
+
+### Owner only, under `/api/admin`
+
+| Request | |
+|---|---|
+| `GET /libraries`, `POST /libraries` `{"name","kind","paths"}`, `PUT\|DELETE /libraries/<lid>` | |
+| `GET /folders?path=` | folder picker, directories only |
+| `POST /scan` `{"lid"?}`, `GET /scan` | `{"running","lid","seen","total","errors":[..]}` |
+| `PUT /items/<iid>` | an edit |
+| `GET\|POST /profiles`, `PUT\|DELETE /profiles/<pid>` | body has `pin`: a string sets it, null clears it, absent leaves it |
+| `GET /shares`, `PUT\|DELETE /shares/<ship>`, `GET /shares/<ship>/preview` | shares that we give. The preview lists a season or an episode only when its show is not visible |
+| `GET /friends`, `POST /friends/<ship>` `{"accept":bool}` | shares that we get |
+| `GET /devices`, `POST /pair` `{"code","name","profiles":[pid]}`, `DELETE /devices/<id>` | |
+| `GET /streams`, `DELETE /streams/<id>` | local and friends' streams |
+| `GET\|PUT /settings` | cache size, encoder, TMDB on or off (never the key itself). Changing that starts a scan |
+| `GET /status` | ship, agent, `wire` (`ok`, `no-wire`, `no-blob` or null), ffmpeg, encoder, disk and cache use |
+
+## 6. The gateway's files
+
+`gateway/` runs as `node gateway/main.js <config.json>`. The config has `{"ship":"http://127.0.0.1:8080","port":8480,"host":"0.0.0.0","data":"~/.local/share/kinora","tmdbKey":""}`. Optional: `"hosts":["films.example.com"]` lists the public names that Kinora answers to, `"trustProxy":true` (default false) takes the client address for the login and pairing limits from the right-most `X-Forwarded-For` entry, so set it only behind a proxy that adds that header, and `"scanMinutes":15` is the time between automatic scans, 0 turns them off. Everything else is set in the client. `data` is mode 700 and holds `kinora.db` (libraries and paths, files and their probes, devices, PIN hashes, settings, the ship's session cookie), `cache/` (segments and scaled images, limited in size) and `art/`.
+
+Any request that reaches a file goes from an id to a path through the database. No path ever comes from a request, except in the owner's folder picker.

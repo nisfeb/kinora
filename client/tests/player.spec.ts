@@ -1,0 +1,216 @@
+import { expect, owner, test } from './fixture'
+
+const play = (r: string, at = '') => '/#/play/' + encodeURIComponent(r) + at
+const time = (page: any) => page.evaluate(() => (window as any).__player?.currentTime ?? -1)
+const pos = async (page: any, r: string) => (await (await page.request.get('/api/items/' + r)).json()).watch?.pos
+
+test.beforeEach(async ({ page }) => { await owner(page) })
+
+test('hls plays, keys work, nothing leaks, no CSP errors', async ({ page, csp }) => {
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(1)
+  const keys = await page.evaluate(async () => {
+    const f = document.createElement('iframe'); document.body.append(f)
+    const base = new Set(Object.getOwnPropertyNames(f.contentWindow))
+    f.remove()
+    return Object.getOwnPropertyNames(window).filter(k => !base.has(k))
+  })
+  expect(keys.filter(k => !/^(webpack|__vite)/.test(k))).toEqual(['__player'])
+
+  await page.keyboard.press('k')
+  const paused = await time(page)
+  await page.waitForTimeout(600)
+  expect(Math.abs((await time(page)) - paused)).toBeLessThan(0.2)
+  await page.keyboard.press('k')
+  await page.keyboard.press('l')
+  await expect.poll(() => time(page)).toBeGreaterThan(paused + 8)
+  await page.keyboard.press('m')
+  await expect.poll(() => page.evaluate(() => (window as any).__player.muted)).toBe(true)
+  expect(csp).toEqual([])
+})
+
+test('resume prompt, progress on pause, quality reopen', async ({ page }) => {
+  await page.goto(play('~fed:lantern'))
+  await page.getByRole('button', { name: /Resume from/ }).click()
+  await expect.poll(() => time(page)).toBeGreaterThan(17)
+  await page.keyboard.press('k')
+  await expect.poll(() => pos(page, '~fed:lantern')).toBeGreaterThan(17000)
+
+  await page.mouse.move(50, 50)
+  await page.getByRole('button', { name: 'Quality' }).click()
+  await page.getByRole('menuitemradio').nth(1).click()
+  await expect.poll(() => time(page)).toBeGreaterThan(17)
+})
+
+test('start again from the prompt', async ({ page }) => {
+  await page.goto(play('~fed:lantern'))
+  await page.getByRole('button', { name: /Start again|beginning/i }).click()
+  await expect.poll(() => time(page)).toBeLessThan(6)
+})
+
+test('recovers when the session is gone', async ({ page, request, mock }) => {
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(1)
+  await request.post(mock.url + '/mock/drop-sessions', { headers: { 'X-Kinora': '1' } })
+  const src = () => page.evaluate(() => (window as any).__player.src)
+  const old = await src()
+  const reopened = page.waitForRequest(r => r.url().endsWith('/api/play') && r.method() === 'POST')
+  await page.keyboard.press('k')
+  await reopened
+  // the old stream is still in the player for a moment
+  await expect.poll(async () => { const now = await src(); return !!now && now !== old && await time(page) > 0 }).toBe(true)
+  await page.evaluate(() => { (window as any).__player.currentTime = 30 })
+  await expect.poll(() => time(page), { timeout: 15000 }).toBeGreaterThan(29)
+  await page.keyboard.press('k')
+  await expect.poll(() => pos(page, '~fed:vesper'), { timeout: 8000 }).toBeGreaterThan(29000)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+})
+
+test('another quality goes on from the same place', async ({ page }) => {
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(1)
+  await page.evaluate(() => { (window as any).__player.currentTime = 12.3456 })
+  const sent = page.waitForRequest(r => r.url().endsWith('/api/play') && r.method() === 'POST')
+  await page.mouse.move(200, 200); await page.mouse.move(220, 210)
+  await page.getByRole('button', { name: 'Quality', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: '480p' }).click()
+  const body = (await sent).postDataJSON()
+  expect(body.height).toBe(480)
+  expect(Number.isInteger(body.at)).toBe(true)
+  await expect.poll(() => time(page), { timeout: 15000 }).toBeGreaterThan(12)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+})
+
+test('a revoked share shows an error with retry', async ({ page, request, mock }) => {
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(1)
+  await request.post(mock.url + '/mock/revoke', { headers: { 'X-Kinora': '1' } })
+  await page.keyboard.press('k')
+  await expect(page.getByRole('alertdialog', { name: 'Playback problem' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /retry|try again/i })).toBeVisible()
+})
+
+for (const [kind, ref] of [['hls', '~fed:vesper'], ['a plain file', '~fed:orchard']])
+  test(`a stream that the owner stopped stays stopped: ${kind}`, async ({ page, request, mock }) => {
+    await page.goto(play(ref, '?at=0'))
+    await expect.poll(() => time(page)).toBeGreaterThan(1)
+    let opens = 0
+    page.on('request', r => { if (r.url().endsWith('/api/play') && r.method() === 'POST') opens++ })
+    await request.post(mock.url + '/mock/stop', { headers: { 'X-Kinora': '1' } })
+    await page.evaluate(k => { const v = (window as any).__player; if (k === 'hls') v.currentTime = 36; else v.src += '?again' }, kind)
+    await expect(page.getByRole('alertdialog', { name: 'Playback problem' })).toBeVisible({ timeout: 10000 })
+    await page.waitForTimeout(3000)
+    expect(opens).toBe(0)
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect.poll(() => time(page), { timeout: 10000 }).toBeGreaterThan(1)
+    expect(opens).toBe(1)
+  })
+
+test('direct play and next episode countdown', async ({ page }) => {
+  await page.goto(play('~fed:orchard', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(1)
+  await page.goto(play('~fed:harbors1e2', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(1)
+  await page.keyboard.press('f')
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true)
+  await page.evaluate(() => { (window as any).__player.currentTime = 39 })
+  await expect(page.getByRole('dialog', { name: 'Up next' })).toBeVisible({ timeout: 10000 })
+  await page.getByRole('button', { name: 'Play now' }).click()
+  await expect(page).toHaveURL(/harbors1e3/)
+  await expect.poll(() => time(page)).toBeGreaterThan(1)
+  expect(await page.evaluate(() => !!document.fullscreenElement), 'the next one stays in full screen').toBe(true)
+  await page.evaluate(() => { location.hash = '#/' })
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false)
+})
+
+test('a reload in a film that was started from the beginning keeps the place', async ({ page }) => {
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(1)
+  await expect(page).not.toHaveURL(/at=/)
+  await page.evaluate(() => { (window as any).__player.currentTime = 20 })
+  await expect.poll(() => time(page)).toBeGreaterThan(20.5)
+  await page.reload()
+  await page.getByRole('button', { name: /^Resume/ }).click()
+  await expect.poll(() => time(page)).toBeGreaterThan(19)
+})
+
+test('a jump while the film still loads does not lose the place', async ({ page }) => {
+  let go = () => {}
+  const wait = new Promise<void>(ok => { go = ok })
+  await page.route(/\.m4s$|init\.mp4$|\/file$/, async r => { await wait; await r.continue() })
+  await page.goto(play('~fed:lantern', '?at=17000'))
+  await page.waitForRequest(/init\.mp4$|\/file$/)
+  await page.keyboard.press('l')
+  await page.waitForTimeout(300)
+  const from = page.evaluate(() => new Promise<number>(ok => { const v = (window as any).__player; v.addEventListener('playing', () => ok(v.currentTime), { once: true }) }))
+  go()
+  expect(await from).toBeGreaterThan(16.5)
+})
+
+test('the lock screen can jump in a film', async ({ page }) => {
+  await page.addInitScript(() => {
+    const ms = navigator.mediaSession, set = ms.setActionHandler.bind(ms), seen: Record<string, any> = {}
+    ;(window as any).__keys = seen
+    ms.setActionHandler = (a: MediaSessionAction, h: any) => { if (h) seen[a] = h; else delete seen[a]; set(a, h) }
+  })
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.evaluate(() => (window as any).__keys.seekforward({}))
+  await expect.poll(() => time(page)).toBeGreaterThan(10)
+  await page.evaluate(() => (window as any).__keys.seekto({ seekTime: 2 }))
+  await expect.poll(() => time(page)).toBeLessThan(8)
+})
+
+test('leaving while a resumed film still loads keeps the place', async ({ page }) => {
+  const sent: number[] = []
+  page.on('request', r => { if (/\/progress$/.test(r.url())) sent.push(r.postDataJSON().pos) })
+  await page.route(/\.m4s$|init\.mp4$|\/file$/, () => {}) // never answered
+  await page.goto('/#/item/' + encodeURIComponent('~fed:lantern'))
+  await page.goto(play('~fed:lantern', '?at=17000'))
+  await page.waitForRequest(/init\.mp4$|\/file$/)
+  await page.waitForTimeout(500)
+  await page.evaluate(() => { location.hash = '#/' })
+  await expect.poll(() => sent.length).toBeGreaterThan(0)
+  expect(sent.every(p => p === 17000)).toBe(true)
+})
+
+test('the Back key of a TV remote closes a menu and stays in the player', async ({ page }) => {
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.mouse.move(50, 50)
+  await page.getByRole('button', { name: 'Speed' }).click()
+  await expect(page.getByRole('menuitemradio', { name: 'Normal' })).toBeFocused()
+  await page.evaluate(() => {
+    const e = new KeyboardEvent('keydown', { key: 'XF86Back', bubbles: true, cancelable: true })
+    document.activeElement!.dispatchEvent(e)
+  })
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  expect(page.url()).toContain('/play/')
+})
+
+test('a text subtitle chosen while a burned-in one is on shows, and Off stays off', async ({ page }) => {
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(1)
+  const choose = async (menu: string, name: string | RegExp) => {
+    await page.mouse.move(200, 200); await page.mouse.move(220, 210)
+    await page.getByRole('button', { name: menu, exact: true }).click()
+    await page.getByRole('menuitemradio', { name }).click()
+  }
+  const reopen = async (menu: string, name: string | RegExp) => {
+    const sent = page.waitForResponse(r => r.url().endsWith('/api/play') && r.request().method() === 'POST')
+    await choose(menu, name)
+    await sent
+    await expect.poll(() => time(page), { timeout: 15000 }).toBeGreaterThan(0.5)
+    await expect(page.locator('.spin.center')).toHaveCount(0)
+  }
+  const showing = () => page.evaluate(() => [...document.querySelectorAll('track')].filter(t => t.track.mode === 'showing').map(t => t.dataset.n))
+  await reopen('Subtitles', /burned in/)
+  expect(await showing()).toEqual([])
+  await reopen('Subtitles', /FRA/)
+  await expect.poll(showing).toEqual(['3'])
+  await reopen('Subtitles', /burned in/)
+  await expect.poll(showing).toEqual([])
+  await reopen('Subtitles', 'Off')
+  await reopen('Quality', '480p')
+  expect(await showing()).toEqual([])
+})

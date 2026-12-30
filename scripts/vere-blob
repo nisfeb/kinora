@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# The fleet "blob" kernel: the blob Vere, with --blob-wire added only when it
+# runs a ship. Subcommands (eval, roll, chop, ...) pass through untouched.
+set -euo pipefail
+V=${KINORA_VERE:-$HOME/software/oss/kinora-spike/vere/zig-out/x86_64-linux-musl/urbit}
+case ${1:-} in
+  -F|-c) exec "$V" "$@" --blob-wire ;;
+  -*|"") exec "$V" "$@" ;;
+esac
+# a bare first argument is a pier only if it is one
+if [[ -d $1/.urb ]]; then exec "$V" "$@" --blob-wire; else exec "$V" "$@"; fi

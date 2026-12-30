@@ -1,0 +1,12 @@
+# a fake ship's pier, if you ever boot one in here
+.urb/
+*.pyc
+__pycache__/
+# new-project's marker for --cleanup (machine-local)
+.new-project
+node_modules/
+client/dist/
+m8-media/
+tv/build/
+client/shots/
+client/test-results/

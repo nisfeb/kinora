@@ -1,0 +1,56 @@
+# Known problems
+
+## Not tested
+
+- The real internet. Watching between ships was only tested with both ships on one machine, so real latency, packet loss, NAT and slow uplinks are unknown. A comet on a real wire is untested too.
+- Real films. Only generated clips were played, the longest 22 minutes. Real Blu-ray, DVD and broadcast files are untested, and so is how HDR looks.
+- Very large collections in real use, and media on network mounts.
+- Safari, iPhones, Firefox and real TVs. The tests run in Chromium.
+
+## Known
+
+- Two gateways on one ship are not supported: both get every request of a friend, and one that does not have the film can answer first.
+- A PIN can be tried 5 times per device in 15 minutes, about 480 times a day. A PIN of 4 digits is weak against someone who keeps at it for weeks. Use 6 or more characters where that matters.
+- A friend's file that holds two episodes marks only the one that was played as seen. The viewer does not know that the two are one file.
+- When two ships share with each other and one of the shares ends, both also leave the rooms that they were in together, even if the film of the room is still shared. They can be invited again.
+- Blocked or allowed labels cost the ship about 0.8 s for 20,000 films with three labels each, every time a list for a profile or a friend is made anew.
+- A film, show or album is known by the title and year in its names. Another title or year there makes a new item, so its history, edits and a share of only that title start over.
+- A label compares without regard to case for plain letters only. "É" and "é" are two labels.
+- A seek that comes while the player opens or reopens a stream is ignored. The film goes on from where it was.
+- TMDB was only tested against a local fake server, since the authors used no key. Its terms also ask for its logo in the app, less prominent than Kinora's own. Only the text notice is there (settings page). Episodes that are named by date get no episode data. The terms do not say whether friends may see fetched data.
+- The owner is not told when a friend's ship refuses an invitation because too many are waiting there. The share looks sent.
+- An upgrade that changes how ratings are judged does not send shelves again. A friend sees the old list until something in the library changes. Every play is still judged by the new rules.
+- Suspected and not proved: two streams that start at the same instant can both pass the limit of the gateway. When a viewer's disk is full, the slot on the host stays taken for about 3 minutes. A stranger who can reach the pairing page can use up the shared limit on pairing tries.
+- A lower limit on streams at once does not end streams that are already open. It counts from the next one.
+- A gateway that is killed leaves its old channel on the ship. The ship drops it after 50 unread events or 12 hours. While the gateway stays down, friends wait 15 seconds for "offline" instead of hearing it at once.
+- A share is cut at 32 MiB as the ship stores it, which is about 40,000 films with full descriptions. The owner is told about the limit of 50,000 titles, but not about this one. Measured on 2026-12-29: the ship hands over a catalog of 50,000 films in 5.1 s, and the gateway waits 15 s.
+- A film in parts (cd1, cd2) is one film with two versions. Its parts do not play one after the other.
+- Films without a year that share a folder such as `Saga (1999)` are told apart by title. A copy whose name says nothing about the film becomes a film of its own there. Files in a folder called `Trailers`, `Extras` or `Other` are never films.
+- Encoding on a graphics card (NVENC and VAAPI) is untested. Everything was tested with libx264.
+- Rooms: several invited ships that take turns can still hold a room for longer than 15 s, since the allowance is per ship. The starter can end the room.
+- Rooms: a gap between 0.15 and 2 s is closed at 5% speed, so it can take up to 40 s. Two tabs of one browser share one seat. Going with Back from one room to another of the same film stays in the first. On Safari a paused room may start with a short sound.
+- Rooms: a right to a film that ends by time alone is noticed at the next event.
+- `scripts/e2e` prints only the first line of an error.
+- A file whose keyframe scan times out is hidden and retried at each scan.
+- Two overlapping opens in the player are handled but have no test.
+- A friend without a stream limit can take both transcode slots. The owner can set a stream limit.
+- A friend that watches its shelf again and again makes the host rebuild it each time.
+- A file that is cut short may leave one short segment in the cache of a transcode. A copy is strict.
+- A viewer gateway that is killed holds its streams on the host for up to two minutes.
+- The Android TV app was only seen on an emulator without hardware acceleration. It installs, starts, asks for the address and explains a wrong one. The emulator then fell over by itself, three times. Pairing, playing and the Back key inside the app are untested. The pages it shows pass the TV tests in Chromium.
+
+Smaller things. Some are choices, and not all of them were reproduced.
+
+- Sign-in: a stranger can use up the limit on `/api/pair` for everyone. Behind a proxy without `trustProxy`, all visitors share one limit on sign-in tries. With `trustProxy`, someone who reaches the gateway directly can write their own `X-Forwarded-For`.
+- Profiles: a download that is running keeps the permission of the profile that started it. News of libraries and ended rooms reaches every profile's pages, though not what is in them. The gateway may keep a list of visible films for up to 60 s after a share's end date, and grants for up to 2 minutes after a share is narrowed. `POST /api/admin/profiles` takes an id such as `-x`, and that profile sees nothing. The client never sends one.
+- Library: splitting a library or moving a film gives new ids. Titles with accents get new ids once, at the first scan after an update from a version before accents were normalised. Episode files named in another language than their folder go to Specials. Two files for one episode can give the title "copy". An edit cannot empty a rating or a year, and every edit fixes the sort name. Two songs with one track number can trade ids. Subtitles in UTF-16 without a mark, or in cp1251, are not readable.
+- Search: "bjork" does not find "Bjørk", and "alien3" does not find "Alien³".
+- Lists: "Create and add" can make a second playlist of the same name. Hidden or vanished entries count toward the 1,000 of a playlist. "Next up" offers S1E1 when only a special was watched. A show without episodes can be marked watched. Labels in music list only films and shows. The Tracks tab queues only the rows that are loaded.
+- Playing: H.264 in an AVI file is encoded and not copied. If the first segment takes over 15 s, a friend's film does not open. A start that is given up keeps its session until the sweep after 150 s. A copy to AC3 can have a small gap near the end. Joining a room after its film has ended ends the film at once. On Safari, music may want a second tap.
+- Friends: a friend's `%leave` deletes the share on the host. A mistyped ship gives a general refusal. The download of a friend who is offline answers with raw JSON. Missing art of a friend is asked for three times. A lost `serve` poke leaves an entry on the ship.
+- Owner pages: 0 in "Streams at once" means no limit. The pairing dialog takes 60 characters and keeps 40. The edit dialogs have no address of their own, so Back leaves the page. Four or more owner tabs in one browser use up its connections. On a TV, Back on the profile picker leaves the app.
+- Size and speed: the library page reads its later pages again at each refresh. A detail page sends every child at once. Music scans over 50,000 items send whole shelves. A hostile chain of 40,000 or more labelled items takes the ship 15 to 20 s. The picture cache drops the oldest made and not the least used. The wire sweep looks at 200 rows at a time in no fixed order. Chapters are not counted.
+- The agent keeps the name of a friend's library after its last visible item went, until the next whole shelf. No page shows it, because the gateway leaves out a friend's library with nothing visible in it. The fix would be in `take-fact`, for a `%part`.
+- Art that was made for DVD films by a version from before 2026-12-30 stays squeezed until the cache is cleared.
+- The gateway sets its data folder to mode 700 at each start, on purpose.
+- Never tested: image subtitles in a real .m2ts, real broadcast and DVD files, how HDR looks.

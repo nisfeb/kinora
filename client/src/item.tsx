@@ -1,0 +1,140 @@
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { api, Card, Detail, fmtRun, fmtTime, forget, img, isMusic, isTrack, useApi } from './api'
+import { isTv, useRestore } from './focus'
+import { PlayButtons, TrackList } from './musicui'
+import { AddToPlaylist, refsOf } from './playlists'
+import { href } from './route'
+import { WatchTogether } from './together'
+import { Art, CardView, hue, Icon, SkStrip, Strip, toast } from './ui'
+
+// A HEAD asks the same questions as the download, so a refusal is shown here and not as a failed file.
+async function download(e: MouseEvent) {
+  const a = e.currentTarget as HTMLAnchorElement
+  e.preventDefault()
+  const r = await fetch(a.href, { method: 'HEAD' }).catch(() => null)
+  if (r?.ok) location.assign(a.href)
+  else toast(!r ? 'The server cannot be reached.' : r.status === 429 ? 'Other downloads are still running. Try again when one is done.' : r.status === 403 ? 'Downloads are not allowed here.' : r.status === 404 ? 'That item is not here.' : 'It cannot be downloaded now.')
+}
+
+function Episode({ c }: { c: Card }) {
+  const w = c.watch
+  const pct = w && !w.done && w.duration ? (w.pos / w.duration) * 100 : 0
+  return (
+    <div class="ep">
+      <a class="thumb" href={href('play', c.ref)} data-fk={'p' + c.ref} aria-label={'Play ' + c.title}>
+        <Art c={c} kind="wide" w={480} />
+        <span class="playmark"><Icon n="play" /></span>
+        {pct > 0 && <span class="bar"><i style={{ width: pct + '%' }} /></span>}
+      </a>
+      <a class="eptext" href={href('i', c.ref)} data-fk={c.ref}>
+        <b>{c.index != null && <span class="num">{c.index}</span>}{c.title}{w?.done && <span class="done in"><Icon n="check" /></span>}</b>
+        <small>{c.duration ? fmtRun(c.duration) : ''}</small>
+        <span class="sum">{c.summary}</span>
+      </a>
+    </div>
+  )
+}
+
+export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
+  const { data: d, error, reload } = useApi<Detail>('/api/items/' + ref0)
+  const [patch, setPatch] = useState<{ later?: boolean; done?: boolean }>({})
+  const saving = useRef(0)
+  // What came after our own save is newer than the click, and may be a change from another device.
+  useEffect(() => { if (!saving.current) setPatch({}) }, [d])
+  const [edit, setEdit] = useState<any>(null)
+  const openEdit = () => import('./owner/edit').then(m => setEdit(() => m.ItemEdit), () => toast('Could not load the editor. Try again.'))
+  useRestore(!!d?.children || !!d?.related)
+  if (!d) return error
+    ? <section class="gate"><h1>{error.status === 404 ? 'Not available' : 'Could not load'}</h1><p class="lede">{error.message}</p>
+        {error.status === 404 ? <a class="btn primary" href="#/">Go home</a> : <button class="btn primary" onClick={reload}><Icon n="retry" />Try again</button>}</section>
+    : <section class="item"><div class="backdrop sk" /><div class="info"><div class="sk sk-line" /><div class="sk sk-line short" /></div></section>
+
+  // A season or episode with no art of its own wears its show's.
+  const inherit = (k: 'poster' | 'backdrop') => d.art[k] || [...d.parents ?? []].reverse().find(p => p.art[k])?.art[k]
+  const art = { ...d.art, poster: inherit('poster'), backdrop: inherit('backdrop') }
+  const later = patch.later ?? d.later
+  // The agent marks only the ref it is given, so a show or season is marked through its episodes.
+  const whole = d.kind === 'show' || d.kind === 'season'
+  const done = patch.done ?? (whole ? d.unwatched === 0 && !!d.children?.length : !!d.watch?.done)
+  const music = isMusic(d)
+  const target = music ? null : d.kind === 'movie' || d.kind === 'episode' ? d : d.next
+  const resume = target?.watch && !target.watch.done && target.watch.pos > 0 ? target.watch : null
+  const directors = d.people.filter(p => p.job === 'director').map(p => p.name)
+  const cast = d.people.filter(p => p.job === 'actor')
+  const loaded = !!(d.children || d.related || d.parents)
+
+  // Optimistic: flip at once, undo with a message if the server says no.
+  const toggle = (k: 'later' | 'done') => {
+    const on = k === 'later' ? !later : !done
+    setPatch(p => ({ ...p, [k]: on }))
+    const mark = async () => {
+      const refs = whole ? await refsOf(d) : [d.ref]
+      for (let i = 0; i < refs.length; i += 200) await api('/api/watched', { method: 'POST', body: { refs: refs.slice(i, i + 200), done: on } })
+    }
+    const req = k === 'later' ? api('/api/later', { method: 'POST', body: { ref: d.ref, on } }) : mark()
+    saving.current++
+    req.finally(() => { saving.current-- }).then(() => forget(), e => { setPatch(p => ({ ...p, [k]: undefined })); toast(e.message) })
+  }
+  const season = d.kind === 'episode' ? [...d.parents ?? []].reverse().find(p => p.kind === 'season') : undefined
+  const meta = [season && d.index != null ? `Season ${season.index} \u00b7 Episode ${d.index}` : '', d.year, d.duration ? (isTrack(d) ? fmtTime(d.duration) : fmtRun(d.duration)) : '', d.genres.slice(0, 3).join(', '), d.studio, d.height && (d.kind === 'movie' || d.kind === 'episode') ? (d.height >= 2160 ? '4K' : d.height + 'p') : ''].filter(Boolean)
+
+  return (
+    <section class={'item' + (art.backdrop ? '' : ' plain') + (music ? ' sq' : '')}>
+      <div class="backdrop" style={{ '--h': hue(d.title) }}>{art.backdrop && <img src={img(art.backdrop, 1600)} alt="" decoding="async" />}</div>
+      <div class="info">
+        <div class="poster"><Art c={{ ...d, art }} kind="poster" w={480} /></div>
+        <div class="text">
+          {d.parents && d.parents.length > 0 && (
+            <p class="crumbs">{d.parents.map((p, i) => <span key={p.ref}>{i > 0 && ' / '}<a href={href('i', p.ref)}>{p.title}</a></span>)}</p>
+          )}
+          <h1>{d.title}</h1>
+          <p class="meta">
+            {d.rating && <span class="chip">{d.rating}</span>}
+            {meta.map((m, i) => <span key={i}>{m}</span>)}
+            {!!d.unwatched && <span>{d.unwatched} unwatched</span>}
+          </p>
+          {d.tagline && <p class="tagline">{d.tagline}</p>}
+          <p class="summary">{d.summary}</p>
+          {directors.length > 0 && <p class="muted">Directed by {directors.map((n, i) => <span key={n}>{i > 0 && ', '}<a class="plain" href={href('p', n)}>{n}</a></span>)}</p>}
+          {((d.collections?.length ?? 0) > 0 || (d.labels?.length ?? 0) > 0) && (
+            <p class="tags">
+              {d.collections?.map(c => <a key={'c' + c} class="btn small" href={'#/all?collection=' + encodeURIComponent(c)}>{c}</a>)}
+              {d.labels?.map(l => <a key={'l' + l} class="btn small" href={'#/all?label=' + encodeURIComponent(l)}>{l}</a>)}
+            </p>
+          )}
+          <div class="actions">
+            {music && <PlayButtons d={d} />}
+            {target && (
+              <a class="btn primary" data-autofocus href={href('play', target.ref)}>
+                <Icon n="play" />{resume ? `Resume ${fmtTime(resume.pos)}` : d.kind === 'movie' || d.kind === 'episode' ? 'Play' : `Play ${target.kind === 'episode' && target.index != null ? 'episode ' + target.index : target.title}`}
+              </a>
+            )}
+            {(d.kind === 'movie' || d.kind === 'episode') && <WatchTogether d={d} owner={!!owner} />}
+            <button class="btn" aria-pressed={later} onClick={() => toggle('later')}><Icon n={later ? 'laterOn' : 'later'} />{later ? 'On watchlist' : 'Watchlist'}</button>
+            {d.download && !isTv() && (
+              <a class="btn" href={'/api/download/' + d.ref} download onClick={download}>Download</a>
+            )}
+            {(!music || isTrack(d)) && <button class="btn" aria-pressed={done} onClick={() => toggle('done')}><Icon n="check" />{done ? 'Watched' : 'Mark watched'}</button>}
+            <AddToPlaylist d={d} />
+            {owner && !d.from && <button class="btn" onClick={openEdit}>Edit details</button>}
+          </div>
+        </div>
+      </div>
+      {edit && (() => { const E = edit; return <E d={d} onClose={() => setEdit(null)} /> })()}
+      <div class="below">
+        {d.kind === 'artist' && (d.children ? <Strip title="Albums">{d.children.map(c => <CardView key={c.ref} c={c} />)}</Strip> : <SkStrip />)}
+        {d.kind === 'album' && (d.children ? <section class="row"><h2>Tracks</h2><div class="pad"><TrackList numbered items={d.children} ctx={{ artist: d.parents?.[0]?.title, album: d.title, art: d.art.poster }} /></div></section> : <SkStrip />)}
+        {d.kind === 'show' && (d.children ? <Strip title="Seasons">{d.children.map(c => <CardView key={c.ref} c={c} />)}</Strip> : <SkStrip />)}
+        {d.kind === 'season' && (d.children ? <section class="row"><h2>Episodes</h2><div class="eps">{d.children.map(c => <Episode key={c.ref} c={c} />)}</div></section> : <SkStrip wide />)}
+        {d.kind === 'episode' && d.next && <Strip title="Up next"><CardView c={d.next} wide /></Strip>}
+        {cast.length > 0 && (
+          <section class="row"><h2>Cast</h2>
+            <div class="strip">{cast.map(p => <a key={p.name} class="person" href={href('p', p.name)} data-fk={'c' + p.name}><span class="avatar" style={{ '--c': `hsl(${hue(p.name)} 30% 28%)` }}>{p.name.slice(0, 1)}</span><b>{p.name}</b><small>{p.role}</small></a>)}</div>
+          </section>
+        )}
+        {d.related && d.related.length > 0 && <Strip title="More like this">{d.related.map(c => <CardView key={c.ref} c={c} />)}</Strip>}
+        {!loaded && error && <p class="lede">{error.message} <button class="btn" onClick={reload}>Try again</button></p>}
+      </div>
+    </section>
+  )
+}

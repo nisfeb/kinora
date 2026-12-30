@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, statSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { openDb } from './db.js';
+
+const tmp = () => join(mkdtempSync(join(tmpdir(), 'kdb-')), 'data');
+
+test('creates a private directory and file with the schema', () => {
+  const dir = tmp();
+  const db = openDb(dir);
+  db.prepare("INSERT INTO settings VALUES ('a', 'b')").run();
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  for (const f of readdirSync(dir)) assert.equal(statSync(join(dir, f)).mode & 0o777, 0o600, f);
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name);
+  for (const t of ['libraries', 'paths', 'files', 'file_items', 'pushed', 'art', 'devices', 'pins', 'settings', 'tmdb']) {
+    assert.ok(tables.includes(t), t);
+  }
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 5);
+  db.close();
+});
+
+test('reopening keeps data and tightens a loose directory', async () => {
+  const dir = tmp();
+  openDb(dir).prepare("INSERT INTO settings VALUES ('a', 'b')").run();
+  const { chmodSync } = await import('node:fs');
+  chmodSync(dir, 0o755);
+  const db = openDb(dir);
+  assert.equal(db.prepare("SELECT value FROM settings WHERE key='a'").get().value, 'b');
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  db.close();
+});
+
+test('refuses a database from a newer version', () => {
+  const dir = tmp();
+  openDb(dir).close();
+  const raw = new DatabaseSync(join(dir, 'kinora.db'));
+  raw.exec('PRAGMA user_version = 99');
+  raw.close();
+  assert.throws(() => openDb(dir), /newer kinora/);
+});
+
+test('the first-seen column is added to an older database, filled from the file time', () => {
+  const dir = tmp();
+  const db = openDb(dir);
+  db.exec('ALTER TABLE files DROP COLUMN seen; DROP TABLE tmdb; DROP TABLE added; PRAGMA user_version = 2');
+  db.prepare("INSERT INTO files (lid, path, size, mtime) VALUES ('l', '/a', 1, 1234)").run();
+  db.close();
+  const again = openDb(dir);
+  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 5);
+  assert.equal(again.prepare("SELECT seen FROM files WHERE path = '/a'").get().seen, 1234);
+  again.close();
+});

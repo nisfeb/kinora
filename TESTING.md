@@ -1,0 +1,58 @@
+# Testing Kinora
+
+Run the fast suites on every change, and the gates before a milestone is called done. Everything uses films made by `fixtures/make.sh`, never real ones.
+
+## Fast suites, no ship
+
+```sh
+VERE=<a vere binary> scripts/offline-tests.sh            # every Hoon suite
+VERE=<a vere binary> scripts/policy-mutants.py 16        # breaks the policy one place at a time
+scripts/gateway-tests.sh                                 # the gateway, with a fake ship and real ffmpeg
+cd client && npx tsc --noEmit && npx playwright test     # the client, against a mock gateway
+```
+
+`scripts/offline-tests.sh desk/tests/app/kinora.hoon` runs one suite. Every mutant that `policy-mutants.py` prints is a rule that no test guards, so add the test.
+
+Put `scripts/capped` before anything that starts ffmpeg, node or a browser. It limits the command to 4 GB, so a runaway test dies alone. `CAP=8G` raises that.
+
+## The test ships
+
+The gates use two fake ships from [hoon-development](https://github.com/nisfeb/hoon-development), on the blob build of Vere with `--blob-wire`.
+
+| | Host | Friend |
+|---|---|---|
+| Ship | `~fed` | `~pel` |
+| HTTP | `http://localhost:8180` | `http://localhost:8181` |
+| Gateway in the gates | port 8480 | port 8481 |
+| Dojo | `tmux attach -t fleet`, window `fed` | window `pel` |
+
+The fleet set is `kinora-pair`, with the kernel `blob`. The set `kinora` is one ship, `~dur` on port 8175, with an ordinary Vere. It is there to try the install steps on, and to show that home use needs no blob Vere: `scripts/deploy.sh dur`, then `node scripts/e2e/m1-local.mjs dur`.
+
+```sh
+F=<hoon-development>/fleet/fleet
+export FLEET_WHO=<your session>
+$F up kinora-pair            # start both
+$F reset kinora-pair         # back to clean ships without Kinora
+$F down kinora-pair
+scripts/deploy.sh fed pel    # put desk/ on both, and wait until the agent runs
+```
+
+## Gates
+
+Each gate starts its own gateways on the real ships, and drives a real browser where one is needed. Build the client first (`cd client && npx vite build`). Only one gate can run at a time.
+
+| Script | Proves |
+|---|---|
+| `scripts/e2e/m1-local.mjs` | Sign in, scan, play and resume at home. With `dur` as its argument, the same on an ordinary Vere |
+| `scripts/e2e/m2-remote.mjs` | Play from the other ship, with restarts, speed limits and revocation |
+| `scripts/e2e/m3-permissions.mjs` | The same limits give the same answers in the browser, in the API and over raw Ames |
+| `scripts/e2e/m4-tracks.mjs` | Every kind of file, audio track and subtitle, with sound and picture in step after a seek. About 25 minutes. `M4_ONLY` picks parts of it |
+| `scripts/e2e/m5-client.mjs` | The client at phone, desktop and TV size. It saves screenshots, and you must look at them |
+| `scripts/e2e/m6-owner.mjs` | The owner's tools, and that each takes effect on the friend's side |
+| `scripts/e2e/m7-upgrade.mjs` | The state of every agent version in the git history loads in this one. It resets `~dur` each time. About 3 minutes |
+
+Below the gates, `scripts/wire-check.py` and `scripts/pair-wire.py` test the blob wire without Kinora.
+
+## Looking inside
+
+The gateways of the gates log to `~/.cache/kinora-e2e/fed.log` and `pel.log`. `node gateway/check.js ~/.cache/kinora-e2e/fed.json` says what a gateway can reach. In a dojo, `:kinora +dbug` prints the agent's state.

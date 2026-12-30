@@ -1,0 +1,903 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as fsp from 'node:fs/promises';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync, chmodSync, appendFileSync, renameSync, utimesSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { ageOf } from './ages.js';
+import { Scanner } from './scan.js';
+import { testDb } from './testdb.js';
+
+const info = (extra = {}) => ({
+  container: 'matroska', duration: 90000, size: 0, bitrate: 0,
+  video: { index: 0, codec: 'h264', width: 1920, height: 1080 }, audio: [], subs: [], chapters: [], ...extra,
+});
+
+function setup(kind = 'movie', opts = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'kscan-'));
+  const root = join(dir, 'lib');
+  mkdirSync(root);
+  const db = testDb();
+  db.prepare('INSERT INTO libraries VALUES (?, ?, ?)').run('l', 'L', kind);
+  db.prepare('INSERT INTO paths VALUES (?, ?)').run('l', root);
+  const s = { dir, root, db, pushes: [], probed: [], items: new Map() };
+  s.put = (rel, text = 'x') => {
+    const p = join(root, rel);
+    mkdirSync(dirname(p), { recursive: true });
+    writeFileSync(p, text);
+    return p;
+  };
+  s.scanner = new Scanner({
+    db,
+    push: async (a) => {
+      if (a.library) return void (s.libs ??= []).push(a.library);
+      if (opts.pushFails?.()) throw new Error('nack');
+      s.pushes.push(a);
+      a.set.forEach((i) => s.items.set(i.id, i));
+      a.del.forEach((i) => s.items.delete(i));
+    },
+    probe: opts.probe ?? (async (p) => (s.probed.push(p), info())),
+    keyframes: opts.keyframes ?? (async () => [0, 6000]),
+    ...(opts.limit ? { limit: opts.limit } : {}),
+    ...(opts.fs ? { fs: opts.fs } : {}),
+    ...(opts.have ? { have: (lid) => opts.have(s, lid) } : {}),
+  });
+  s.byTitle = (t, kind) => [...s.items.values()].find((i) => i.title === t && (!kind || i.kind === kind));
+  s.done = () => rmSync(dir, { recursive: true, force: true });
+  return s;
+}
+
+test('films with several versions share one item, extras and samples are left out', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('Harbor Lights (2001)/Harbor Lights (2001) - 1080p.mkv');
+  s.put('Harbor Lights (2001)/Harbor Lights (2001) - 4K.mkv');
+  s.put('Harbor Lights (2001)/Extras/Making of.mkv');
+  s.put('Harbor Lights (2001)/Harbor Lights-sample.mkv');
+  s.put('Other.Film.1999.720p.mkv');
+  s.put('Harbor Lights (2001)/notes.txt');
+  const st = await s.scanner.scan('l');
+  assert.deepEqual(st.errors, []);
+  assert.equal(s.items.size, 2);
+  const m = s.byTitle('Harbor Lights');
+  assert.equal(m.year, 2001);
+  assert.equal(m.lib, 'l');
+  assert.match(m.id, /^[a-z0-9]{8,32}$/);
+  assert.equal(m.duration, 90000);
+  assert.equal(m.height, 1080);
+  assert.equal(m.sort, 'harbor lights');
+  assert.equal(db(s).prepare('SELECT count(*) c FROM file_items WHERE iid = ?').get(m.id).c, 2);
+  assert.equal(s.probed.length, 3);
+});
+const db = (s) => s.db;
+
+test('shows, seasons, episodes, doubles, dates, specials and loose files', async (t) => {
+  const s = setup('show');
+  t.after(s.done);
+  s.put('Show (2010)/Season 1/Show - S01E01 - Pilot.mkv');
+  s.put('Show (2010)/Season 1/Show - S01E02-E03.mkv');
+  s.put('Show (2010)/Season 02/Show.2x01.mkv');
+  s.put('Show (2010)/Specials/Show - S00E01 - Bonus.mkv');
+  s.put('Daily/Daily.2020.03.04.Guest.mkv');
+  s.put('Loose.mkv');
+  await s.scanner.scan('l');
+  const all = [...s.items.values()];
+  const show = s.byTitle('Show', 'show');
+  assert.equal(show.year, 2010);
+  assert.equal(show.parent, null);
+  const seasons = all.filter((i) => i.parent === show.id);
+  assert.deepEqual(seasons.map((i) => [i.title, i.index]).sort(), [['Season 1', 1], ['Season 2', 2], ['Specials', 0]]);
+  const s1 = seasons.find((i) => i.index === 1);
+  const eps = all.filter((i) => i.parent === s1.id).sort((a, b) => a.index - b.index);
+  assert.deepEqual(eps.map((i) => i.index), [1, 2, 3]);
+  assert.equal(eps[0].title, 'Pilot');
+  // double episode: two items, one file
+  const rows = db(s).prepare('SELECT file FROM file_items WHERE iid IN (?, ?)').all(eps[1].id, eps[2].id);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].file, rows[1].file);
+  // dates
+  const daily = s.byTitle('Daily', 'show');
+  const dseason = all.find((i) => i.parent === daily.id);
+  assert.equal(dseason.index, 2020);
+  assert.equal(all.find((i) => i.parent === dseason.id).aired, '2020-03-04');
+  // loose
+  const loose = s.byTitle('Loose', 'show');
+  assert.equal(all.find((i) => i.parent === loose.id).title, 'Specials');
+  // parents come before children
+  const order = s.pushes.flatMap((p) => p.set.map((i) => i.id));
+  for (const i of all) if (i.parent) assert.ok(order.indexOf(i.parent) < order.indexOf(i.id));
+});
+
+test('ids are stable across scans, and do not depend on the version or the folder', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('A/Film (2001).mkv');
+  await s.scanner.scan('l');
+  const id = s.byTitle('Film').id;
+  s.put('B/Film (2001) 4K.mkv');
+  renameSync(join(s.root, 'A'), join(s.root, 'C'));
+  await s.scanner.scan('l');
+  assert.equal(s.items.size, 1);
+  assert.equal(s.byTitle('Film').id, id);
+});
+
+test('a rescan of an unchanged library probes and pushes nothing', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('Film (2001)/Film (2001).mkv');
+  s.put('Film (2001)/Film (2001).nfo', '<movie><title>Film</title></movie>');
+  await s.scanner.scan('l');
+  const [probes, pushes] = [s.probed.length, s.pushes.length];
+  await s.scanner.scan('l');
+  assert.equal(s.probed.length, probes);
+  assert.equal(s.pushes.length, pushes);
+  // a changed file is probed again and its item is sent again
+  s.put('Film (2001)/Film (2001).mkv', 'longer');
+  utimesSync(join(s.root, 'Film (2001)/Film (2001).mkv'), 1e9, 1e9);
+  await s.scanner.scan('l');
+  assert.equal(s.probed.length, probes + 1);
+  assert.equal(s.pushes.length, pushes + 1);
+  // an edited nfo changes the item
+  s.put('Film (2001)/Film (2001).nfo', '<movie><title>Renamed</title></movie>');
+  await s.scanner.scan('l');
+  assert.equal(s.pushes.length, pushes + 2);
+  assert.ok(s.byTitle('Renamed'));
+});
+
+test('removing a file deletes its item, and a failed push is sent again', async (t) => {
+  let fail = false;
+  const s = setup('movie', { pushFails: () => fail });
+  t.after(s.done);
+  const a = s.put('A (2001).mkv');
+  s.put('B (2002).mkv');
+  await s.scanner.scan('l');
+  assert.equal(s.items.size, 2);
+  rmSync(a);
+  fail = true;
+  const st = await s.scanner.scan('l');
+  assert.match(st.errors.join(), /push: nack/);
+  assert.equal(s.items.size, 2);
+  fail = false;
+  await s.scanner.scan('l');
+  assert.deepEqual([...s.items.values()].map((i) => i.title), ['B']);
+  assert.equal(db(s).prepare('SELECT count(*) c FROM files').get().c, 1);
+});
+
+test('a vanished mount or an empty folder that had files deletes nothing', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('A (2001).mkv');
+  s.put('Sub/B (2002).mkv');
+  await s.scanner.scan('l');
+  const away = join(s.dir, 'away');
+  renameSync(s.root, away);
+  let st = await s.scanner.scan('l');
+  assert.match(st.errors.join(), /library kept/);
+  mkdirSync(s.root); // the mountpoint is still there but empty
+  st = await s.scanner.scan('l');
+  assert.match(st.errors.join(), /no files found/);
+  assert.equal(s.pushes.at(-1).del.length, 0);
+  assert.equal(s.items.size, 2);
+  assert.equal(db(s).prepare('SELECT count(*) c FROM files').get().c, 2);
+  renameSync(away, join(s.dir, 'x'));
+  renameSync(join(s.dir, 'x'), s.root + '2');
+  rmSync(s.root, { recursive: true });
+  renameSync(s.root + '2', s.root);
+  st = await s.scanner.scan('l');
+  assert.deepEqual(st.errors, []);
+  assert.equal(s.items.size, 2);
+});
+
+test('an unreadable folder keeps the files that were in it', { skip: process.getuid?.() === 0 }, async (t) => {
+  const s = setup();
+  t.after(() => {
+    chmodSync(join(s.root, 'Locked'), 0o755);
+    s.done();
+  });
+  s.put('A (2001).mkv');
+  s.put('Locked/B (2002).mkv');
+  await s.scanner.scan('l');
+  chmodSync(join(s.root, 'Locked'), 0);
+  const st = await s.scanner.scan('l');
+  assert.match(st.errors.join(), /Locked: EACCES/);
+  assert.equal(s.items.size, 2);
+  assert.equal(s.pushes.at(-1).del.length, 0);
+});
+
+test('films in a folder that cannot be read keep their rating and labels', { skip: process.getuid?.() === 0 }, async (t) => {
+  const s = setup();
+  t.after(() => { chmodSync(join(s.root, 'Locked'), 0o755); s.done(); });
+  s.put('A (2001).mkv');
+  s.put('Locked/B (2002).mkv');
+  s.put('Locked/B (2002).nfo', '<movie><title>Bee</title><mpaa>R</mpaa><tag>grown-ups</tag></movie>');
+  s.put('Locked/B (2002)-poster.jpg');
+  await s.scanner.scan('l');
+  const id = s.byTitle('Bee').id;
+  const tag = db(s).prepare("SELECT tag FROM art WHERE iid = ? AND kind = 'poster'").get(id).tag;
+  chmodSync(join(s.root, 'Locked'), 0);
+  s.put('New (2003).mkv');
+  await s.scanner.scan('l');
+  assert.equal(s.items.size, 3);
+  assert.equal(s.items.get(id).rating, 'R');
+  assert.deepEqual(s.items.get(id).labels, ['grown-ups']);
+  assert.equal(db(s).prepare("SELECT tag FROM art WHERE iid = ? AND kind = 'poster'").get(id).tag, tag);
+});
+
+test('a film whose file changed and cannot be probed stays, and is looked at again', async (t) => {
+  let bad = false, asked = 0;
+  const s = setup('movie', { probe: async () => { asked++; if (bad) throw new Error('timed out'); return info(); } });
+  t.after(s.done);
+  const p = s.put('A (2001).mkv');
+  await s.scanner.scan('l');
+  bad = true;
+  appendFileSync(p, 'more');
+  const st = await s.scanner.scan('l');
+  assert.match(st.errors.join(), /timed out/);
+  assert.equal(s.items.size, 1);
+  bad = false;
+  assert.deepEqual((await s.scanner.scan('l')).errors, []);
+  assert.equal(asked, 3);
+});
+
+test('a disk that does not answer deletes nothing, holds two calls at most, and is read again later', async (t) => {
+  let hang = false, held = [], calls = 0;
+  const stat = (...a) => (hang ? (calls++, new Promise((r) => held.push(r)).then(() => fsp.stat(...a))) : fsp.stat(...a));
+  const s = setup('movie', { limit: 100, fs: { ...fsp, stat } });
+  const alive = setInterval(() => {}, 1000);
+  t.after(() => { clearInterval(alive); s.done(); });
+  for (let i = 0; i < 9; i++) s.put(`F${i} (2001).mkv`);
+  await s.scanner.scan('l');
+  assert.equal(s.items.size, 9);
+  hang = true;
+  for (let i = 0; i < 3; i++) assert.match((await s.scanner.scan('l')).errors.join(), /does not answer, library kept/);
+  assert.equal(s.items.size, 9);
+  assert.equal(calls, 2);
+  hang = false;
+  held.forEach((r) => r());
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual((await s.scanner.scan('l')).errors, []);
+});
+
+test('an agent that was installed anew gets the library and its films again', async (t) => {
+  let lost = false;
+  const s = setup('movie', { have: (s) => (lost ? false : (iid) => s.items.has(iid)) });
+  t.after(s.done);
+  s.put('A (2001).mkv');
+  await s.scanner.scan('l');
+  const n = s.pushes.length;
+  await s.scanner.scan('l');
+  assert.equal(s.pushes.length, n);
+  assert.equal(s.libs, undefined);
+  lost = true;
+  s.items.clear();
+  await s.scanner.scan('l');
+  assert.deepEqual(s.libs, [{ lid: 'l', library: { name: 'L', kind: 'movie' } }]);
+  assert.equal(s.items.size, 1);
+});
+
+test('films and shows whose names are only symbols stay apart', async (t) => {
+  for (const [kind, names] of [['movie', ['!!!.mkv', '???.mkv']], ['show', ['!!!/Season 1/S01E01.mkv', '???/Season 1/S01E01.mkv']]]) {
+    const s = setup(kind);
+    t.after(s.done);
+    names.forEach((n) => s.put(n));
+    await s.scanner.scan('l');
+    assert.equal([...s.items.values()].filter((i) => i.kind === kind).length, 2, kind);
+  }
+});
+
+test('links out of the folder are not followed, links inside are, and broken ones are ignored', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  const outside = join(s.dir, 'outside');
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'Secret (2000).mkv'), 'x');
+  s.put('Real/Real (2001).mkv');
+  symlinkSync(outside, join(s.root, 'Out'));
+  symlinkSync(join(outside, 'Secret (2000).mkv'), join(s.root, 'Link (2000).mkv'));
+  symlinkSync(join(s.root, 'Real'), join(s.root, 'Alias'));
+  symlinkSync(s.root, join(s.root, 'Real', 'Loop'));
+  symlinkSync(join(s.root, 'missing'), join(s.root, 'Broken.mkv'));
+  const st = await s.scanner.scan('l');
+  assert.deepEqual(st.errors.sort(), ['Link (2000).mkv', 'Out'].map((n) => `${n}: a link out of the library folder, not followed`));
+  assert.deepEqual([...s.items.values()].map((i) => i.title), ['Real']);
+  assert.equal(db(s).prepare('SELECT count(*) c FROM files').get().c, 1);
+});
+
+test('a file that fails to probe or changes during the scan is an error, not an item', async (t) => {
+  let moved = 0;
+  const s = setup('movie', {
+    probe: async (p) => {
+      if (p.includes('Bad')) throw new Error('moov atom not found');
+      if (p.includes('Moving') && !moved++) appendFileSync(p, 'more');
+      return info();
+    },
+  });
+  t.after(s.done);
+  s.put('Good (2001).mkv');
+  s.put('Bad (2002).mkv');
+  s.put('Moving (2003).mkv');
+  const st = await s.scanner.scan('l');
+  assert.deepEqual([...s.items.values()].map((i) => i.title), ['Good']);
+  assert.equal(st.errors.length, 2);
+  assert.match(st.errors.join(), /moov atom/);
+  assert.match(st.errors.join(), /changed while scanning/);
+  // they are tried again, and the moving one is stable now
+  await s.scanner.scan('l');
+  assert.deepEqual([...s.items.values()].map((i) => i.title).sort(), ['Good', 'Moving']);
+});
+
+test('at most four files are probed at once', async (t) => {
+  let now = 0;
+  let max = 0;
+  const s = setup('movie', {
+    probe: async () => {
+      max = Math.max(max, ++now);
+      await new Promise((r) => setTimeout(r, 5));
+      now--;
+      return info();
+    },
+  });
+  t.after(s.done);
+  for (let i = 0; i < 30; i++) s.put(`F${i} (2001).mkv`);
+  await s.scanner.scan('l');
+  assert.equal(max, 4);
+});
+
+test('metadata: NFO first, then embedded tags, then names', async (t) => {
+  const s = setup('movie', {
+    probe: async (p) => info(p.includes('Tagged') ? { tags: { title: 'Tag Title', date: '2004-01-01', description: 'from tags', genre: 'Drama; Comedy' } } : {}),
+  });
+  t.after(s.done);
+  s.put('Full (2001)/Full (2001).mkv');
+  s.put('Full (2001)/Full (2001).nfo', '<movie><title>Nfo Title</title><year>2002</year><mpaa>Rated R</mpaa><genre>Horror</genre><tag>gory</tag></movie>');
+  s.put('Tagged (2001).mkv');
+  s.put('Named (2005).mkv');
+  s.put('Wrong (2006).mkv');
+  s.put('Wrong (2006).nfo', '<tvshow><title>Not a movie</title></tvshow>');
+  s.put('Folder (2007)/movie.nfo', '<movie><title>Folder Nfo</title></movie>');
+  s.put('Folder (2007)/x.mkv');
+  await s.scanner.scan('l');
+  const full = s.byTitle('Nfo Title');
+  assert.deepEqual([full.year, full.rating, full.genres, full.labels], [2002, 'PG' && 'R', ['Horror'], ['gory']]);
+  const tagged = s.byTitle('Tag Title');
+  assert.deepEqual([tagged.year, tagged.summary, tagged.genres], [2004, 'from tags', ['Drama', 'Comedy']]);
+  assert.equal(s.byTitle('Named').year, 2005);
+  assert.ok(s.byTitle('Wrong'));
+  assert.ok(s.byTitle('Folder Nfo'));
+});
+
+test('the copies of a film or an episode have the strictest rating and all labels', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  const nfo = (r, ...tags) => `<movie><title>T</title><mpaa>${r}</mpaa>${tags.map((x) => `<tag>${x}</tag>`).join('')}</movie>`;
+  for (const [film, a, b] of [['A', nfo('PG-13', 'x'), nfo('NC-17', 'x', 'adult')], ['B', nfo('PG'), nfo('Unrated')], ['C', nfo('PG'), nfo('')], ['D', nfo('PG'), null]]) {
+    s.put(`${film} (2001) - 1.mkv`);
+    s.put(`${film} (2001) - 1.nfo`, a.replace('>T<', `>${film}<`));
+    s.put(`${film} (2001) - 2.mkv`);
+    if (b) s.put(`${film} (2001) - 2.nfo`, b);
+  }
+  await s.scanner.scan('l');
+  assert.equal(s.items.size, 4);
+  assert.deepEqual([s.byTitle('A').rating, s.byTitle('A').labels], ['NC-17', ['x', 'adult']]);
+  assert.equal(ageOf(s.byTitle('B').rating), null); // one part is unknown, so all of it is
+  assert.equal(s.byTitle('C').rating, 'PG');
+  assert.equal(s.byTitle('D').rating, 'PG');
+
+  const e = setup('show');
+  t.after(e.done);
+  const ep = (r) => `<episodedetails><title>E</title><mpaa>${r}</mpaa></episodedetails>`;
+  e.put('Show/Show S01E01 720p.mkv');
+  e.put('Show/Show S01E01 720p.nfo', ep('TV-PG'));
+  e.put('Show/Show S01E01 uncut.mkv');
+  e.put('Show/Show S01E01 uncut.nfo', ep('TV-MA'));
+  await e.scanner.scan('l');
+  assert.equal(e.byTitle('E').rating, 'TV-MA');
+});
+
+test('a folder with several films lends its name to none of the others, and they are as strict as its NFO', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  for (const n of ['Saga', 'Saga 2', 'Elsewhere']) s.put(`Saga (1999)/${n}.mkv`);
+  s.put('Saga (1999)/movie.nfo', '<movie><title>Saga</title><mpaa>G</mpaa></movie>');
+  s.put('Film (2001)/flm-cd1.mkv');
+  s.put('Film (2001)/flm-cd2.mkv');
+  s.put('Gore (2010)/Gore.mkv');
+  s.put('Gore (2010)/Gag Reel.mkv');
+  s.put('Gore (2010)/movie.nfo', '<movie><title>Gore</title><mpaa>R</mpaa><tag>gore</tag></movie>');
+  s.put('Gore (2010)/poster.jpg');
+  await s.scanner.scan('l');
+  assert.deepEqual([...s.items.values()].map((i) => [i.title, i.year, i.rating]).sort(),
+    [['Elsewhere', null, 'NR / G'], ['Film', 2001, null], ['Gag Reel', null, 'NR / R'], ['Gore', 2010, 'R'], ['Saga 2', null, 'NR / G'], ['Saga', 1999, 'G']]);
+  assert.equal(ageOf('NR / G'), null);
+  assert.deepEqual([s.byTitle('Gore').labels, s.byTitle('Gag Reel').labels], [['gore'], ['gore']]);
+  const poster = (n) => s.db.prepare("SELECT path FROM art WHERE iid = ? AND kind = 'poster'").get(s.byTitle(n).id).path;
+  assert.match(poster('Gore'), /poster\.jpg$/);
+  assert.match(poster('Gag Reel'), /^auto:/);
+});
+
+test('a library that is removed during its scan leaves nothing behind', async (t) => {
+  let s;
+  const drop = () => ['libraries', 'paths', 'files', 'pushed'].forEach((n) => s.db.prepare(`DELETE FROM ${n} WHERE lid = 'l'`).run());
+  s = setup('movie', { probe: async () => (drop(), info()) });
+  t.after(s.done);
+  s.put('A (2001).mkv');
+  const st = await s.scanner.scan('l');
+  assert.deepEqual(st.errors, []);
+  assert.equal(s.db.prepare('SELECT count(*) c FROM files').get().c, 0);
+  assert.equal(s.pushes.length, 0);
+});
+
+test('a folder that moves to another library brings its films there', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('a/A (2001).mkv');
+  s.put('b/B (2001).mkv');
+  await s.scanner.scan('l');
+  s.db.prepare("INSERT INTO libraries VALUES ('n', 'N', 'movie')").run();
+  s.db.prepare("DELETE FROM paths").run();
+  s.db.prepare("INSERT INTO paths VALUES ('n', ?), ('l', ?)").run(join(s.root, 'a'), join(s.root, 'b'));
+  await s.scanner.scan('n');
+  assert.ok([...s.items.values()].some((i) => i.title === 'A' && i.lib === 'n'));
+  await s.scanner.scan('l');
+  assert.deepEqual(s.db.prepare('SELECT f.lid, count(i.iid) n FROM files f LEFT JOIN file_items i ON i.file = f.id GROUP BY f.id ORDER BY f.lid').all().map((r) => [r.lid, r.n]), [['l', 1], ['n', 1]]);
+});
+
+test('artwork: files beside the media, with an automatic fallback', async (t) => {
+  const s = setup('show');
+  t.after(s.done);
+  s.put('Show/tvshow.nfo', '<tvshow><title>Show Name</title><plot>About</plot></tvshow>');
+  s.put('Show/poster.jpg', 'img');
+  s.put('Show/fanart.png', 'img');
+  s.put('Show/season01-poster.jpg', 'img');
+  s.put('Show/Season 1/Show - S01E01.mkv');
+  s.put('Show/Season 1/Show - S01E01-thumb.jpg', 'img');
+  s.put('Show/Season 2/Show - S02E01.mkv');
+  await s.scanner.scan('l');
+  const all = [...s.items.values()];
+  const show = s.byTitle('Show Name', 'show');
+  assert.equal(show.summary, 'About');
+  assert.deepEqual(Object.keys(show.art).sort(), ['backdrop', 'poster']);
+  const art = (iid, kind) => db(s).prepare('SELECT * FROM art WHERE iid = ? AND kind = ?').get(iid, kind);
+  assert.equal(art(show.id, 'poster').path, join(s.root, 'Show', 'poster.jpg'));
+  assert.match(show.art.poster, /^[0-9a-f]{12}$/);
+  const s1 = all.find((i) => i.title === 'Season 1');
+  assert.equal(art(s1.id, 'poster').path, join(s.root, 'Show', 'season01-poster.jpg'));
+  const e1 = all.find((i) => i.parent === s1.id);
+  assert.equal(art(e1.id, 'thumb').path, join(s.root, 'Show', 'Season 1', 'Show - S01E01-thumb.jpg'));
+  const s2 = all.find((i) => i.title === 'Season 2');
+  const e2 = all.find((i) => i.parent === s2.id);
+  assert.match(art(e2.id, 'thumb').path, /^auto:/);
+  assert.equal(s2.art.poster, e2.art.thumb);
+});
+
+test('subtitle files beside a video are recorded', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('Film (2001)/Film (2001).mkv');
+  s.put('Film (2001)/Film (2001).en.srt');
+  s.put('Film (2001)/Film (2001).deu.forced.ass');
+  s.put('Film (2001)/Other.srt');
+  await s.scanner.scan('l');
+  const subs = JSON.parse(db(s).prepare('SELECT subs FROM files').get().subs);
+  assert.deepEqual(subs.map((x) => [x.path, x.lang, x.forced, x.kind]), [['Film (2001).deu.forced.ass', 'deu', true, 'text'], ['Film (2001).en.srt', 'en', false, 'text']]);
+});
+
+test('a pushed list has at most 200 items a poke', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  for (let i = 0; i < 450; i++) s.put(`F${i} (2001).mkv`);
+  await s.scanner.scan('l');
+  assert.deepEqual(s.pushes.map((p) => p.set.length), [200, 200, 50]);
+});
+
+test('a scan with nothing new also tells that it began', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scanner.scan('l');
+  const seen = [];
+  s.scanner.on('scan', (e) => seen.push([e.running, e.lid]));
+  await s.scanner.scan('l');
+  assert.deepEqual(seen, [[true, 'l'], [false, 'l']]);
+});
+
+test('stop ends a running scan and refuses new ones', async (t) => {
+  const s = setup('movie', { probe: async () => (await new Promise((r) => setTimeout(r, 20)), info()) });
+  t.after(s.done);
+  for (let i = 0; i < 100; i++) s.put(`F${i} (2001).mkv`);
+  const p = s.scanner.scan('l');
+  await new Promise((r) => setTimeout(r, 50));
+  await s.scanner.stop();
+  const st = await p;
+  assert.equal(st.running, false);
+  assert.equal(s.pushes.length, 0);
+  assert.equal(s.scanner.status().running, false);
+});
+
+test('5000 files scan in seconds, and a rescan is quick', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  for (let d = 0; d < 50; d++) for (let i = 0; i < 100; i++) s.put(`Dir${d}/Film ${d}-${i} (${1950 + (i % 70)}).mkv`, '');
+  let t0 = Date.now();
+  let st = await s.scanner.scan('l');
+  const first = Date.now() - t0;
+  assert.deepEqual(st.errors, []);
+  assert.equal(s.items.size, 5000);
+  t0 = Date.now();
+  const pushes = s.pushes.length;
+  await s.scanner.scan('l');
+  const second = Date.now() - t0;
+  assert.equal(s.pushes.length, pushes);
+  assert.ok(first < 10000, `first scan ${first} ms`);
+  assert.ok(second < 3000, `rescan ${second} ms`);
+});
+
+test('added is when a file was first seen, and a show takes its newest episode', async (t) => {
+  const s = setup('show');
+  t.after(s.done);
+  const old = new Date('2001-02-03T00:00:00Z');
+  const a = s.put('Show/Season 1/Show S01E01.mkv');
+  utimesSync(a, old, old);
+  await s.scanner.scan('l');
+  assert.equal(s.byTitle('Show', 'show').added, old.getTime()); // a first scan uses the file time
+  const before = Date.now();
+  const b = s.put('Show/Season 1/Show S01E02.mkv');
+  utimesSync(b, old, old); // an old file that is only now copied in
+  await s.scanner.scan('l');
+  assert.equal(s.byTitle('Episode 1').added, old.getTime());
+  assert.ok(s.byTitle('Episode 2').added >= before);
+  assert.equal(s.byTitle('Season 1').added, s.byTitle('Episode 2').added);
+  assert.equal(s.byTitle('Show', 'show').added, s.byTitle('Episode 2').added);
+});
+
+test('a file that moves keeps the date it was added', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  const old = new Date('2001-02-03T00:00:00Z');
+  const from = s.put('Harbor Lights (2001).mkv');
+  utimesSync(from, old, old);
+  await s.scanner.scan('l');
+  rmSync(from);
+  utimesSync(s.put('Harbor Lights (2001)/Harbor Lights (2001).mkv'), old, old);
+  await s.scanner.scan('l');
+  assert.equal(s.byTitle('Harbor Lights').added, old.getTime());
+});
+
+test('a file dated before 1970 counts as added at 0, since the ship takes no negative number', async (t) => {
+  const old = new Date('1965-02-03T00:00:00Z');
+  for (const [s, f, title] of [[setup(), 'Harbor Lights (1965).mkv', 'Harbor Lights'], [music(), 'Ann/One/01 Song.flac', 'Song']]) {
+    t.after(s.done);
+    utimesSync(s.put(f), old, old);
+    await s.scanner.scan('l');
+    assert.equal(s.byTitle(title).added, 0);
+    assert.ok([...s.items.values()].every((i) => i.added >= 0));
+  }
+});
+
+test('a first scan that was cut off, and a folder that was away for a while, do not make old films new', async (t) => {
+  const old = new Date('2005-01-01T00:00:00Z');
+  let n = 0, s;
+  const probe = async () => { if (++n === 150) s.scanner.stop(); return info(); };
+  s = setup('movie', { probe });
+  t.after(s.done);
+  for (let i = 0; i < 300; i++) utimesSync(s.put(`${i % 2 ? 'A' : 'B'}/Film ${i} (1950).mkv`, 'x'.repeat(i + 1)), old, old);
+  await s.scanner.scan('l').catch(() => {});
+  assert.ok(s.db.prepare('SELECT count(*) AS n FROM files').get().n < 300);
+  // the gateway starts again
+  const items = new Map();
+  const two = new Scanner({
+    db: s.db, probe: async () => info(), keyframes: async () => [0],
+    push: async (a) => { if (!a.library) { a.set.forEach((i) => items.set(i.id, i)); a.del.forEach((i) => items.delete(i)); } },
+  });
+  const dates = () => [...new Set([...items.values()].map((i) => i.added))];
+  await two.scan('l');
+  assert.equal(items.size, 300);
+  assert.deepEqual(dates(), [old.getTime()]);
+  renameSync(join(s.root, 'B'), join(s.dir, 'away'));
+  await two.scan('l');
+  assert.equal(items.size, 150);
+  renameSync(join(s.dir, 'away'), join(s.root, 'B'));
+  await two.scan('l');
+  assert.equal(items.size, 300);
+  assert.deepEqual(dates(), [old.getTime()]);
+  // a better copy under another name is the same film
+  rmSync(join(s.root, 'A/Film 1 (1950).mkv'));
+  s.put('A/Film 1 (1950) 2160p.mkv', 'better'.repeat(200));
+  await two.scan('l');
+  assert.equal(items.size, 300);
+  assert.deepEqual(dates(), [old.getTime()]);
+  // what comes after that is new
+  utimesSync(s.put('A/Late (1950).mkv', 'late'.repeat(200)), old, old);
+  await two.scan('l');
+  assert.ok([...items.values()].find((i) => i.title === 'Late').added > old.getTime());
+});
+
+test('accents are dropped from sort keys and ids, not split into words', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('Amélie (2001).mkv');
+  await s.scanner.scan('l');
+  assert.equal(s.byTitle('Amélie').sort, 'amelie');
+});
+
+test('a keyframe probe that runs out of time is killed, and the file is still offered', async (t) => {
+  let killed = 0;
+  const s = setup('movie', {
+    limit: 40,
+    keyframes: (p, i, sig) => new Promise((_, rej) => sig.addEventListener('abort', () => { killed++; rej(new Error('aborted')); })),
+  });
+  t.after(s.done);
+  s.put('Film (2001).mkv');
+  const st = await s.scanner.scan('l');
+  assert.equal(killed, 1);
+  assert.deepEqual(st.errors, []);
+  assert.equal(s.byTitle('Film').duration, 90000);
+  assert.equal(s.db.prepare('SELECT keyframes, error FROM files').get().keyframes, null); // so it is transcoded, and not tried again
+  await s.scanner.scan('l');
+  assert.equal(killed, 1);
+});
+
+test('a probe that runs out of time is told to stop', async (t) => {
+  let sig;
+  const s = setup('movie', { limit: 40, probe: (p, x) => { sig = x; return new Promise(() => {}); } });
+  t.after(s.done);
+  s.put('Film (2001).mkv');
+  const st = await s.scanner.scan('l');
+  assert.ok(sig.aborted);
+  assert.match(st.errors[0], /timed out/);
+});
+
+// ---------- music ----------
+// tags: relative path -> tags of that file. A test changes the map and the file to rescan.
+function music(tags = {}, extra = {}) {
+  const s = setup('music', {
+    probe: async (p) => {
+      const rel = p.slice(s.root.length + 1);
+      return { container: 'flac', duration: 24000, size: 0, bitrate: 0, video: null, audio: [{ index: 0, codec: 'flac', channels: 2 }], subs: [], chapters: [], tags: tags[rel], ...extra[rel] };
+    },
+    keyframes: async () => { throw new Error('music has no keyframes'); },
+  });
+  s.tags = tags;
+  s.of = (kind) => [...s.items.values()].filter((i) => i.kind === kind);
+  s.kids = (i) => [...s.items.values()].filter((k) => k.parent === i.id).sort((a, b) => (a.sort < b.sort ? -1 : 1));
+  return s;
+}
+
+test('music from the path alone: artist, album, two discs, order', async (t) => {
+  const s = music();
+  t.after(s.done);
+  s.put('Aurora/Glass (2019)/CD2/01 - Wind.flac');
+  s.put('Aurora/Glass (2019)/CD1/02 - Shadow.flac');
+  s.put('Aurora/Glass (2019)/CD1/01 - Light.flac');
+  s.put('Aurora/Glass (2019)/cover.jpg');
+  s.put('Aurora/Glass (2019)/movie.mkv');
+  const st = await s.scanner.scan('l');
+  assert.deepEqual(st.errors, []);
+  const [ar] = s.of('artist');
+  const [al] = s.of('album');
+  assert.equal(s.items.size, 5);
+  assert.deepEqual([ar.title, ar.parent, ar.index, ar.height, ar.lib], ['Aurora', null, null, 0, 'l']);
+  assert.deepEqual([al.title, al.year, al.parent, al.index, al.sort, al.duration, al.height], ['Glass', 2019, ar.id, null, '2019 glass', 72000, 0]);
+  const ts = s.kids(al);
+  assert.deepEqual(ts.map((x) => [x.title, x.index, x.duration]), [['Light', 1, 24000], ['Shadow', 2, 24000], ['Wind', 1, 24000]]);
+  assert.match(ts[0].sort, /^0001 0001 /);
+  assert.match(ts[2].sort, /^0002 0001 /);
+  assert.deepEqual(ts.map((x) => x.kind), ['track', 'track', 'track']);
+  assert.ok(al.art.poster && ar.art.poster === al.art.poster);
+  assert.deepEqual(ts[0].art, {});
+  // parents come before children in a push
+  assert.deepEqual(s.pushes[0].set.map((i) => i.kind), ['artist', 'album', 'track', 'track', 'track']);
+  assert.equal(s.db.prepare('SELECT count(*) c FROM file_items').get().c, 3);
+});
+
+test('tags win over the path, and bad tags are tamed', async (t) => {
+  const s = music({
+    'x/y/01.flac': { title: 'T\u0007it\nle', artist: 'Ann', albumArtist: 'Ann', album: 'Real Album', track: '3/12', disc: '2/2', date: '2001-05-04', genre: 'Rock; Pop', publisher: 'Lab' },
+    'x/y/02.flac': { title: 'Z'.repeat(5000), artist: 'Ann', albumArtist: 'Ann', album: 'Real Album', track: '99999999999', disc: 'junk', date: 'unknown' },
+    'x/y/03.flac': { artist: 'Ann', album: 'Real Album', track: 'abc' },
+  });
+  t.after(s.done);
+  s.put('x/y/01.flac');
+  s.put('x/y/02.flac');
+  s.put('x/y/03.flac');
+  assert.deepEqual((await s.scanner.scan('l')).errors, []);
+  const al = s.of('album')[0];
+  assert.deepEqual([s.of('artist')[0].title, al.title, al.year, al.studio, al.genres], ['Ann', 'Real Album', 2001, 'Lab', ['Rock', 'Pop']]);
+  const ts = Object.fromEntries(s.kids(al).map((x) => [x.title.slice(0, 5), x]));
+  assert.equal(ts['T it ']?.index, 3);
+  assert.match(ts['T it '].sort, /^0002 0003 /);
+  assert.equal(ts.ZZZZZ.title.length, 200);
+  assert.equal(ts.ZZZZZ.index, 2); // the number in the tag is too big, so the file name's is used
+  assert.match(ts.ZZZZZ.sort, /^0001 0002 /);
+  assert.equal(ts['03'].index, 3); // the title and number come from the file name when the tag is junk
+});
+
+test('ids are stable, and a change in another album does not move them', async (t) => {
+  const s = music({
+    'A/One/01.flac': { title: 'a1', artist: 'A', album: 'One', track: '1' },
+    'B/Two/01.flac': { title: 'b1', artist: 'B', album: 'Two', track: '1' },
+  });
+  t.after(s.done);
+  s.put('A/One/01.flac');
+  s.put('B/Two/01.flac');
+  await s.scanner.scan('l');
+  const before = new Map([...s.items].map(([k, v]) => [v.title, k]));
+  s.pushes.length = 0;
+  await s.scanner.scan('l');
+  assert.equal(s.pushes.length, 0); // nothing changed, nothing sent
+  s.tags['B/Two/01.flac'] = { title: 'b1', artist: 'Other', album: 'Two', track: '1', date: '1990' };
+  s.put('B/Two/01.flac', 'changed');
+  await s.scanner.scan('l');
+  for (const k of ['A', 'One', 'a1']) assert.equal(s.byTitle(k)?.id, before.get(k));
+  assert.equal(s.byTitle('B'), undefined); // the artist of the album moved
+  assert.equal(s.byTitle('Other', 'artist').kind, 'artist');
+});
+
+test('one title by two artists, a compilation, and the album artist', async (t) => {
+  const s = music({
+    'p/Hits/01.flac': { title: 'p1', artist: 'Pat', album: 'Hits' },
+    'q/Hits/01.flac': { title: 'q1', artist: 'Quin', album: 'Hits' },
+    'v/Mix/01.flac': { title: 'm1', artist: 'Pat', album: 'Mix' },
+    'v/Mix/02.flac': { title: 'm2', artist: 'Quin', album: 'Mix' },
+    'w/Duets/01.flac': { title: 'd1', artist: 'Pat', albumArtist: 'Wen', album: 'Duets' },
+    'w/Duets/02.flac': { title: 'd2', artist: 'Wen', album: 'Duets' },
+  });
+  t.after(s.done);
+  for (const k of Object.keys(s.tags)) s.put(k);
+  await s.scanner.scan('l');
+  const hits = s.of('album').filter((a) => a.title === 'Hits');
+  assert.equal(hits.length, 2);
+  assert.notEqual(hits[0].id, hits[1].id);
+  assert.notEqual(hits[0].parent, hits[1].parent);
+  const mix = s.byTitle('Mix');
+  assert.equal(s.items.get(mix.parent).title, 'Various Artists');
+  assert.deepEqual(s.byTitle('m1').people, [{ name: 'Pat', role: '', job: 'artist' }]);
+  assert.equal(s.items.get(s.byTitle('Duets').parent).title, 'Wen');
+  assert.deepEqual(s.byTitle('d1').people, [{ name: 'Pat', role: '', job: 'artist' }]);
+  assert.deepEqual(s.byTitle('d2').people, []);
+  assert.deepEqual(s.byTitle('p1').people, []);
+});
+
+test('two songs with one number stay two, and two files of one song are one', async (t) => {
+  const s = music({
+    'a/b/01 - Same.flac': { title: 'Same', artist: 'A', album: 'B', track: '1' },
+    'a/b/01 - Other.flac': { title: 'Other', artist: 'A', album: 'B', track: '1' },
+    'a/b/01 - Same.mp3': { title: 'Same', artist: 'A', album: 'B', track: '1' },
+  });
+  t.after(s.done);
+  for (const k of Object.keys(s.tags)) s.put(k);
+  await s.scanner.scan('l');
+  assert.deepEqual(s.of('track').map((x) => x.title).sort(), ['Other', 'Same']);
+  const same = s.byTitle('Same');
+  assert.equal(s.db.prepare('SELECT count(*) c FROM file_items WHERE iid = ?').get(same.id).c, 2);
+});
+
+test('a file with nothing is filed, never lost', async (t) => {
+  const s = music();
+  t.after(s.done);
+  s.put('Untagged.wav');
+  s.put('Sample.mp3');
+  s.put('Other/Extras/Song.mp3');
+  await s.scanner.scan('l');
+  assert.deepEqual(s.of('artist').map((x) => x.title).sort(), ['Other', 'Unknown Artist']);
+  assert.deepEqual(s.of('album').map((x) => x.title).sort(), ['Extras', 'Unknown Album']);
+  assert.deepEqual(s.of('track').map((x) => x.title).sort(), ['Sample', 'Song', 'Untagged']);
+});
+
+test('a file that changes album, and the last track, take the empty album and artist with them', async (t) => {
+  const s = music({
+    'a/b/01.flac': { title: 't1', artist: 'A', album: 'B', track: '1' },
+    'a/b/02.flac': { title: 't2', artist: 'A', album: 'B', track: '2' },
+  });
+  t.after(s.done);
+  s.put('a/b/01.flac');
+  const two = s.put('a/b/02.flac');
+  await s.scanner.scan('l');
+  s.tags['a/b/02.flac'] = { title: 't2', artist: 'C', album: 'D', track: '2' };
+  s.put('a/b/02.flac', 'moved');
+  await s.scanner.scan('l');
+  assert.deepEqual(s.of('album').map((x) => x.title).sort(), ['B', 'D']);
+  assert.equal(s.items.get(s.byTitle('t2').parent).title, 'D');
+  assert.equal(s.kids(s.byTitle('B')).length, 1);
+  rmSync(two);
+  rmSync(join(s.root, 'a/b/01.flac'));
+  s.put('keep.mp3');
+  await s.scanner.scan('l');
+  assert.deepEqual([...s.items.values()].map((x) => x.kind).sort(), ['album', 'artist', 'track']);
+  assert.equal(s.byTitle('keep').kind, 'track');
+  assert.equal(s.db.prepare('SELECT count(*) c FROM pushed').get().c, 3);
+});
+
+test('pictures: beside the files, inside the first track, and none to make up', async (t) => {
+  const s = music({
+    'Ann/One/01.flac': { title: 'a', artist: 'Ann', album: 'One', date: '2000' },
+    'Ann/Two/01.flac': { title: 'b', artist: 'Ann', album: 'Two', date: '2010' },
+    'Ann/Three/01.flac': { title: 'c', artist: 'Ann', album: 'Three', date: '2020' },
+    'Bob/Solo/01.flac': { title: 'd', artist: 'Bob', album: 'Solo' },
+  }, { 'Ann/One/01.flac': { picture: true }, 'Ann/Two/01.flac': { picture: true }, 'Ann/Two/02.flac': { picture: true } });
+  t.after(s.done);
+  for (const k of Object.keys(s.tags)) s.put(k);
+  s.put('Ann/One/folder.jpg');
+  s.put('Ann/Two/FRONT.PNG', 'png');
+  await s.scanner.scan('l');
+  const art = (iid) => s.db.prepare('SELECT path FROM art WHERE iid = ?').all(iid).map((r) => r.path.slice(s.root.length));
+  assert.deepEqual(art(s.byTitle('One').id), ['/Ann/One/folder.jpg']);
+  assert.deepEqual(art(s.byTitle('Two').id), ['/Ann/Two/FRONT.PNG']);
+  assert.deepEqual(art(s.byTitle('Three').id), []);
+  assert.deepEqual(s.byTitle('Three').art, {});
+  assert.deepEqual(art(s.byTitle('Solo').id), []);
+  assert.equal(s.byTitle('Ann').art.poster, s.byTitle('Two').art.poster); // the newest album that has a picture
+  assert.deepEqual(s.byTitle('Bob').art, {});
+  // inside the file, only when the probe saw one
+  const s2 = music({ 'a/b/01.flac': { title: 't', artist: 'a', album: 'b' } }, { 'a/b/01.flac': { picture: true } });
+  t.after(s2.done);
+  s2.put('a/b/01.flac');
+  s2.put('cover.jpg'); // the library root is not an album folder
+  await s2.scanner.scan('l');
+  assert.match(s2.db.prepare('SELECT path FROM art WHERE iid = ?').get(s2.byTitle('b').id).path, /^auto:.*01\.flac$/);
+});
+
+test('an artist folder holds the artist picture, and an album.nfo can rate the album', async (t) => {
+  const s = music({ 'Ann/One (1999)/01.flac': { title: 'a', artist: 'Ann', album: 'One' } });
+  t.after(s.done);
+  s.put('Ann/One (1999)/01.flac');
+  s.put('Ann/artist.jpg');
+  s.put('Ann/One (1999)/album.nfo', '<album><title>One</title><mpaa>R</mpaa></album>');
+  await s.scanner.scan('l');
+  assert.equal(s.db.prepare('SELECT path FROM art WHERE iid = ?').get(s.byTitle('Ann').id).path, join(s.root, 'Ann/artist.jpg'));
+  assert.equal(s.byTitle('One').rating, 'R');
+  assert.equal(s.byTitle('a').rating, null);
+  assert.equal(s.byTitle('Ann').rating, null);
+});
+
+test('music libraries skip video, film libraries skip sound', async (t) => {
+  const s = music();
+  t.after(s.done);
+  s.put('Film (2001).mkv');
+  s.put('A/B/01 - x.opus');
+  await s.scanner.scan('l');
+  assert.deepEqual(s.of('track').map((x) => x.title), ['x']);
+  assert.equal(s.items.size, 3);
+  const f = setup();
+  t.after(f.done);
+  f.put('Song.flac');
+  f.put('Film (2001).mkv');
+  await f.scanner.scan('l');
+  assert.deepEqual([...f.items.values()].map((x) => x.title), ['Film']);
+});
+
+test('a music file with moving pictures is sound, one with no sound is an error, and a cut title is whole text', async (t) => {
+  const video = { index: 0, codec: 'h264', width: 178, height: 100 };
+  const s = music({ 'A/B/01.m4b': { title: `${'x'.repeat(199)}\u{1F3B5}` } }, { 'A/B/01.m4b': { video }, 'A/B/02.m4a': { video, audio: [] } });
+  t.after(s.done);
+  s.put('A/B/01.m4b');
+  s.put('A/B/02.m4a');
+  const st = await s.scanner.scan('l');
+  assert.equal(st.errors.length, 1);
+  assert.match(st.errors[0], /02\.m4a: no sound/);
+  assert.equal(JSON.parse(s.db.prepare("SELECT info FROM files WHERE path LIKE '%01.m4b'").get().info).video, null);
+  assert.equal(s.of('track').length, 1);
+  assert.ok(s.of('track')[0].title.isWellFormed());
+});
+
+test('names that are only symbols stay apart', async (t) => {
+  const s = music({
+    'x/a/01.flac': { title: '1', artist: '!!!', album: '???', albumArtist: '!!!' },
+    'x/b/01.flac': { title: '2', artist: '÷', album: '???', albumArtist: '÷' },
+  });
+  t.after(s.done);
+  for (const k of Object.keys(s.tags)) s.put(k);
+  await s.scanner.scan('l');
+  assert.equal(s.of('artist').length, 2);
+  assert.equal(s.of('album').length, 2);
+});
+
+test('a scan that failed outside a library does not end the later ones', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('Film (2000).mkv');
+  s.scanner.once('scan', () => { throw new Error('database is locked'); });
+  await assert.rejects(s.scanner.scan());
+  await s.scanner.scan();
+  assert.equal(s.items.size, 1);
+});

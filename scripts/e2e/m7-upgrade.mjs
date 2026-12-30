@@ -1,0 +1,74 @@
+// M7 gate: the state of every committed agent version loads in this one, on a
+// real ship. Resets ~dur (fleet set kinora) before each. Needs no browser.
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ROOT, Gateway, addLibraries, report, sleep, until } from './lib.mjs'
+
+const FLEET = process.env.FLEET || join(homedir(), 'software/personal/hoon-development/fleet/fleet')
+const fleet = (...a) => execFileSync(FLEET, a, { env: { ...process.env, FLEET_WHO: 'kinora-loop' }, stdio: 'ignore', timeout: 300000 })
+const sh = (cmd, env = {}) => execFileSync('bash', ['-c', cmd], { cwd: ROOT, env: { ...process.env, ...env }, timeout: 300000 }).toString()
+const LIMITS = { libs: null, items: [], age: 13, unrated: false, allow: [], block: ['horror'], downloads: false, height: 1080, streams: 2, until: null }
+const r = report()
+
+// Every version of the build branch whose agent builds, oldest first. The
+// types and libraries came in by themselves, so a few versions between do not.
+const has = (h, f) => { try { sh(`git cat-file -e ${h}:${f} 2>/dev/null`); return true } catch { return false } }
+const commits = sh('git log --first-parent -m --reverse --format="%h %s" --name-only -- desk/app/kinora.hoon desk/sur/kinora.hoon desk/lib').split('\n')
+  .filter(l => /^[0-9a-f]{7} /.test(l)).map(l => [l.slice(0, 7), l.slice(8)])
+  .filter(([h], i, all) => all.findIndex(x => x[0] === h) === i && (i === 0 || (has(h, 'desk/lib/kinora-json.hoon') && /state-[1-9]/.test(sh(`git show ${h}:desk/app/kinora.hoon`)))))
+// What the owner can see of the state, without what changes by itself.
+const look = async c => {
+  const items = (await c.get('/api/items?limit=100')).items
+  return {
+    libs: await c.get('/api/admin/libraries'), profiles: await c.get('/api/admin/profiles'), shares: await c.get('/api/admin/shares'),
+    lists: await c.get('/api/lists'), history: (await c.get('/api/history')).map(h => [h.at, h.done, h.item.ref]),
+    items: items.map(i => [i.ref, i.title, i.watch, i.later, i.rating]),
+  }
+}
+// Everything the old version had must be the same now. A new version may add fields.
+const differ = (was, is, at = '') => {
+  if (!was || typeof was !== 'object') return was === is ? null : `${at}: ${JSON.stringify(was)} | ${JSON.stringify(is)}`
+  if (!is || typeof is !== 'object' || Array.isArray(was) && was.length !== is.length) return `${at}: ${JSON.stringify(was)?.slice(0, 200)} | ${JSON.stringify(is)?.slice(0, 200)}`
+  for (const k of Object.keys(was)) { const d = differ(was[k], is[k], `${at}.${k}`); if (d) return d }
+  return null
+}
+
+for (const [hash, subject] of commits) await r.check(`${hash} ${subject}`, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kinora-old-')), gw = new Gateway('dur')
+  try {
+    sh(`git archive ${hash} desk | tar -x -C "${dir}"`)
+    fleet('reset', 'kinora')
+    // the snapshot has a folder that the ship has not mounted, and a commit there aborts Vere
+    rmSync(join(homedir(), 'fleet/piers/dur/kinora'), { recursive: true, force: true })
+    await until('the ship', async () => (await fetch('http://127.0.0.1:8175/~/login')).ok, 60000)
+    if (hash === commits[0][0]) {
+      sh('scripts/deploy.sh dur', { DESK: join(dir, 'desk') }); sh('scripts/deploy.sh dur')
+      await gw.start({ fresh: true }); const c = await gw.owner()
+      const p = await c.get('/api/admin/profiles')
+      if (p.length !== 1) throw new Error(`${p.length} profiles`)
+      return 'no films then, starts clean'
+    }
+    sh('scripts/deploy.sh dur', { DESK: join(dir, 'desk') })
+    await gw.start({ fresh: true })
+    let c = await gw.owner()
+    const items = await addLibraries(c)
+    await c.post('/api/admin/profiles', { name: 'Kid', color: '#7c8aa5', limits: LIMITS, pin: null })
+    await c.put('/api/admin/shares/~pel', { limits: LIMITS, comet: false })
+    await c.post('/api/watched', { refs: [items[0].ref, items[1].ref], done: true })
+    await c.post('/api/later', { ref: items[2].ref, on: true })
+    await c.put('/api/lists/one', { name: 'One', items: [items[3].ref, items[4].ref] })
+    await sleep(1500)
+    const was = await look(c)
+    const all = JSON.stringify(was); if (!/Kid/.test(all) || !/One/.test(all) || !/~pel/.test(all)) throw new Error('the old agent did not take it all')
+    await gw.stop()
+    sh('scripts/deploy.sh dur')
+    await gw.start(); await until('the ship is read', async () => (await c.get('/api/me')).state === 'ok' && (await c.get('/api/items?limit=100')).total === items.length)
+    const is = await look(c)
+    const d = differ(was, is); if (d) throw new Error(`differs at ${d}`)
+    return `${items.length} titles, profile, share, list and history are the same`
+  } finally { await gw.stop(); rmSync(dir, { recursive: true, force: true }) }
+})
+fleet('down', 'kinora')
+process.exit(r.done())

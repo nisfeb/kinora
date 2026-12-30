@@ -1,0 +1,297 @@
+// The owner's routes of the mock gateway (docs/API.md, "Owner only").
+// They check input as strictly as gateway/routes/admin.js: the limits come
+// from that very file, and the other checks are copied from it. A route that
+// the real gateway would refuse with 400, 404 or 409 is refused here too.
+import { limits as realLimits } from '../../gateway/routes/admin.js'
+
+const SHIP = /^~[a-z]+(--?[a-z]+)*$/
+const IID = /^[a-z0-9_]{8,32}$/ // the invented music ids have underscores // as in the gateway: some invented ids of the mock catalog are too short to edit
+const ID = /^[a-z0-9-]{1,32}$/
+const DEVICE = /^[A-Za-z0-9_-]{1,64}$/
+const CODE = /^[A-Za-z0-9]{6}$/
+const ENCODERS = ['auto', 'nvenc', 'vaapi', 'libx264']
+const NOTHING = { libs: [], items: [], age: null, unrated: false, allow: [], block: [], downloads: false, height: null, streams: null, until: null }
+const err = (status, error, message) => Object.assign(new Error(message), { status, error })
+const bad = m => err(400, 'bad-request', m)
+const own = (o, k) => Object.hasOwn(o, k)
+const obj = b => { if (!b || typeof b !== 'object' || Array.isArray(b)) throw err(400, 'bad-request', 'The body must be an object.'); return b }
+const str = (v, what, min, max) => { if (typeof v !== 'string' || v.trim().length < min || v.length > max) throw bad(`${what} is not valid.`); return v.trim() }
+const list = (v, what, max, ok) => { if (!Array.isArray(v) || v.length > max || !v.every(ok)) throw bad(`${what} is not valid.`); return [...new Set(v)] }
+const flag = (v, what) => { if (typeof v !== 'boolean') throw bad(`${what} must be true or false.`); return v }
+const span = (v, what, min, max) => { if (!Number.isInteger(v) || v < min || v > max) throw bad(`${what} is not valid.`); return v }
+const int = (v, def, min, max) => { if (v === undefined || v === '') return def; const n = Number(v); if (!Number.isInteger(n) || n < min || n > max) throw bad('A number is out of range.'); return n }
+const limits = (v, base) => { try { return realLimits(v, base) } catch (e) { throw err(e.status || 400, e.error || 'bad-request', e.message) } }
+const slug = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24)
+const colour = c => { if (typeof c !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(c)) throw bad('color is #rrggbb.'); return c.toLowerCase() }
+
+// An invented disk, so the folder picker has something to show.
+const TREE = {
+  '/': ['home', 'media', 'mnt'],
+  '/home': ['sam'], '/home/sam': ['Videos', 'Downloads'],
+  '/media': ['films', 'tv', 'home-videos', 'music'],
+  '/media/films': ['Action', 'Drama', 'Kids'], '/media/music': ['Folk', 'Pop'], '/media/tv': ['Harbor Lights', 'The Long Winter'],
+  '/mnt': ['usb'],
+}
+const AGE = { G: 0, 'TV-Y': 0, PG: 8, 'TV-PG': 8, 'PG-13': 13, 'TV-14': 14, R: 17, 'TV-MA': 17 }
+
+export function makeAdmin(S) {
+  const { ship, items, profiles, pins, devices, pairs, sessions, meta } = S
+  const libs = [
+    { lid: 'movies', name: 'Movies', kind: 'movie', paths: ['/media/films'] },
+    { lid: 'shows', name: 'Shows', kind: 'show', paths: ['/media/tv'] },
+  ]
+  S.libs = libs
+  const shares = new Map([['~bus', { limits: { ...NOTHING, libs: ['~fed:movies'], age: 13, block: ['gore'] }, accepted: true, comet: false, since: 1766000000000 }]])
+  const friends = new Map([
+    ['~pel', { ship: '~pel', state: 'live', libraries: 1, items: 3, downloads: false, height: null, since: 1765000000000 }],
+    ['~nec', { ship: '~nec', state: 'invited', libraries: 2, items: 40, downloads: true, height: 1080, since: 1766500000000 }],
+  ])
+  const friendStreams = [{ ship: '~bus', sid: 's1', iid: 'lantern', what: 'play', since: Date.now() - 600000, last: Date.now() - 20000 }]
+  const settings = { cacheGiB: 20, encoder: 'auto', tmdb: false }
+  const scan = { running: false, lid: null, seen: 0, total: 0, errors: [] }
+  let timer = null
+
+  const real = p => TREE[p] ?? null
+  const dirOf = p => {
+    const k = p.replace(/\/+$/, '') || '/'
+    const at = k.lastIndexOf('/')
+    return k === '/' || own(TREE, k) || TREE[k.slice(0, at) || '/']?.includes(k.slice(at + 1)) ? k : null
+  }
+  const libOut = l => ({ lid: l.lid, name: l.name, kind: l.kind, paths: [...l.paths].sort() })
+  const dirs = (v, lid) => {
+    const given = list(v, 'paths', 20, p => typeof p === 'string' && p.length < 4096 && !p.includes('\0') && p.startsWith('/'))
+    if (!given.length) throw bad('Give at least one folder.')
+    const out = new Set()
+    for (const p of given) {
+      const k = dirOf(p)
+      if (!k) throw bad('One of the folders is not a folder.')
+      if (libs.some(l => l.lid !== (lid ?? '') && l.paths.includes(k))) throw err(409, 'conflict', 'A folder is already in another library.')
+      out.add(k)
+    }
+    return [...out]
+  }
+  const libRow = lid => libs.find(l => l.lid === lid)
+
+  function startScan(b) {
+    const o = b === undefined || b === null ? {} : obj(b)
+    let lid = null
+    if (o.lid !== undefined && o.lid !== null) {
+      if (typeof o.lid !== 'string' || !ID.test(o.lid) || !libRow(o.lid)) throw err(404, 'missing', 'No such library.')
+      lid = o.lid
+    }
+    if (scan.running) throw err(409, 'busy', 'A scan is already running.')
+    Object.assign(scan, { running: true, lid, seen: 0, total: 20, errors: [] })
+    S.emit('scan', { ...scan, errors: [...scan.errors] })
+    timer = setInterval(() => {
+      scan.seen += 4
+      if (scan.seen === 8 && !lid) scan.errors.push('Extras/clip.mkv: moov atom not found')
+      if (scan.seen >= scan.total) { scan.running = false; clearInterval(timer) }
+      S.emit('scan', { ...scan, errors: [...scan.errors] })
+      if (!scan.running) S.emit('library')
+    }, S.scanMs ?? 400)
+    return { ...scan, errors: [...scan.errors] }
+  }
+
+  const visibleTo = lim => [...items.values()].filter(i => !i.from && (i.kind === 'movie' || i.kind === 'show' || i.kind === 'artist' || i.kind === 'album' || i.kind === 'track')).filter(i => {
+    const inLib = lim.libs === null || lim.libs.includes(`${ship}:${i.lib}`) || lim.items.includes(i.ref)
+    if (!inLib) return false
+    if (lim.age !== null) {
+      if (i.rating === null || i.rating === undefined) { if (!lim.unrated) return false } else if ((AGE[i.rating] ?? 99) > lim.age) return false
+    }
+    const labels = i.labels ?? []
+    if (lim.allow.length && !lim.allow.some(l => labels.includes(l))) return false
+    return !lim.block.some(l => labels.includes(l))
+  })
+
+  const profOut = (p, withPin) => ({ id: p.id, name: p.name, color: p.color, owner: p.owner, limits: p.limits, pin: withPin })
+  const pinOf = b => (!('pin' in b) ? undefined : b.pin === null ? null : str(b.pin, 'pin', 4, 32))
+  function saveProfile(pid, b, base) {
+    const pin = pinOf(b)
+    const p = {
+      id: pid,
+      name: 'name' in b || !base ? str(b.name, 'name', 1, 60) : base.name,
+      color: 'color' in b || !base ? colour(b.color ?? '#888888') : base.color,
+      owner: 'owner' in b ? flag(b.owner, 'owner') : base?.owner ?? false,
+      limits: limits(b.limits, base?.limits ?? NOTHING),
+    }
+    if (pid === 'owner' && !p.owner) throw bad('The owner profile stays an owner.')
+    const i = profiles.findIndex(x => x.id === pid)
+    if (i < 0) profiles.push(p); else profiles[i] = p
+    if (pin === null) pins.delete(pid); else if (pin !== undefined) pins.set(pid, pin)
+    p.pin = pins.has(pid)
+    S.emit('profiles')
+    return profOut(p, p.pin)
+  }
+
+  const status = () => ({
+    ship: { name: ship, up: true },
+    agent: S.agent === false ? null : { ship, version: 1, rev: 12 },
+    wire: S.wire ?? 'ok',
+    ffmpeg: S.ffmpeg === false ? null : 'ffmpeg version 7.1 Copyright (c) 2000-2024 the FFmpeg developers',
+    encoder: settings.encoder,
+    disk: { free: 412 * 2 ** 30, total: 2000 * 2 ** 30 },
+    cache: { bytes: 6.5 * 2 ** 30, limit: settings.cacheGiB * 2 ** 30 },
+  })
+  const settingsOut = () => ({ ...settings, tmdbKey: Boolean(S.tmdbKey) })
+  const only = (m, p) => err(404, 'missing', `Not found: ${m} ${p}`)
+
+  // One call: returns the JSON answer or throws an error with status, error and message.
+  return function handle(method, p, q, body, dev) {
+    let m
+    const is = (verb, re) => method === verb && (m = re.exec(p))
+    if (is('GET', /^\/libraries$/)) return libs.map(libOut)
+    if (is('POST', /^\/libraries$/)) {
+      const b = obj(body)
+      const name = str(b.name, 'name', 1, 80)
+      if (b.kind !== 'movie' && b.kind !== 'show' && b.kind !== 'music') throw bad('kind is movie, show or music.')
+      const paths = dirs(b.paths)
+      const base = slug(name) || 'lib'
+      let lid = base
+      for (let i = 2; libRow(lid); i++) lid = `${base}-${i}`
+      libs.push({ lid, name, kind: b.kind, paths })
+      S.emit('library')
+      return libOut(libRow(lid))
+    }
+    if (is('PUT', /^\/libraries\/([^/]+)$/)) {
+      const row = ID.test(m[1]) && libRow(m[1])
+      if (!row) throw err(404, 'missing', 'No such library.')
+      const b = obj(body)
+      const name = 'name' in b ? str(b.name, 'name', 1, 80) : row.name
+      const paths = 'paths' in b ? dirs(b.paths, row.lid) : null
+      row.name = name
+      if (paths) row.paths = paths
+      S.emit('library')
+      return libOut(row)
+    }
+    if (is('DELETE', /^\/libraries\/([^/]+)$/)) {
+      const row = ID.test(m[1]) && libRow(m[1])
+      if (!row) throw err(404, 'missing', 'No such library.')
+      libs.splice(libs.indexOf(row), 1)
+      S.emit('library')
+      return { ok: true }
+    }
+    if (is('GET', /^\/folders$/)) {
+      const given = q.get('path') || '/'
+      if (given.includes('\0') || !given.startsWith('/')) throw bad('Give an absolute path.')
+      const k = dirOf(given)
+      if (!k) throw bad('That folder cannot be read.')
+      return { path: k, parent: k === '/' ? null : k.slice(0, k.lastIndexOf('/')) || '/', dirs: [...(real(k) ?? [])].sort((a, b) => a.localeCompare(b)) }
+    }
+    if (is('POST', /^\/scan$/)) return startScan(body)
+    if (is('GET', /^\/scan$/)) return { ...scan, errors: [...scan.errors] }
+    if (is('PUT', /^\/items\/([^/]+)$/)) {
+      if (!IID.test(m[1])) throw err(404, 'missing', 'No such item.')
+      const it = items.get(m[1])
+      if (!it || it.from) throw err(404, 'missing', 'No such item.')
+      const b = obj(body)
+      const has = k => b[k] !== undefined && b[k] !== null
+      const strs = (k, n, mx) => (has(k) ? list(b[k], k, n, s => typeof s === 'string' && s.length > 0 && s.length <= mx) : null)
+      const edit = {
+        title: has('title') ? str(b.title, 'title', 1, 300) : null,
+        sort: has('sort') ? str(b.sort, 'sort', 1, 300) : null,
+        year: has('year') ? span(b.year, 'year', 1800, 2200) : null,
+        rating: has('rating') ? str(b.rating, 'rating', 1, 24) : null,
+        labels: strs('labels', 200, 100),
+        summary: has('summary') ? str(b.summary, 'summary', 0, 10000) : null,
+        genres: strs('genres', 200, 300),
+        collections: strs('collections', 30, 300),
+      }
+      for (const [k, v] of Object.entries(edit)) if (v !== null) it[k] = v
+      S.emit('library')
+      return { ok: true }
+    }
+    if (is('GET', /^\/profiles$/)) return profiles.map(p => profOut(p, pins.has(p.id)))
+    if (is('POST', /^\/profiles$/)) {
+      const b = obj(body)
+      const pid = b.id === undefined ? slug(str(b.name, 'name', 1, 60)) || 'profile' : b.id
+      if (typeof pid !== 'string' || !ID.test(pid)) throw bad('id is not valid.')
+      if (profiles.some(x => x.id === pid)) throw err(409, 'conflict', 'That profile exists.')
+      return saveProfile(pid, b, null)
+    }
+    if (is('PUT', /^\/profiles\/([^/]+)$/)) {
+      const base = ID.test(m[1]) && profiles.find(x => x.id === m[1])
+      if (!base) throw err(404, 'missing', 'No such profile.')
+      return saveProfile(m[1], obj(body), base)
+    }
+    if (is('DELETE', /^\/profiles\/([^/]+)$/)) {
+      if (m[1] === 'owner') throw bad('The owner profile cannot be removed.')
+      const i = ID.test(m[1]) ? profiles.findIndex(x => x.id === m[1]) : -1
+      if (i < 0) throw err(404, 'missing', 'No such profile.')
+      profiles.splice(i, 1); pins.delete(m[1])
+      S.emit('profiles')
+      return { ok: true }
+    }
+    if (is('GET', /^\/shares$/)) return [...shares].map(([s, v]) => ({ ship: s, ...v }))
+    if (is('PUT', /^\/shares\/([^/]+)$/)) {
+      const s = SHIP.test(m[1]) ? m[1] : (() => { throw bad('That is not a ship name.') })()
+      if (s === ship) throw bad('You cannot share with yourself.')
+      const b = obj(body)
+      const old = shares.get(s)
+      shares.set(s, { limits: limits(b.limits, old?.limits ?? NOTHING), accepted: old?.accepted ?? false, comet: 'comet' in b ? flag(b.comet, 'comet') : old?.comet ?? false, since: old?.since ?? Date.now() })
+      S.emit('shares')
+      return { ok: true }
+    }
+    if (is('DELETE', /^\/shares\/([^/]+)$/)) {
+      if (!SHIP.test(m[1])) throw bad('That is not a ship name.')
+      shares.delete(m[1])
+      S.emit('shares')
+      return { ok: true }
+    }
+    if (is('GET', /^\/shares\/([^/]+)\/preview$/)) {
+      if (!SHIP.test(m[1])) throw bad('That is not a ship name.')
+      const sh = shares.get(m[1])
+      const all = sh ? visibleTo(sh.limits) : []
+      return { total: all.length, items: all.slice(0, 200).map(S.card) }
+    }
+    if (is('GET', /^\/friends$/)) return [...friends.values()]
+    if (is('POST', /^\/friends\/([^/]+)$/)) {
+      if (!SHIP.test(m[1])) throw bad('That is not a ship name.')
+      const b = obj(body)
+      if (flag(b.accept, 'accept')) { const f = friends.get(m[1]); if (f) f.state = 'live' } else friends.delete(m[1])
+      S.emit('shares')
+      return { ok: true }
+    }
+    if (is('GET', /^\/devices$/)) return [...devices.values()].map(d => ({ id: d.id, name: d.name, owner: d.owner, profiles: d.profiles ?? [], profile: d.profile, created: d.created, seen: d.seen }))
+    if (is('POST', /^\/pair$/)) {
+      const b = obj(body)
+      if (typeof b.code !== 'string' || !CODE.test(b.code)) throw bad('That code is not valid.')
+      const name = str(b.name, 'name', 1, 60)
+      const ids = list(b.profiles, 'profiles', 50, x => typeof x === 'string' && ID.test(x))
+      if (!ids.length || ids.some(x => !profiles.some(p => p.id === x) || profiles.find(p => p.id === x).owner)) throw bad('Pick managed profiles that exist.')
+      const want = b.code.toUpperCase()
+      const hit = [...pairs.values()].find(v => v.code === want && !v.approved)
+      if (!hit) throw err(404, 'missing', 'No device is waiting with that code.')
+      Object.assign(hit, { approved: true, name, profiles: ids })
+      return { ok: true }
+    }
+    if (is('DELETE', /^\/devices\/([^/]+)$/)) {
+      const hit = DEVICE.test(m[1]) ? [...devices].find(([, d]) => d.id === m[1]) : null
+      if (!hit) throw err(404, 'missing', 'No such device.')
+      devices.delete(hit[0])
+      return { ok: true }
+    }
+    if (is('GET', /^\/streams$/)) {
+      const mine = [...sessions].map(([id, ref]) => ({ id, local: true, ref, pid: meta.get(id)?.pid ?? 'owner', mode: meta.get(id)?.mode ?? 'remux', since: meta.get(id)?.since ?? Date.now() }))
+      return [...mine, ...friendStreams.map(s => ({ ...s, id: `${s.ship}:${s.sid}`, local: false }))]
+    }
+    if (is('DELETE', /^\/streams\/([^/]+)$/)) {
+      const f = /^(~[a-z-]+):([A-Za-z0-9_-]{1,64})$/.exec(decodeURIComponent(m[1]))
+      if (f) { const i = friendStreams.findIndex(s => s.ship === f[1] && s.sid === f[2]); if (i >= 0) friendStreams.splice(i, 1) }
+      else if (DEVICE.test(m[1]) && sessions.has(m[1])) { sessions.delete(m[1]); S.emit('stop') }
+      else throw err(404, 'missing', 'No such stream.')
+      return { ok: true }
+    }
+    if (is('GET', /^\/settings$/)) return settingsOut()
+    if (is('PUT', /^\/settings$/)) {
+      const b = obj(body)
+      const set = {}
+      if ('cacheGiB' in b) set.cacheGiB = int(b.cacheGiB, 0, 1, 100000)
+      if ('encoder' in b) { if (!ENCODERS.includes(b.encoder)) throw bad('Unknown encoder.'); set.encoder = b.encoder }
+      if ('tmdb' in b) set.tmdb = flag(b.tmdb, 'tmdb')
+      Object.assign(settings, set)
+      return settingsOut()
+    }
+    if (is('GET', /^\/status$/)) return status()
+    throw only(method, p)
+  }
+}

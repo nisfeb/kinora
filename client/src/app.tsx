@@ -1,0 +1,143 @@
+import { useEffect, useState } from 'preact/hooks'
+import { api, Library, listen, Me, onEvent, useApi, wipe } from './api'
+import { applyLayout, getLayout, installKeys, Layout, remember, setLayout } from './focus'
+import { Brand, Notice, Picker, SignIn } from './gate'
+import { Home } from './home'
+import { stop } from './music'
+import { Bar } from './musicui'
+import { ItemPage } from './item'
+import { LibraryPage } from './library'
+import { PlaylistPage, PlaylistsPage, LaterPage, HistoryPage } from './playlists'
+import { go, href, useRoute } from './route'
+import { Person, Search } from './search'
+import { Invites, useRooms } from './together'
+import { Avatar, Icon, Menu, toast, Toaster } from './ui'
+
+const NEXT: Record<Layout, Layout> = { auto: 'tv', tv: 'normal', normal: 'auto' }
+const LAYOUT_NAME: Record<Layout, string> = { auto: 'automatic', tv: 'TV', normal: 'normal' }
+
+function PlayerRoute({ ref0, q }: { ref0: string; q: URLSearchParams }) {
+  const [C, setC] = useState<any>(null)
+  const [bad, setBad] = useState(false)
+  // A film ends the music first, so that two streams are never open at once.
+  useEffect(() => { Promise.all([import('./player'), stop()]).then(([m]) => setC(() => m.Player), () => setBad(true)) }, [bad])
+  if (bad) return <Notice state="load" retry={() => setBad(false)} />
+  return C ? <C ref0={ref0} q={q} /> : <div class="playshell"><span class="spin big" /></div>
+}
+
+// The owner's area is its own chunk, so the screens everyone uses stay small.
+function OwnerRoute({ me }: { me: Me }) {
+  const [C, setC] = useState<any>(null)
+  const [bad, setBad] = useState(false)
+  useEffect(() => { import('./owner').then(m => setC(() => m.Owner), () => setBad(true)) }, [bad])
+  if (bad) return <Notice state="load" retry={() => setBad(false)} />
+  return C ? <C me={me} /> : <div class="splash"><span class="spin big" /></div>
+}
+
+function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => void; signOut: () => void }) {
+  const r = useRoute()
+  const libs = useApi<Library[]>('/api/libraries').data
+  const { rooms, reload: reloadRooms } = useRooms()
+  const [layout, setL] = useState(getLayout())
+  const me1 = me.profiles?.find(p => p.id === me.profile)
+  const top = r.path[0] || ''
+  // Both the device and the profile must be the owner's. The gateway checks it again.
+  const isOwner = !!me.owner && !!me1?.owner
+  useEffect(() => {
+    window.scrollTo(0, 0)
+    document.title = 'Kinora'
+  }, [r.key.split('?')[0]])
+  // With many libraries the bar scrolls, so keep the current tab in view.
+  useEffect(() => { document.querySelector('.top nav [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' }) }, [r.key.split('?')[0], libs])
+
+  if (top === 'play' && r.path[1]) return <PlayerRoute key={r.path[1]} ref0={r.path[1]} q={r.q} />
+  return (
+    <>
+      <header class="top">
+        <a class="brandlink" href="#/" aria-label="Kinora home"><Brand /></a>
+        <nav aria-label="Main">
+          <a href="#/" aria-current={top === '' ? 'page' : undefined}>Home</a>
+          {libs?.map(l => <a key={l.ref} href={href('lib', l.ref)} aria-current={top === 'lib' && r.path[1] === l.ref ? 'page' : undefined}>{l.name}{l.from && <small> {l.from}</small>}</a>)}
+          <a href="#/search" aria-current={top === 'search' ? 'page' : undefined} aria-label="Search"><Icon n="search" /><span class="lbl">Search</span></a>
+        </nav>
+        <Menu class="who" label="Profile" value={null} trigger={me1 ? <Avatar name={me1.name} color={me1.color} /> : <Icon n="tv" />}
+          options={[
+            { value: '#/later', label: 'Watchlist' },
+            { value: '#/history', label: 'History' },
+            { value: '#/playlists', label: 'Playlists' },
+            { value: '#/all', label: 'All titles' },
+            { value: 'switch', label: 'Switch profile' },
+            ...(isOwner ? [{ value: 'owner', label: 'Owner area' }] : []),
+            { value: 'layout', label: 'TV layout: ' + LAYOUT_NAME[layout] },
+            { value: 'out', label: 'Sign out' },
+          ] as { value: string | null; label: string }[]}
+          onPick={v => {
+            if (v?.startsWith('#/')) go(v)
+            else if (v === 'switch') switchProfile()
+            else if (v === 'owner') location.hash = href('owner')
+            else if (v === 'out') signOut()
+            else if (v === 'layout') { const n = NEXT[layout]; setLayout(n); setL(n) }
+          }} />
+      </header>
+      <Invites rooms={rooms} owner={isOwner} ship={me.ship} reload={reloadRooms} />
+      <main id="main" key={r.key.split('?')[0]}>
+        {top === '' ? <Home rooms={rooms} /> :
+          top === 'lib' ? <LibraryPage key={r.path[1]} ref0={r.path[1]} q={r.q} /> :
+          top === 'all' ? <LibraryPage key="all" ref0="" q={r.q} /> :
+          top === 'later' ? <LaterPage /> :
+          top === 'history' ? <HistoryPage /> :
+          top === 'playlists' ? <PlaylistsPage /> :
+          top === 'playlist' && r.path[1] ? <PlaylistPage key={r.path[1]} id={r.path[1]} /> :
+          top === 'i' ? <ItemPage key={r.path[1]} ref0={r.path[1]} owner={isOwner} /> :
+          top === 'owner' && isOwner ? <OwnerRoute me={me} /> :
+          top === 'search' ? <Search q={r.q} /> :
+          top === 'p' ? <Person name={r.path[1]} /> :
+          <section class="gate"><h1>Nothing here</h1><a class="btn primary" href="#/">Go home</a></section>}
+      </main>
+      <Bar />
+    </>
+  )
+}
+
+export function App() {
+  const [me, setMe] = useState<Me | null>(null)
+  const [switching, setSwitching] = useState(false)
+  const [autoFailed, setAutoFailed] = useState(false)
+  const refresh = () => api<Me>('/api/me').then(setMe, () => setMe({ ship: '', state: 'ship-down' }))
+  useEffect(() => {
+    applyLayout()
+    refresh()
+    const stops = [
+      installKeys(() => location.hash.length > 2),
+      onEvent(e => { if (e === 'unauth') { void stop(); wipe(); refresh() } }),
+    ]
+    const onHash = (e: HashChangeEvent) => remember(new URL(e.oldURL).hash)
+    // A page out of the browser's back cache has ended its play and left its room.
+    const back = (e: PageTransitionEvent) => { if (e.persisted) location.reload() }
+    addEventListener('pageshow', back)
+    addEventListener('hashchange', onHash)
+    addEventListener('resize', applyLayout)
+    return () => { stops.forEach(f => f()); removeEventListener('pageshow', back); removeEventListener('hashchange', onHash); removeEventListener('resize', applyLayout) }
+  }, [])
+  useEffect(() => (me?.state === 'ok' && me.profile ? listen() : undefined), [me?.state, me?.profile])
+  // A ship or gateway that starts again needs a moment. The page comes back by itself.
+  useEffect(() => {
+    if (!me || me.state === 'ok' || me.state === 'login') return
+    const t = setTimeout(refresh, 5000)
+    return () => clearTimeout(t)
+  }, [me])
+  // the chooser stays until we know who it is now, or the menus of the last profile would show
+  const done = () => { wipe(); setAutoFailed(false); return refresh().then(() => setSwitching(false)) }
+
+  // A device with one open profile has nothing to choose.
+  const only = me?.state === 'ok' && !me.profile && !autoFailed && me.profiles?.length === 1 && !me.profiles[0].pin ? me.profiles[0].id : null
+  useEffect(() => { if (only) api('/api/profile', { method: 'POST', body: { id: only } }).then(done, () => setAutoFailed(true)) }, [only])
+
+  let body
+  if (!me || only) body = <div class="splash"><Brand /></div>
+  else if (me.state === 'login') body = <SignIn me={me} done={done} />
+  else if (me.state !== 'ok') body = <Notice state={me.state} retry={refresh} />
+  else if (!me.profile || switching) body = <Picker me={me} done={done} cancel={me.profile ? () => setSwitching(false) : undefined} />
+  else body = <Shell me={me} switchProfile={() => { void stop(); setSwitching(true) }} signOut={() => stop().then(() => api('/api/logout', { method: 'POST' })).then(done, e => toast('You are still signed in. ' + e.message))} />
+  return <>{body}<Toaster /></>
+}

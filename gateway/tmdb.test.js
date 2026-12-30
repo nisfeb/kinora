@@ -1,0 +1,223 @@
+// The lookup against a local fake of TMDB. No test here sends anything out of this machine.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { Art } from './art.js';
+import { openDb } from './db.js';
+import { Scanner } from './scan.js';
+import { Tmdb } from './tmdb.js';
+
+const KEY = '0123456789abcdef0123456789abcdef';
+const DAY = 86_400_000;
+const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+
+const answers = () => ({
+  '/3/search/movie': (q) => ({ results: {
+    'Harbor Lights': [
+      { id: 9, title: 'Harbor Lights Returns', release_date: '2001-01-01' },
+      { id: 8, title: 'Harbor Lights', release_date: '1950-01-01' },
+      { id: 7, title: 'Harbor Lights', release_date: '2001-03-04' }],
+    Naughty: [{ id: 6, title: 'Naughty', adult: true, release_date: '2001-01-01' }],
+  }[q.get('query')] ?? [] }),
+  '/3/movie/7': () => ({
+    id: 7, title: 'Harbor Lights', overview: 'A keeper\u0000 waits.', tagline: 'Wait.', release_date: '2001-03-04',
+    genres: [{ name: 'Drama' }], production_companies: [{ name: 'Pier' }], poster_path: '/p7.jpg', backdrop_path: '/b7.jpg',
+    credits: { cast: [{ name: 'Two', order: 5 }, { name: 'One', character: 'Keeper', order: 0 }], crew: [{ name: 'Dee', job: 'Director' }, { name: 'Gaf', job: 'Gaffer' }] },
+    release_dates: { results: [{ iso_3166_1: 'US', release_dates: [{ certification: 'G' }] }] },
+  }),
+  '/3/search/tv': () => ({ results: [{ id: 5, name: 'Tide & Time', first_air_date: '2010-01-01' }] }),
+  '/3/tv/5': () => ({ id: 5, name: 'Tide & Time', overview: 'Waves.', first_air_date: '2010-01-01', genres: [], networks: [{ name: 'Net' }], poster_path: '/p5.jpg', backdrop_path: null }),
+  '/3/tv/5/season/1': () => ({ overview: 'The first.', poster_path: '/s1.jpg', episodes: [
+    { episode_number: 1, name: 'Ebb', overview: 'Out it goes.', air_date: '2010-01-01', still_path: '/e1.jpg', crew: [], guest_stars: [] }] }),
+  '/t/p/w780/p7.jpg': () => JPG,
+  '/t/p/w1280/b7.jpg': () => Buffer.from('<html>'),
+});
+
+async function setup(t, { key = KEY, on = true, kind = 'movie' } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'ktmdb-'));
+  const s = { dir, root: join(dir, 'lib'), asked: [], heads: [], answers: answers(), status: null, items: new Map(), time: 1e12 };
+  const server = createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    s.asked.push(u.pathname + (u.searchParams.get('query') ? `?${u.searchParams.get('query')}` : ''));
+    s.heads.push({ url: req.url, ...req.headers });
+    const st = s.status?.(u.pathname);
+    if (st) return res.writeHead(st, { 'retry-after': '0.01' }).end('{}');
+    const a = s.answers[u.pathname]?.(u.searchParams);
+    if (!a) return res.writeHead(404).end('{}');
+    res.end(Buffer.isBuffer(a) ? a : JSON.stringify(a));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const db = s.db = openDb(join(dir, 'data'));
+  s.on = (v) => db.prepare("INSERT OR REPLACE INTO settings VALUES ('tmdb', ?)").run(String(v));
+  if (on) s.on(true);
+  mkdirSync(s.root);
+  db.prepare('INSERT INTO libraries VALUES (?, ?, ?)').run('l', 'L', kind);
+  db.prepare('INSERT INTO paths VALUES (?, ?)').run('l', s.root);
+  s.put = (rel, text = 'x') => {
+    mkdirSync(dirname(join(s.root, rel)), { recursive: true });
+    writeFileSync(join(s.root, rel), text);
+  };
+  s.tmdb = new Tmdb({ db, key, api: `${base}/3`, img: `${base}/t/p`, now: () => s.time });
+  s.art = new Art({ db, dataDir: join(dir, 'data'), tmdb: s.tmdb });
+  s.pushes = [];
+  s.info = { container: 'matroska', duration: 90000, video: { height: 1080 }, audio: [], subs: [], chapters: [] };
+  s.scanner = new Scanner({
+    db, tmdb: s.tmdb, keyframes: async () => null, probe: async () => s.info,
+    push: async (a) => {
+      s.pushes.push(a);
+      a.set.forEach((i) => s.items.set(i.id, i));
+      a.del.forEach((i) => s.items.delete(i));
+    },
+  });
+  s.get = (k) => [...s.items.values()].find((i) => i.kind === k);
+  s.scan = () => s.scanner.scan('l');
+  t.after(async () => {
+    await s.scanner.stop();
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return s;
+}
+
+test('without a key, or with the lookup off, nothing leaves the machine', async (t) => {
+  for (const o of [{ key: '' }, { on: false }]) {
+    const s = await setup(t, o);
+    s.put('Harbor Lights (2001).mkv');
+    assert.deepEqual((await s.scan()).errors, []);
+    assert.equal(s.asked.length, 0);
+    assert.equal(s.get('movie').summary, '');
+    await assert.rejects(s.tmdb.image('tmdb:w780/p7.jpg'));
+    assert.equal(s.asked.length, 0);
+  }
+});
+
+test('a film gets its summary, people and pictures, but never a rating', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  assert.deepEqual((await s.scan()).errors, []);
+  assert.equal(s.pushes[0].set[0].summary, '', 'the film is there before TMDB has answered');
+  const m = s.get('movie');
+  assert.equal(m.summary, 'A keeper  waits.');
+  assert.deepEqual([m.tagline, m.genres, m.studio, m.aired, m.year], ['Wait.', ['Drama'], 'Pier', '2001-03-04', 2001]);
+  assert.deepEqual(m.people, [{ name: 'One', role: 'Keeper', job: 'actor' }, { name: 'Two', role: '', job: 'actor' }, { name: 'Dee', role: '', job: 'director' }]);
+  assert.equal(m.rating, null);
+  assert.deepEqual(s.asked, ['/3/search/movie?Harbor Lights', '/3/movie/7']);
+  assert.deepEqual(readFileSync(await s.art.file(m.art.poster)), JPG);
+  assert.equal(await s.art.file(m.art.backdrop), null, 'what is not a picture is not kept');
+  s.asked.length = s.pushes.length = 0;
+  await s.scan();
+  assert.equal(s.asked.length + s.pushes.length, 0, 'known titles are not asked for again');
+});
+
+test('NFO files and pictures beside the film win', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001)/Harbor Lights (2001).mkv');
+  s.put('Harbor Lights (2001)/movie.nfo', '<movie><title>Harbor Lights</title><plot>Mine.</plot><mpaa>R</mpaa></movie>');
+  s.put('Harbor Lights (2001)/poster.jpg', 'mine');
+  await s.scan();
+  const m = s.get('movie');
+  assert.deepEqual([m.summary, m.rating, m.tagline], ['Mine.', 'R', 'Wait.']);
+  assert.equal(readFileSync(await s.art.file(m.art.poster), 'utf8'), 'mine');
+});
+
+test('a title that does not match exactly gets nothing, and neither does an adult film', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor (2001).mkv');
+  s.put('Harbor Lights (1980).mkv');
+  s.put('Naughty (2001).mkv');
+  s.answers['/3/search/movie'] = ((f) => (q) => (q.get('query') === 'Harbor' ? { results: [{ id: 7, title: 'Harbor Lights', release_date: '2001-01-01' }] } : f(q)))(s.answers['/3/search/movie']);
+  await s.scan();
+  assert.ok([...s.items.values()].every((i) => i.summary === ''));
+  assert.ok(!s.asked.some((a) => a.startsWith('/3/movie/')));
+});
+
+test('shows, seasons and episodes', async (t) => {
+  const s = await setup(t, { kind: 'show' });
+  s.put('Tide and Time/Season 1/Tide and Time - S01E01.mkv');
+  s.put('Tide and Time/Season 1/Tide and Time - S01E02.mkv');
+  await s.scan();
+  assert.deepEqual([s.get('show').summary, s.get('show').studio, s.get('season').summary, s.get('season').title], ['Waves.', 'Net', 'The first.', 'Season 1']);
+  const eps = [...s.items.values()].filter((i) => i.kind === 'episode').sort((a, b) => a.index - b.index);
+  assert.deepEqual(eps.map((e) => [e.title, e.summary]), [['Ebb', 'Out it goes.'], ['Episode 2', '']]);
+  assert.match(s.db.prepare('SELECT path FROM art WHERE iid = ?').get(eps[0].id).path, /^tmdb:w300\/e1\.jpg$/);
+  assert.match(s.db.prepare('SELECT path FROM art WHERE iid = ?').get(eps[1].id).path, /^auto:/);
+  s.asked.length = 0;
+  s.time += 2 * DAY;
+  await s.scan();
+  assert.deepEqual(s.asked, ['/3/tv/5/season/1'], 'only the season with an episode still unknown');
+});
+
+test('old data is asked for again, thrown away in the end, and at once when switched off', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  const tag = s.get('movie').art.poster;
+  s.time += 100 * DAY;
+  s.asked.length = 0;
+  await s.scan();
+  assert.equal(s.asked.length, 2);
+  assert.notEqual(s.get('movie').art.poster, tag, 'the picture is fetched again too');
+  s.status = () => 500;
+  s.time += 100 * DAY;
+  assert.match((await s.scan()).errors[0], /error 500/);
+  assert.notEqual(s.get('movie').summary, '', 'still there when TMDB fails');
+  s.time += 60 * DAY;
+  await s.scan();
+  assert.equal(s.get('movie').summary, '', 'not for longer than its terms allow');
+  s.status = null;
+  await s.scan();
+  assert.notEqual(s.get('movie').summary, '');
+  s.on(false);
+  s.asked.length = 0;
+  await s.scan();
+  assert.equal(s.get('movie').summary, '');
+  assert.equal(s.db.prepare('SELECT count(*) AS n FROM tmdb').get().n, 0);
+  assert.equal(s.asked.length, 0);
+});
+
+test('a refused key ends the lookup with a text that does not show the key, and a busy server is waited for', async (t) => {
+  for (const key of [KEY, 'a.long.token']) {
+    const s = await setup(t, { key });
+    for (let i = 0; i < 30; i++) s.put(`Film N${i} (2001).mkv`);
+    s.status = () => 401;
+    const { errors } = await s.scan();
+    assert.deepEqual(errors, ['TMDB did not accept the key in the config file']);
+    assert.ok(s.asked.length <= 4);
+    assert.equal(s.items.size, 30, 'the films are there all the same');
+    assert.equal(s.heads[0].authorization, key === KEY ? undefined : 'Bearer a.long.token');
+    assert.equal(s.heads[0].url.includes(key), key === KEY);
+  }
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  let n = 0;
+  s.status = () => (n++ < 2 ? 429 : null);
+  assert.deepEqual((await s.scan()).errors, []);
+  assert.notEqual(s.get('movie').summary, '');
+});
+
+test('one title that fails does not keep the others from being asked, and a server that is down is left alone', async (t) => {
+  const s = await setup(t);
+  for (let i = 0; i < 30; i++) s.put(`Film N${i} (2001).mkv`);
+  s.answers['/3/search/movie'] = (q) => ({ results: [{ id: 100 + Number(q.get('query').slice(6)), title: q.get('query'), release_date: '2001-01-01' }] });
+  for (let i = 0; i < 30; i++) s.answers[`/3/movie/${100 + i}`] = () => ({ id: 100 + i, title: `Film N${i}`, overview: 'Known.', release_date: '2001-01-01' });
+  const known = () => [...s.items.values()].filter((i) => i.summary === 'Known.').length;
+  s.status = (path) => (path === '/3/movie/109' ? 500 : null); // the first that is asked for
+  assert.match((await s.scan()).errors.join(), /error 500/);
+  assert.equal(known(), 29);
+  s.status = null;
+  assert.deepEqual((await s.scan()).errors, []);
+  assert.equal(known(), 30, 'the failed one is asked again');
+
+  s.time += 100 * DAY;
+  s.asked.length = 0;
+  s.status = () => 500;
+  await s.scan();
+  assert.ok(s.asked.length <= 8, `${s.asked.length} requests`);
+  assert.equal(known(), 30, 'what was known stays');
+});
