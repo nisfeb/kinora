@@ -65,4 +65,4 @@ Everything in `scripts/hoon-test-kit/`. Its licence is in that folder.
 
 ## Fonts
 
-Space Grotesk and IBM Plex Mono, in `site/fonts/` and `client/src/fonts/`, are under the SIL Open Font License 1.1. The licence texts lie beside them.
+Space Grotesk and IBM Plex Mono, in `site/fonts/` and `client/src/fonts/`, are under the SIL Open Font License 1.1. The licence texts are in `site/fonts/` and `client/public/fonts/`, so they travel with the website and with both builds of the client.
