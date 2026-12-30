@@ -657,3 +657,25 @@ test('[U5] an empty Home gives the owner a way to add a library', async ({ page 
   await page.getByRole('link', { name: 'Add a library' }).click()
   await expect(page).toHaveURL(/#\/owner\/libraries$/)
 })
+
+// The sum of the layout shifts of a page, from the first script on.
+const watchShifts = (page: any) => page.addInitScript(() => {
+  ;(window as any).__cls = 0
+  new PerformanceObserver(l => { for (const e of l.getEntries() as any[]) if (!e.hadRecentInput) (window as any).__cls += e.value }).observe({ type: 'layout-shift', buffered: true })
+})
+const shifts = (page: any) => page.evaluate(() => new Promise<number>(ok => setTimeout(() => ok((window as any).__cls), 400)))
+
+test('[U20, S3] a Home without a backdrop does not jump when it loads', async ({ page }) => {
+  await owner(page)
+  await page.route('**/api/home', async r => {
+    const a = await r.fetch(), b = await a.json()
+    await new Promise(ok => setTimeout(ok, 700))
+    await r.fulfill({ response: a, json: { rows: b.rows.map((row: any) => ({ ...row, items: row.items.map((c: any) => ({ ...c, art: { ...c.art, backdrop: undefined } })) })) } })
+  })
+  await watchShifts(page)
+  await page.goto('/#/')
+  await expect(page.locator('.row h2:not(.sk)').first()).toBeVisible()
+  await page.reload() // the second visit knows that this Home has no hero
+  await expect(page.locator('.row h2:not(.sk)').first()).toBeVisible()
+  expect(await shifts(page)).toBeLessThan(0.02)
+})

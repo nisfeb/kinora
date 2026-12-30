@@ -1,3 +1,4 @@
+import { useEffect } from 'preact/hooks'
 import { Card, epLine, fmtRun, img, isMusic, Row, useApi } from './api'
 import { useRestore } from './focus'
 import { href } from './route'
@@ -26,10 +27,12 @@ export function Hero({ c }: { c: Card }) {
 export function Home({ rooms, owner }: { rooms: RoomItem[]; owner?: boolean }) {
   const { data, error, reload } = useApi<{ rows: Row[] }>('/api/home')
   useRestore(!!data)
+  // The loading page draws a hero only if the last Home had one, so that the rows do not jump when the answer comes.
+  const hero = data?.rows.flatMap(r => r.items).find(c => c.art.backdrop && !isMusic(c))
+  useEffect(() => { if (data) sessionStorage.setItem('kinora.hero', hero ? '1' : '0') }, [data, !!hero])
   if (error && !data) return <section class="gate"><h1>Could not load</h1><p class="lede">{error.message}</p><button class="btn primary" onClick={reload}><Icon n="retry" />Try again</button></section>
-  if (!data) return <><div class="hero sk-hero sk" /><SkStrip wide /><SkStrip /><SkStrip /></>
+  if (!data) return <>{sessionStorage.getItem('kinora.hero') !== '0' && <div class="hero sk-hero sk" />}<SkStrip wide /><SkStrip /><SkStrip /></>
   const rows = data.rows.filter(r => r.items.length)
-  const hero = rows.flatMap(r => r.items).find(c => c.art.backdrop && !isMusic(c))
   if (!rows.length) return <section class="gate"><h1>Nothing to watch yet</h1><p class="lede">Once a library is added and scanned, it shows up here.</p>{owner && <a class="btn primary" href={href('owner', 'libraries')}>Add a library</a>}</section>
   return (
     <>
