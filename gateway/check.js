@@ -12,7 +12,7 @@ const run = promisify(execFile);
 const GIB = 2 ** 30;
 
 // Gives [{level: 'ok' | 'warn' | 'bad', text}]. No code, cookie or key is in it.
-export async function check(file, { path = process.env.PATH, dist = new URL('../client/dist/index.html', import.meta.url).pathname } = {}) {
+export async function check(file, { path = process.env.PATH, dist = new URL('../client/dist/index.html', import.meta.url).pathname, statfs = statfsSync } = {}) {
   const out = [];
   const say = (level, text) => out.push({ level, text });
   const [major] = process.versions.node.split('.').map(Number);
@@ -45,7 +45,7 @@ export async function check(file, { path = process.env.PATH, dist = new URL('../
   while (!existsSync(dir)) dir = dirname(dir);
   try {
     accessSync(dir, constants.W_OK);
-    const s = statfsSync(dir), free = (s.bavail * s.bsize) / GIB;
+    const s = statfs(dir), free = (s.bavail * s.bsize) / GIB;
     say(free < 30 ? 'warn' : 'ok', `The data folder ${c.data}, with ${Math.floor(free)} GiB free${free < 30 ? '. Prepared video may use 20 GiB, unless you lower that in the settings.' : ''}`);
   } catch { say('bad', `The data folder ${c.data} cannot be written.`); }
 
