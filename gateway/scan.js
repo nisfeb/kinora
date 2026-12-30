@@ -67,6 +67,9 @@ function ider(lid, known) {
 }
 const under = (p, dirs) => dirs.some((d) => p === d || p.startsWith(d + sep));
 
+// readdir gives U+FFFD for a byte that is not UTF-8, and the file cannot be reached by that name again
+const utf8 = (n) => (n.includes('\uFFFD') ? ', the name is not valid UTF-8, skipped' : '');
+
 // Reads the folder without following a link out of it. Never throws for one bad entry,
 // only when the disk does not answer. `failed` is what was there and could not be read.
 async function walk(root, kind, sig, { readdir, realpath, stat }) {
@@ -84,7 +87,7 @@ async function walk(root, kind, sig, { readdir, realpath, stat }) {
     } catch (e) {
       if (e.hung) throw e;
       out.failed.push(dir);
-      out.errors.push(`${rel || '.'}: ${short(e)}`);
+      out.errors.push(`${rel || '.'}: ${short(e)}${utf8(dir)}`);
       continue;
     }
     const rec = { names: new Map(), subs: [] };
@@ -137,7 +140,10 @@ async function walk(root, kind, sig, { readdir, realpath, stat }) {
         else if (SUBS.has(ext)) rec.subs.push(name);
       } catch (err) {
         if (err.hung) throw err;
-        if (err.code === 'ENOENT') return;
+        if (err.code === 'ENOENT') {
+          if (utf8(name)) out.errors.push(`${sub}: ${short(err)}${utf8(name)}`);
+          return;
+        }
         out.failed.push(abs);
         out.errors.push(`${sub}: ${short(err)}`);
       }

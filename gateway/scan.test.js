@@ -1112,3 +1112,14 @@ test('G15 a sidecar is found when its name has another Unicode form', async (t) 
   assert.equal(JSON.parse(s.db.prepare('SELECT subs FROM files').get().subs).length, 1);
 });
 
+test('G17 a name that is not UTF-8 is reported, not dropped without a word', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('Good (2002).mkv');
+  writeFileSync(Buffer.concat([Buffer.from(s.root + '/'), Buffer.from([0x41, 0x6d, 0xe9, 0x6c, 0x69, 0x65]), Buffer.from(' (2001).mkv')]), 'x');
+  const st = await s.scanner.scan('l');
+  assert.deepEqual([...s.items.values()].map((i) => i.title), ['Good']);
+  assert.equal(st.errors.length, 1);
+  assert.match(st.errors[0], /not valid UTF-8/);
+});
+
