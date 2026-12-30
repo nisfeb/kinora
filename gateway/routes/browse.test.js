@@ -539,3 +539,40 @@ test('a friend with endless titles does not hold up a search', async () => {
   await call(routes, 'GET', '/api/search?q=' + Array.from({ length: 14 }, (_, k) => 'abcde' + 'fghijk'[k % 6]).join('+'));
   assert.ok(performance.now() - at < 1500, `${Math.round(performance.now() - at)} ms`);
 });
+
+// A hidden film shares a genre with a visible one, and a hidden episode lies
+// between a watched and an unwatched one. Each list must leave them out.
+function hidden(extra = {}) {
+  const items = [
+    item('m0000001', { title: 'Harbor Lights', genres: ['Drama'], added: 5000 }),
+    item('m0000003', { title: 'Secret Drama', genres: ['Drama'], labels: ['adult'], added: 9000 }),
+    item('s0000001', { lib: 'tv', kind: 'show', title: 'Starlight Show', added: 100 }),
+    item('se000001', { lib: 'tv', kind: 'season', parent: 's0000001', index: 1, title: 'Season 1' }),
+    ...[1, 2, 3].map((i) => item(`e000000${i}`, { lib: 'tv', kind: 'episode', parent: 'se000001', index: i, title: `Ep ${i} Hidden`, added: 6000 + i })),
+    item('s0000002', { lib: 'tv', kind: 'show', title: 'Blocked Show', added: 100 }),
+    item('se000002', { lib: 'tv', kind: 'season', parent: 's0000002', index: 1, title: 'Season 1' }),
+    item('e0000010', { lib: 'tv', kind: 'episode', parent: 'se000002', index: 1, title: 'Lone Episode', added: 8000 }),
+  ];
+  const all = new Set(items.map((i) => `~fed:${i.id}`));
+  const kid = new Set([...all].filter((r) => !r.endsWith('m0000003') && !r.endsWith('e0000002') && !r.endsWith('s0000002')));
+  const ctx = makeCtx({ items, visible: { owner: all, kid }, profiles: { owner: { owner: true }, kid: { owner: false } }, libs: [{ ship: '~fed', lid: 'movies', name: 'M', kind: 'movie' }, { ship: '~fed', lid: 'tv', name: 'TV', kind: 'show' }], ...extra });
+  return browse(ctx);
+}
+const seen = async (r, u) => { const x = await call(r, 'GET', u, { who: KID }); assert.equal(x.status, 200, u); return JSON.stringify(x.body); };
+
+test('related never names a hidden film', async () => {
+  assert.ok(!(await seen(hidden(), '/api/items/~fed:m0000001')).includes('Secret'));
+});
+
+test('next up and next never name a hidden episode', async () => {
+  const r = hidden({ watch: { kid: { [F + 'e0000001']: { pos: 1, duration: 1, done: true, plays: 1, at: 9 } } } });
+  assert.ok(!(await seen(r, '/api/home')).includes('Ep 2'));
+  assert.ok(!(await seen(r, '/api/items/~fed:s0000001')).includes('Ep 2'));
+  assert.ok(!(await seen(r, '/api/items/~fed:e0000001')).includes('Ep 2'));
+});
+
+test('recently added never names a hidden show', async () => {
+  const home = await seen(hidden(), '/api/home');
+  assert.ok(home.includes('Lone Episode'));
+  assert.ok(!home.includes('Blocked Show'));
+});
