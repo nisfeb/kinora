@@ -91,6 +91,16 @@ try {
     const s = await shown(f.p); await stop(f)
     return `${s.width}x${s.height}, seeks ${ms.join(', ')} ms`
   })
+  await r.check('quick seeks do not hold each other up', async () => {
+    await watch(f, by('Long Road')); await playing(f.p)
+    const ms = []
+    for (const at of [660, 264, 1056]) { ms.push(await seek(f.p, at)); await sleep(300) }
+    for (const at of [200, 800, 500]) { await f.p.evaluate(x => { window.__player.currentTime = x }, at); await sleep(150) }
+    ms.push(await seek(f.p, 1000))
+    await playing(f.p); await stop(f)
+    must(Math.max(...ms) < 8000, `seeks ${ms.join(', ')} ms`)
+    return `seeks ${ms.join(', ')} ms`
+  })
   await r.check('a smaller picture', async () => {
     const j = await f.req('POST', '/play', { ref: by('Quiet Storm'), at: 0, height: 360, caps: { h264: 5.1, aac: true, maxHeight: 2160 } })
     must(j.mode === 'transcode', j.mode)
