@@ -58,7 +58,8 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
   const done = patch.done ?? (whole ? d.unwatched === 0 && !!d.children?.length : !!d.watch?.done)
   const music = isMusic(d)
   const target = music ? null : d.kind === 'movie' || d.kind === 'episode' ? d : d.next
-  const resume = target?.watch && !target.watch.done && target.watch.pos > 0 ? target.watch : null
+  // A film that was seen and is being seen again still has a place to go on from, unless it stands at the end.
+  const resume = target?.watch && target.watch.pos > 0 && (!target.watch.done || (target.watch.pos > 5000 && target.watch.pos < (target.watch.duration || target.duration || 0) * 0.9)) ? target.watch : null
   const directors = d.people.filter(p => p.job === 'director').map(p => p.name)
   const cast = d.people.filter(p => p.job === 'actor')
   const loaded = !!(d.children || d.related || d.parents)
@@ -106,7 +107,7 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
           <div class="actions">
             {music && <PlayButtons d={d} />}
             {target && (
-              <a class="btn primary" data-autofocus href={href('play', target.ref)}>
+              <a class="btn primary" data-autofocus href={href('play', target.ref) + (resume ? '?at=' + resume.pos : '')}>
                 <Icon n="play" />{resume ? `Resume ${fmtTime(resume.pos)}` : d.kind === 'movie' || d.kind === 'episode' ? 'Play' : `Play ${target.kind === 'episode' && target.index != null ? 'episode ' + target.index : target.title}`}
               </a>
             )}
@@ -118,6 +119,7 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
             {(!music || isTrack(d)) && <button class="btn" aria-pressed={done} onClick={() => toggle('done')}><Icon n="check" />{done ? 'Watched' : 'Mark watched'}</button>}
             <AddToPlaylist d={d} />
             {owner && !d.from && !SHIP && <button class="btn" onClick={openEdit}>Edit details</button>}
+            {target && resume && <a class="btn" href={href('play', target.ref) + '?at=0'}>From the start</a>}
           </div>
         </div>
       </div>

@@ -162,6 +162,26 @@ test('Escape closes the Up next card and stays in the player', async ({ page }) 
   expect(page.url()).toContain('/play/')
 })
 
+test('the page of a film with a place offers Resume at once and From the start, also after a second viewing', async ({ page }) => {
+  let watch: object = { pos: 30000, duration: 60000, done: false }
+  await page.route('**/api/items/~fed*lantern', async r => { const j = await (await r.fetch()).json(); await r.fulfill({ json: { ...j, watch } }) })
+  await page.goto('/#/i/' + encodeURIComponent('~fed:lantern'))
+  const resume = page.getByRole('link', { name: /^Resume/ })
+  await expect(resume).toHaveAttribute('href', /\?at=30000$/)
+  await expect(page.getByRole('link', { name: 'From the start' })).toHaveAttribute('href', /\?at=0$/)
+  await resume.click()
+  await expect(page.getByRole('dialog', { name: 'Resume' })).toHaveCount(0)
+  await expect.poll(() => time(page)).toBeGreaterThan(29)
+  watch = { pos: 30000, duration: 60000, done: true }
+  await page.goto('/#/')
+  await page.goto('/#/i/' + encodeURIComponent('~fed:lantern'))
+  await expect(page.getByRole('link', { name: /^Resume/ })).toBeVisible()
+  watch = { pos: 59000, duration: 60000, done: true }
+  await page.goto('/#/')
+  await page.goto('/#/i/' + encodeURIComponent('~fed:lantern'))
+  await expect(page.getByRole('link', { name: 'Play', exact: true })).toBeVisible()
+})
+
 test('the place to resume is the fresh one and not the one of the cache', async ({ page }) => {
   await page.goto('/#/i/' + encodeURIComponent('~fed:lantern')) // fills the cache with the place of 17 s
   await expect(page.getByRole('link', { name: /^Resume/ })).toBeVisible()
