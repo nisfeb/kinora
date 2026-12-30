@@ -230,3 +230,42 @@ test('a change that fails while it is replayed after a read does not keep the ca
   go();
   await until(() => mirror.up);
 });
+
+test('a changed profile voids what was read for it, and a lists fact the lists', async (t) => {
+  const { fake, ship, mirror } = await rig(t, (d) => {
+    d.items.set('film0001a', item('film0001a'));
+    d.items.set('scary0001', item('scary0001', { labels: ['horror'] }));
+  });
+  const kid = (block) => ({ profile: { pid: 'kid', profile: { name: 'Kid', color: '#aabbcc', owner: false, limits: { block } } } });
+  await ship.poke(kid([]));
+  await until(() => mirror.profiles().kid);
+  const scries = [], orig = ship.scry.bind(ship);
+  ship.scry = (p) => { if (/^\/(visible|watch|lists)\/kid$/.test(p)) scries.push(p); return orig(p); };
+  const all = async () => [(await mirror.visible('kid')).size, (await mirror.watch('kid')).size, Object.keys(await mirror.lists('kid')).length];
+  assert.deepEqual(await all(), [2, 0, 2]);
+  await all();
+  assert.equal(scries.length, 3, 'the second look reads nothing');
+  await ship.poke(kid(['horror']));
+  await until(() => mirror.profiles().kid.limits.block.length);
+  assert.deepEqual([...(await mirror.visible('kid'))], ['~fed:film0001a'], 'a narrowed profile is not told what it saw before');
+  await all();
+  assert.deepEqual(scries.sort(), ['/lists/kid', '/lists/kid', '/visible/kid', '/visible/kid', '/watch/kid', '/watch/kid']);
+  scries.length = 0;
+  fake.fact({ lists: { pid: 'kid' } });
+  await until(async () => { await mirror.lists('kid'); return scries.includes('/lists/kid'); });
+});
+
+test('what was read of the visible films is read again after a minute', async (t) => {
+  const { ship, mirror } = await rig(t, (d) => d.items.set('film0001a', item('film0001a')));
+  let scries = 0;
+  const orig = ship.scry.bind(ship);
+  ship.scry = (p) => { if (p.startsWith('/visible')) scries++; return orig(p); };
+  t.mock.timers.enable({ apis: ['Date'] });
+  await mirror.visible('owner');
+  t.mock.timers.tick(59_000);
+  await mirror.visible('owner');
+  assert.equal(scries, 1);
+  t.mock.timers.tick(2_000);
+  await mirror.visible('owner');
+  assert.equal(scries, 2);
+});
