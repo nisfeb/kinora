@@ -136,7 +136,7 @@ A **lot** is one blob to pull: `{"root":"<64 hex>","len":123,"grant":"<32 hex>",
 
 `segs` are the segment lengths. Segment n covers the source time from the sum of the lengths before it, and its media timestamps are on that same timeline. `kind` is `text` (WebVTT) or `image` (burned in, so choosing it needs a transcode).
 
-`caps` is what the browser can play: `{"h264":5.1,"hevc":false,"av1":true,"vp9":true,"aac":true,"opus":true,"flac":true,"ac3":false,"maxHeight":2160}`. `flac` is for music, and `mp3` and wav are always taken as playable.
+`caps` is what the browser can play: `{"h264":5.1,"hevc":false,"av1":true,"vp9":true,"aac":true,"opus":true,"flac":true,"ac3":false,"maxHeight":2160}`. `flac` is for music, and `mp3` and wav are always taken as playable. `maxHeight` is the height of the screen. It sets the size of a picture that is converted anyway. It never makes the gateway convert a film that it could copy.
 
 ## 5. Client to gateway
 

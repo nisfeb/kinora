@@ -33,8 +33,10 @@ export function decide(info, caps, { height = null, maxHeight = null, audio = nu
   const v = info.video;
   if (!v) throw new Error('no video');
   caps = caps ?? {};
-  const limit = Math.min(height ?? Infinity, maxHeight ?? Infinity, caps.maxHeight || Infinity);
-  const small = limit < v.height;
+  // The quality menu and a friend's limit are hard. The client's maxHeight is its screen: it only
+  // picks the size of a picture that is made anyway, and never turns a copy into an encode.
+  const hard = Math.min(height ?? Infinity, maxHeight ?? Infinity);
+  const small = hard < v.height;
 
   const dflt = Math.max(0, info.audio.findIndex((a) => a.default));
   const n = Number.isInteger(audio) && audio >= 0 && audio < info.audio.length ? audio : dflt;
@@ -43,7 +45,8 @@ export function decide(info, caps, { height = null, maxHeight = null, audio = nu
 
   const vc = !small && !burn && videoCopy(v, caps);
   const ac = !!a && audioCopy(a, caps);
-  const out = { video: vc ? 'copy' : 'transcode', audio: a && { n, copy: ac }, height: small ? Math.floor(limit / 2) * 2 : null, burn };
+  const limit = Math.min(hard, caps.maxHeight || Infinity);
+  const out = { video: vc ? 'copy' : 'transcode', audio: a && { n, copy: ac }, height: !vc && limit < v.height ? Math.floor(limit / 2) * 2 : null, burn };
   const direct = !remote && vc && (!a || (ac && n === dflt)) && NATIVE[info.container]?.includes(v.codec);
   return { mode: direct ? 'direct' : vc ? 'remux' : 'transcode', ...out };
 }

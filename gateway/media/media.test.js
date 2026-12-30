@@ -57,9 +57,31 @@ test('decide: what the client cannot take is transcoded', () => {
   assert.equal(decide({ ...H264, video: { ...H264.video, profile: 'High 10', pixFmt: 'yuv420p10le' } }, caps).mode, 'transcode');
   assert.equal(decide({ ...H264, video: { ...H264.video, codec: 'hevc' } }, caps).mode, 'transcode');
   assert.equal(decide({ ...H264, video: { ...H264.video, codec: 'hevc' } }, { ...caps, hevc: true }).video, 'copy');
-  assert.equal(decide(H264, { ...caps, maxHeight: 720 }).height, 720);
   assert.equal(decide(H264, {}).mode, 'transcode');
   assert.throws(() => decide({ ...H264, video: null }, caps));
+});
+
+test('decide: the screen picks the size of an encode but never forces one', () => {
+  for (const maxHeight of [768, 900, 1080]) {
+    const d = decide(H264, { ...caps, maxHeight });
+    assert.deepEqual([d.mode, d.video, d.height], ['direct', 'copy', null]);
+  }
+  const hevc = { ...H264, video: { ...H264.video, codec: 'hevc', height: 2160 } };
+  assert.equal(decide(hevc, { ...caps, hevc: true, maxHeight: 1080 }).video, 'copy');
+  // a conversion that happens anyway is made at the screen's height
+  assert.equal(decide(H264, { ...caps, h264: 3.1, maxHeight: 720 }).height, 720);
+  assert.equal(decide(H264, { ...caps, h264: 3.1, maxHeight: 2160 }).height, null);
+  assert.equal(decide(H264, { ...caps, h264: 3.1, maxHeight: 1080 }).height, null);
+  assert.equal(decide({ ...H264, video: { ...H264.video, codec: 'hevc' } }, { ...caps, maxHeight: 721 }).height, 720);
+  // the quality menu and a friend's limit stay hard
+  assert.deepEqual([decide(H264, { ...caps, maxHeight: 900 }, { height: 480 }).video, decide(H264, caps, { height: 480 }).height], ['transcode', 480]);
+  assert.deepEqual([decide(H264, caps, { maxHeight: 720 }).video, decide(H264, caps, { maxHeight: 720 }).height], ['transcode', 720]);
+  // the smaller of the two wins
+  assert.equal(decide(H264, { ...caps, maxHeight: 480 }, { height: 720 }).height, 480);
+  assert.equal(decide(H264, caps, { height: 1080 }).mode, 'direct');
+  assert.equal(decide(H264, caps, { height: 481 }).height, 480);
+  // an image subtitle forces an encode, and the screen then sizes it
+  assert.equal(decide(H264, { ...caps, maxHeight: 900 }, { sub: 1 }).height, 900);
 });
 
 // a hand-made moov: one video track whose tables hold what the test says
