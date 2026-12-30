@@ -166,6 +166,7 @@ test('direct play and next episode countdown', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true)
   await page.evaluate(() => { (window as any).__player.currentTime = 39 })
   await expect(page.getByRole('dialog', { name: 'Up next' })).toBeVisible({ timeout: 10000 })
+  await expect(page.getByRole('dialog', { name: 'Up next' })).toContainText(/Up next in \d+ s/)
   await page.getByRole('button', { name: 'Play now' }).click()
   await expect(page).toHaveURL(/harbors1e3/)
   await expect.poll(() => time(page)).toBeGreaterThan(1)
