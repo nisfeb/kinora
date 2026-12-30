@@ -633,9 +633,23 @@ test('a keyframe probe that runs out of time is killed, and the file is still of
   assert.equal(killed, 1);
   assert.deepEqual(st.errors, []);
   assert.equal(s.byTitle('Film').duration, 90000);
-  assert.equal(s.db.prepare('SELECT keyframes, error FROM files').get().keyframes, null); // so it is transcoded, and not tried again
+  assert.equal(s.db.prepare('SELECT keyframes, error FROM files').get().keyframes, null); // so it is transcoded until it works
   await s.scanner.scan('l');
-  assert.equal(killed, 1);
+  assert.equal(killed, 2, 'the next scan tries the keyframes again');
+});
+
+test('F29 keyframes that failed once are read at a later scan', async (t) => {
+  let calls = 0;
+  const s = setup('movie', { keyframes: async () => { if (++calls === 1) throw new Error('slow disk'); return [0, 5000]; } });
+  t.after(s.done);
+  s.put('Film (2001).mkv');
+  await s.scanner.scan('l');
+  assert.equal(s.db.prepare('SELECT keyframes FROM files').get().keyframes, null);
+  await s.scanner.scan('l');
+  assert.equal(calls, 2);
+  assert.equal(s.db.prepare('SELECT keyframes FROM files').get().keyframes, '[0,5000]');
+  await s.scanner.scan('l');
+  assert.equal(calls, 2, 'and then left alone');
 });
 
 test('a probe that runs out of time is told to stop', async (t) => {

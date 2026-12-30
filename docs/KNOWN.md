@@ -42,7 +42,7 @@
 - Rooms: a gap between 0.15 and 2 s is closed at 5% speed, so it can take up to 40 s. Two tabs of one browser share one seat. Going with Back from one room to another of the same film stays in the first. On Safari a paused room may start with a short sound.
 - Rooms: a right to a film that ends by time alone is noticed at the next event.
 - `scripts/e2e` prints only the first line of an error.
-- A file whose keyframe scan times out is hidden and retried at each scan.
+- A file whose keyframe scan times out or fails is played by transcoding, and its keyframes are read again at each scan until they work.
 - Two overlapping opens in the player are handled but have no test.
 - A friend without a stream limit can take both transcode slots. The owner can set a stream limit.
 - A friend that watches its shelf again and again makes the host rebuild it each time.
