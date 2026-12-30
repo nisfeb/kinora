@@ -6,8 +6,8 @@ The state of the bug hunt on the branch `fix/swarm`, started 2026-12-30, so that
 |---|---|
 | 1. Find | 45 agents done, 85 claims. Permissions, library, playback, two modes and tests still gave new claims in round 5, so more rounds are running there |
 | 2. UI and speed | done, 69 findings (U1 to U69) after merging. U1 is S5 |
-| 3. Verify | F1 to F85, S1, S2 and S5 are checked. U2 to U69 are being checked |
-| 4. Fix | not started |
+| 3. Verify | F1 to F85, S1, S2, S5 and U1 to U69 are checked. G1 to G25 from the second hunt are being checked |
+| 4. Fix | 12 lanes running, each in its own clone. S5 is fixed in the Vere branch `fix/swarm` |
 
 ## Speed before any fix
 
@@ -67,7 +67,7 @@ Each claim was checked by an agent that did not make it, and the ones marked hig
 |---|---|---|---|---|
 | F13 | confirmed | high | library | Gateway-less scan deletes every film of a library when its folder lists as empty (unmounted drive), and ids are lost |
 | F32 | confirmed | high | hoon-agents | kinora-web gives films random ids, so an emptied or unmounted library loses all watch history and edits |
-| S5 | confirmed | high | media-driver | A second seek within about a second of another seek freezes playback for 30 s (copied and converted films) |
+| S5 | fixed | high | media-driver | A second seek within about a second of another seek freezes playback for 30 s (copied and converted films) |
 | F1 | confirmed | medium | docs | README 'Update it' never rebuilds the ship's own app, so a no-gateway ship keeps the old web app |
 | F6 | confirmed | medium | client | Profile list in the avatar menu and the profile picker is never refreshed after owner edits |
 | F14 | confirmed | medium | library | Titles in kana, Indic and Thai scripts that differ only by a combining mark can get the same id and merge into one item |
@@ -153,3 +153,79 @@ Each claim was checked by an agent that did not make it, and the ones marked hig
 | F72 | duplicate | low | playback | Low-resolution screens get a full transcode of every 1080p film that would otherwise play as it is |
 | F75 | refuted | low | tests | Walk guard against symlink loops may be untested (hangs when removed) |
 | S2 | by design | low | playback | A converted film takes 2 to 3 s to start, because the first segment is a whole 6 s and is served only when complete |
+
+## Findings from using the app
+
+Five people at three screen sizes, in both modes, and audits of the states, the keyboard, accessibility and motion. Each one was checked by an agent that did not make it. Still to fix unless a commit names the id.
+
+| Id | Verdict | Severity | Finding |
+|---|---|---|---|
+| U1 | same as S5 | high | A second seek within about a second of another freezes playback for 30 s (copied and converted films) |
+| U2 | confirmed | medium | Library, Movies, Shows and All titles headers count items as 'artists' |
+| U7 | confirmed | medium | Folder picker nested in the Add-library sheet is clipped (title and buttons cut off) |
+| U8 | confirmed | medium | Remove-folder button in library dialogs takes half the row and squeezes the path |
+| U10 | confirmed | medium | Menus (genre filter, player Audio/Subtitles) run off the screen edge on a phone |
+| U11 | confirmed | medium | Phone bottom bar and owner tab bar cut off items with no hint that they scroll |
+| U12 | confirmed | medium | Search page does not take focus on arrival (laptop and TV), so typing goes nowhere |
+| U13 | confirmed | medium | A share with nothing chosen can be saved and sends an empty invitation |
+| U17 | confirmed | medium | Failed save in an owner dialog shows only a 4 s toast that covers the dialog's text |
+| U23 | confirmed | medium | TV sign-in screen has no focus (Enter does nothing), and the pairing view drops focus and does not say where to approve |
+| U24 | confirmed | medium | After a wrong PIN focus is lost and Back does not close the PIN pad |
+| U25 | confirmed | medium | Down from Play on a show page skips the Seasons strip and lands on a cast member |
+| U26 | confirmed | medium | Empty pages leave focus on BODY and swallow arrow keys on TV (Playlists, Watchlist, History) |
+| U27 | confirmed | medium | OK/Enter never pauses on TV when focus is on the page |
+| U28 | confirmed | medium | On TV Up from Pause goes to the Back arrow, not the seek bar; armed seek bar has no cue or time |
+| U30 | confirmed | medium | Profile menu stays open when Tab moves focus out of it |
+| U32 | confirmed | medium | No focus handling after route change, per-page titles or skip link |
+| U34 | confirmed | medium | Search never tells a screen reader what it found and has no heading |
+| U35 | confirmed | medium | Phone touch targets are too small: bottom tab bar (29 px), player controls (37x37 with 2 px gaps), detail links (22-32 px), owner tabs (38 px) |
+| U3 | confirmed | low | Player error dialog offers a primary 'Try again' for failures that can never succeed |
+| U4 | confirmed | low | A share that ends mid-film gives a wrong message, a long delay and a contradictory toast |
+| U5 | confirmed | low | Setup path is hidden: empty Home gives the owner no way to add a library |
+| U6 | confirmed | low | Friend with a pending invitation or an ended share sees a misleading empty Home |
+| U9 | unproven | low | Dialogs sized with 100vh can sit under the mobile browser bar or keyboard |
+| U14 | confirmed | low | Share form: no summary or end date before saving, and Preview only after the invitation is sent |
+| U15 | confirmed | low | Share dialog offers 'Highest video quality' and 'Allow downloads', which break or do nothing without the gateway |
+| U16 | confirmed | low | Friend with a gateway sees a host without one as normal, and every Play fails with 'The other ship cannot play this now.' |
+| U18 | confirmed | low | Picking a profile gives no feedback on a slow network and can fire twice |
+| U19 | confirmed | low | Late 'watch together' invitation pushes the whole page down |
+| U20 | confirmed | low | Home skeleton always draws a hero that a backdrop-less Home does not have |
+| U21 | confirmed | low | Opening an episode or season card without a backdrop shifts poster, title and buttons about 176 px |
+| U22 | confirmed | low | Library page and direct-load title page skeletons do not match the final layout |
+| U29 | confirmed | low | Subtitles collide with the control bar and sit 5 px from the bottom on TV |
+| U31 | confirmed | low | Escape does not leave the player from the controls, and does nothing on the Resume dialog |
+| U33 | confirmed | low | Card links announce the title twice and badges as bare numbers |
+| U36 | by design | low | A child's PIN profile is bypassed by PIN-less Owner or Guest profiles on the same device, with no warning |
+| U37 | confirmed | low | A child can sign out the device from the picker and menu with no confirmation |
+| U38 | confirmed | low | Bottom tab bar is see-through; text ghosts through it |
+| U39 | confirmed | low | Scan finishes without saying what it found; scan errors show raw ffprobe output; 'No scan running' shows while loading |
+| U40 | confirmed | low | 'Streaming between ships' shows a red dot and 'Missing' on an ordinary Vere |
+| U41 | confirmed | low | Sign-in opens on 'Pair this device' for the owner, and the owner code is unexplained |
+| U42 | confirmed | low | Jargon: TMDB and gateway in Settings, and no path in the pairing text |
+| U43 | by design | low | Paired device does not appear on the Devices list after 'Device paired' |
+| U44 | confirmed | low | Devices all named 'This device', new profiles all the same blue, and 'Remove This device?' reads like a typo |
+| U45 | confirmed | low | Folder picker starts at '/' with odd entries, no hidden folders and no typed path |
+| U46 | confirmed | low | No way to play from the start when a resume point exists; Resume button is followed by a second Resume dialog; a rewatched 'Watched' film never offers Resume |
+| U47 | confirmed | low | Phone player: crowded icon-only controls and an uneven wrapped second row |
+| U48 | confirmed | low | Player icons give no label or current value (speed, quality, audio) and menus have no heading |
+| U49 | confirmed | low | Tapping the video when controls are shown pauses the film |
+| U50 | confirmed | low | Back (Escape) in the Up next card leaves the player instead of closing the card |
+| U51 | confirmed | low | Back (Escape) in the Switch profile picker does nothing, and Escape after the PIN dialog refocuses the first profile |
+| U52 | confirmed | low | TV player text and controls sit partly outside the TV-safe margin |
+| U53 | confirmed | low | Profile menu 'TV layout' item can drop a remote user out of TV layout |
+| U54 | by design | low | Ship names (~pel) show on a child's nav bar, cards and shelf titles; a friend's film page does not say whose it is |
+| U55 | confirmed | low | Small ship name in the nav fails contrast (3.1:1) |
+| U56 | unproven | low | Time and title text in the TV player can lose contrast on bright frames |
+| U57 | confirmed | low | Text fields have a 1px accent border as the only focus indicator |
+| U58 | confirmed | low | Menu items announced as radio buttons, and no Home/End or type-ahead |
+| U59 | confirmed | low | Avatar initials are read in link names and have weak contrast |
+| U60 | confirmed | low | 'Watch together' dialog opens with focus on Start |
+| U61 | confirmed | low | Search does not find episodes by title; placeholder promises more than SHIP mode has |
+| U62 | confirmed | low | Search and person pages show errors as plain text with no Try again |
+| U63 | confirmed | low | New playlist is pre-named with the film's title |
+| U64 | confirmed | low | Offline gateway is reported as 'The ship is not answering'; pairing that loses the network says nothing |
+| U65 | refuted | low | Toasts ('Accepted', 'Share saved') stay on screen across page changes |
+| U66 | confirmed | low | Reduced motion still animates profile avatar zoom and owner switches |
+| U67 | confirmed | low | One save refetches the app twice (libraries, rooms, item, home) |
+| U68 | confirmed | low | Avatar menu offers 'Switch profile' and 'Scan all now' in SHIP mode where they do nothing useful |
+| U69 | by design | low | No hint why a title cannot be edited or two files stay two cards in SHIP mode |
