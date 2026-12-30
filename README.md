@@ -179,7 +179,7 @@ These steps are for everybody, whether you share films or only watch a friend's.
    node gateway/main.js ~/.config/kinora.json
    ```
 
-   To keep it running, read `install/kinora.service`. It is a systemd user unit, and it expects this folder at `~/kinora`.
+   To keep it running, stop the one that you started by hand (Ctrl-C), and then read `install/kinora.service`. It is a systemd user unit, and it expects this folder at `~/kinora`. Two copies cannot share the port, so a second one fails and starts again every 3 seconds.
 
 6. **Sign in.** Open `http://localhost:8480`, choose "I am the owner" and enter your ship's `+code`, which the dojo prints when you type `+code`. Run the check from step 4 again. It can now see the agent and the wire.
 
@@ -241,15 +241,15 @@ Put Kinora behind a proxy with HTTPS, add the name to `hosts`, and set `trustPro
 
 Your library, shares and watch history stay. Do these from the folder of this repository, after you fetched the new version.
 
-1. Copy the desk to the ship again and commit it, as in step 1 of the install: `rsync -a --delete --exclude tests desk/ <pier>/kinora/`, then `|commit %kinora` in the dojo.
-2. Build the client: `cd client && npm ci && npm run build && cd ..`.
-3. Restart the gateway: `systemctl --user restart kinora`, or stop it and start it by hand.
+1. Without a gateway, build the ship's app first: `cd client && npm ci && npm run build:ship && cd ..`. Then skip step 3. With a gateway, skip this step.
+2. Copy the desk to the ship again and commit it, as in step 1 of the install: `rsync -a --delete --exclude tests desk/ <pier>/kinora/`, then `|commit %kinora` in the dojo.
+3. With a gateway, build the client: `cd client && npm ci && npm run build && cd ..`. Then restart the gateway: `systemctl --user restart kinora`, or stop it and start it by hand.
 
-Do all three each time. The gateway brings its database up to date when it starts, and an older gateway refuses a newer database.
+Do the steps that fit your way each time. The gateway brings its database up to date when it starts, and an older gateway refuses a newer database. It then stops after a few tries, and the log says "was made by a newer kinora". Update the checkout and start it again. Do not just restart it.
 
 ## Remove it
 
-Stop the gateway, run `|uninstall %kinora` in the dojo, and delete the data folder. Kinora never writes to your media folders.
+Stop the gateway. If you use the systemd unit, run `systemctl --user disable --now kinora` and delete `~/.config/systemd/user/kinora.service`. Run `|uninstall %kinora` in the dojo, and delete the data folder. Kinora never writes to your media folders.
 
 ## When something is wrong
 
