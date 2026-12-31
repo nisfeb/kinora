@@ -72,7 +72,8 @@ export function makeAdmin(S) {
     ['~nec', { ship: '~nec', state: 'invited', libraries: 2, items: 40, downloads: true, height: 1080, since: 1766500000000 }],
   ])
   const friendStreams = [{ ship: '~bus', sid: 's1', iid: 'lantern', what: 'play', since: Date.now() - 600000, last: Date.now() - 20000 }]
-  const settings = { cacheGiB: 20, encoder: 'auto', tmdb: false }
+  const settings = { cacheGiB: 20, encoder: 'auto', tmdb: false, subs: false }
+  S.subsOn = () => settings.subs && Boolean(S.subsKey)
   const scan = { running: false, lid: null, seen: 0, total: 0, errors: [] }
   let timer = null
 
@@ -216,7 +217,7 @@ export function makeAdmin(S) {
     disk: { free: 412 * 2 ** 30, total: 2000 * 2 ** 30 },
     cache: { bytes: 6.5 * 2 ** 30, limit: settings.cacheGiB * 2 ** 30 },
   })
-  const settingsOut = () => ({ ...settings, tmdbKey: Boolean(S.tmdbKey) })
+  const settingsOut = () => ({ ...settings, tmdbKey: Boolean(S.tmdbKey), subsKey: Boolean(S.subsKey) })
   const only = (m, p) => err(404, 'missing', `Not found: ${m} ${p}`)
 
   // One call: returns the JSON answer or throws an error with status, error and message.
@@ -459,6 +460,7 @@ export function makeAdmin(S) {
       if ('cacheGiB' in b) set.cacheGiB = int(b.cacheGiB, 0, 1, 100000)
       if ('encoder' in b) { if (!ENCODERS.includes(b.encoder)) throw bad('Unknown encoder.'); set.encoder = b.encoder }
       if ('tmdb' in b) set.tmdb = flag(b.tmdb, 'tmdb')
+      if ('subs' in b) set.subs = flag(b.subs, 'subs')
       Object.assign(settings, set)
       return settingsOut()
     }

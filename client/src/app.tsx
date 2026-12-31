@@ -18,13 +18,13 @@ import { Avatar, Icon, Menu, toast, Toaster } from './ui'
 const NEXT: Record<Layout, Layout> = { auto: 'tv', tv: 'normal', normal: 'auto' }
 const LAYOUT_NAME: Record<Layout, string> = { auto: 'automatic', tv: 'TV', normal: 'normal' }
 
-function PlayerRoute({ ref0, q }: { ref0: string; q: URLSearchParams }) {
+function PlayerRoute({ ref0, q, owner }: { ref0: string; q: URLSearchParams; owner: boolean }) {
   const [C, setC] = useState<any>(null)
   const [bad, setBad] = useState(false)
   // A film ends the music first, so that two streams are never open at once.
   useEffect(() => { Promise.all([import('./player'), stop()]).then(([m]) => setC(() => m.Player), () => setBad(true)) }, [bad])
   if (bad) return <Notice state="load" retry={() => setBad(false)} />
-  return C ? <C ref0={ref0} q={q} /> : <div class="playshell"><span class="spin big" /></div>
+  return C ? <C ref0={ref0} q={q} owner={owner} /> : <div class="playshell"><span class="spin big" /></div>
 }
 
 // The owner's area is its own chunk, so the screens everyone uses stay small.
@@ -68,7 +68,7 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
   // With many libraries the bar scrolls, so keep the current tab in view.
   useEffect(() => { document.querySelector('.top nav [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' }) }, [r.key.split('?')[0], libs])
 
-  if (top === 'play' && r.path[1]) return <PlayerRoute key={r.path[1]} ref0={r.path[1]} q={r.q} />
+  if (top === 'play' && r.path[1]) return <PlayerRoute key={r.path[1]} ref0={r.path[1]} q={r.q} owner={isOwner} />
   return (
     <>
       <button type="button" class="btn primary skip" onClick={() => { const m = document.getElementById('main'); m?.focus(); m?.scrollIntoView() }}>Skip to content</button>

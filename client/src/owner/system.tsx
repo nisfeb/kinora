@@ -6,7 +6,7 @@ import { Menu } from '../ui'
 import { adm, Busy, Confirm, Empty, enc, Err, Field, Head, Prof, size, Switch, useAct, when } from './common'
 
 type Stream = { id: string; local: boolean; ref?: string; pid?: string; mode?: string; since: number; ship?: string; sid?: string; iid?: string; what?: string; last?: number }
-type Settings = { cacheGiB: number; encoder: string; tmdb: boolean; tmdbKey: boolean }
+type Settings = { cacheGiB: number; encoder: string; tmdb: boolean; tmdbKey: boolean; subs: boolean; subsKey: boolean }
 type Status = {
   ship: { name: string; up: boolean }; agent: { ship: string; version: number; rev: number } | null; wire: 'ok' | 'no-wire' | 'no-blob' | null; ffmpeg: string | null; encoder: string
   disk: { free: number; total: number } | null; cache: { bytes: number; limit: number }
@@ -78,6 +78,8 @@ export function SettingsPage() {
         <Switch label="Look up posters and descriptions online (TMDB)" on={f.tmdb && f.tmdbKey} disabled={!f.tmdbKey} onChange={tmdb => setMine({ ...mine, tmdb })}
           help={f.tmdbKey ? 'On: titles you scan are sent to TMDB (an online film database) to find pictures and summaries, never age ratings. Off: nothing leaves this machine, and what was found is removed.' + (f.tmdb ? ' This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.' : '') : 'Needs a key set in the config file, so this cannot be switched on yet. Nothing leaves this machine.'} />
         {f.tmdb && f.tmdbKey && <TmdbCredit />}
+        <Switch label="Find subtitles online (OpenSubtitles)" on={f.subs && f.subsKey} disabled={!f.subsKey} onChange={subs => setMine({ ...mine, subs })}
+          help={f.subsKey ? 'On: you can ask for subtitles on a title page or in the player. The title, year and language are sent to OpenSubtitles when you search, never a file name or a place on this machine. Off: nothing is sent, and the subtitles that were fetched stay.' : 'Needs a key set in the config file, so this cannot be switched on yet. Nothing leaves this machine.'} />
         <div class="row-btns"><button class="btn primary" disabled={busy || !(f.cacheGiB >= 1)}><Busy on={busy}>Save settings</Busy></button></div>
       </form>
     </section>

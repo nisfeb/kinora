@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { load, save } from './store'
-import { api, ApiError, Card, Detail, fmtTime, img, Lists, playable, useApi } from './api'
+import { api, ApiError, Card, Detail, fmtTime, img, Lists, playable, SHIP, useApi } from './api'
 import { capabilities } from './caps'
 import { focusEl, isBack, isTv, mediaKey } from './focus'
 import { go, href } from './route'
 import { hlsConfig, loadHls } from './hls'
 import { NO_STEER, parseRoom, RoomNote, RoomStrip, useRoom } from './roomplay'
 import { skipAt } from './skip'
-import { Icon, Menu, Modal, Dialog, Slider } from './ui'
+import { Icon, Menu, Modal, Dialog, Slider, toast } from './ui'
 
-type Sub = { n: number; lang: string; title: string; forced: boolean; kind: 'text' | 'image' }
+type Sub = { n: number; lang: string; title: string; forced: boolean; kind: 'text' | 'image'; file?: number } // `file` is set on a track from the internet
 type Play = {
   duration: number; segs: number[]; heights: number[]
   audio: { n: number; lang: string; title: string; codec: string; channels: number }[]
@@ -30,9 +30,18 @@ const KEYS: [string, string][] = [
   ['F', 'Full screen'], ['P', 'Picture in picture'], ['C', 'Next subtitle track'], ['< and >', 'Slower and faster'],
   ['N', 'Next title'], ['S', 'Skip the intro, recap or credits'], ['?', 'This list'], ['Escape', 'Close, or leave the player'],
 ]
-const label = (x: { lang: string; title: string }, i: number) => [x.title, x.lang && x.lang.toUpperCase()].filter(Boolean).join(' / ') || 'Track ' + (i + 1)
+// A language as one short code: eng and fre become en and fr. Text that is no code stays as it is. und and nothing match nothing.
+const lg = (x: string) => { if (!x || x === 'und') return ''; try { return Intl.getCanonicalLocales(x)[0] } catch { return x } }
+// The text track of the other copy that speaks this language: the same code first, else the same code before the dash.
+const sameLanguage = (subs: Sub[], lang: string) => {
+  const text = subs.filter(t => t.kind === 'text'), want = lg(lang)
+  if (!want) return undefined
+  return (text.find(t => t.lang === lang) ?? text.find(t => lg(t.lang) === want) ?? text.find(t => lg(t.lang).split('-')[0] === want.split('-')[0]))?.n
+}
+const FIND = -1 // the entry of the subtitle menu that is no track
+const label = (x: { lang: string; title: string; file?: number }, i: number) => x.file ? x.lang.toUpperCase() + ' \u00b7 file ' + x.file : [x.title, x.lang && x.lang.toUpperCase()].filter(Boolean).join(' / ') || 'Track ' + (i + 1)
 
-export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
+export function Player({ ref0, q, owner }: { ref0: string; q: URLSearchParams; owner?: boolean }) {
   const video = useRef<HTMLVideoElement>(null)
   const shell = useRef<HTMLDivElement>(null)
   // Everything that must outlive a render and that callbacks read.
@@ -57,6 +66,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   const listId = q.get('list')
   const [rate, setRate] = useState(1)
   const [help, setHelp] = useState(false)
+  const [finder, setFinder] = useState<any>(null) // the panel for subtitles from the internet, when it is open
   const lists = useApi<Lists>(listId ? '/api/lists' : null).data
   // In a playlist the next title is the next one in the list. Otherwise it is the next episode.
   const pl = lists?.playlists.find(p => p.id === listId)
@@ -214,9 +224,13 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     setS(r); setCount(null)
     // `at` was for this opening. After a reload the place comes from the server, or the film would start over.
     if (atParam !== null) history.replaceState(history.state, '', location.hash.replace(/([?&])at=[^&]*&?/, '$1').replace(/[?&]$/, ''))
-    // Another copy numbers its subtitles in its own way, so the one that was on is found by its language.
-    const on = change.sub == null ? mm.subSel : null, lang = change.version != null && s?.play.subs.find(t => t.n === on)?.lang
-    await attach(r, change.version == null ? on : (lang && r.play.subs.find(t => t.kind === 'text' && t.lang === lang)?.n) || null, gen)
+    // The numbers of the tracks change with another copy, and when one from the internet comes or goes. So the one that was on is found again
+    // by its file (from the internet), else in another copy by its language. Number 0 is a track too.
+    const cur = change.sub == null ? s?.play.subs.find(t => t.n === mm.subSel) : undefined
+    const same = cur?.file ? r.play.subs.find(t => t.file === cur.file && t.lang === cur.lang)?.n : undefined
+    const kept = change.version == null ? (cur?.file ? same : change.sub == null ? mm.subSel : null)
+      : same ?? (cur ? sameLanguage(r.play.subs, cur.lang) : undefined)
+    await attach(r, kept ?? null, gen)
   }
 
   // The controls are inert while a stream opens, which takes the focus from the menu that asked for it.
@@ -334,6 +348,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   const key = useRef<(e: KeyboardEvent) => void>()
   key.current = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return
+    if (finder) return // the panel has its own keys
     if (help) { if (e.key === 'Escape') { e.preventDefault(); setHelp(false) } return }
     const t = e.target as HTMLElement
     poke()
@@ -428,6 +443,11 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   const curChapter = [...(play?.chapters || [])].reverse().find(c => c.at / 1000 <= ui.t)
   const curVersion = m.current.pick.version ?? play?.versions[0]?.n ?? null
   const burned = m.current.pick.sub
+  // The owner can add and remove subtitles of a film of this ship. The new ones come last, so the numbers of the others hold.
+  const canFind = !!owner && !SHIP && !!card && !card.from && (card.kind === 'movie' || card.kind === 'episode')
+  const openFinder = () => import('./owner/subs').then(x => setFinder(() => x.SubsPanel), () => toast('Could not load the panel. Try again.'))
+  // The numbers of the tracks from the internet change when one is added or removed, here or in another tab. The new play finds the chosen one again by its file.
+  const changed = () => open(m.current.pos * 1000)
   const subValue = burned ?? subSel
   const subName = (t: Sub, i: number) => label(t, i) + (t.forced ? ' (forced)' : '') + (t.kind === 'image' ? ' (burned in)' : '')
 
@@ -468,8 +488,9 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
           <span class="grow" />
           {play && play.audio.length > 1 && <Menu up icon="audio" label="Audio" value={s!.audio ?? m.current.pick.audio} options={play.audio.map((a, i) => ({ value: a.n as number | null, label: label(a, i) + (a.channels > 2 ? ` ${a.channels}ch` : '') }))}
             onPick={n => open(m.current.pos * 1000, { audio: n })} />}
-          {play && play.subs.length > 0 && <Menu up icon="subs" label="Subtitles" value={subValue} options={[{ value: null as number | null, label: 'Off' }, ...play.subs.map((t, i) => ({ value: t.n as number | null, label: subName(t, i) }))]}
+          {play && (play.subs.length > 0 || canFind) && <Menu up icon="subs" label="Subtitles" value={subValue} options={[{ value: null as number | null, label: 'Off' }, ...play.subs.map((t, i) => ({ value: t.n as number | null, label: subName(t, i) })), ...(canFind ? [{ value: FIND as number | null, label: 'Find online\u2026' }] : [])]}
             onPick={n => {
+              if (n === FIND) { openFinder(); return }
               const t = play.subs.find(x => x.n === n)
               if (t?.kind === 'image') open(m.current.pos * 1000, { sub: n })
               else if (burned !== null) { select(n); open(m.current.pos * 1000, { sub: null }) }
@@ -509,6 +530,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
           <button class={'btn' + (retry ? '' : ' primary')} data-autofocus={retry ? undefined : true} onClick={leave}>Go back</button>
         </Dialog></div>
       )}
+      {finder && card && (() => { const F = finder; return <F d={{ ref: card.ref, title: card.title }} version={curVersion} onClose={() => setFinder(null)} onChange={changed} /> })()}
       {help && (
         <Modal label="Keyboard shortcuts" onClose={() => setHelp(false)}>
           <h2>Keyboard shortcuts</h2>

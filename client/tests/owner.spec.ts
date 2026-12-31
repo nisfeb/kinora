@@ -325,7 +325,7 @@ test.describe('settings and status', () => {
     await go(page, 'settings')
     const tmdb = page.getByRole('switch', { name: 'Look up posters and descriptions online (TMDB)' })
     await expect(tmdb).toBeDisabled()
-    await expect(page.getByText('Needs a key set in the config file')).toBeVisible()
+    await expect(page.getByText('Needs a key set in the config file').first()).toBeVisible() // the TMDB switch is the first, the subtitle switch has the same words
     await page.request.post('/mock/config', { data: { tmdbKey: true } })
     await page.reload()
     await page.getByRole('switch', { name: 'Look up posters and descriptions online (TMDB)' }).click()
@@ -539,7 +539,7 @@ test.describe('owner dialogs, found by the hunt', () => {
 
   test('U42 the settings speak plainly', async ({ page }) => {
     await go(page, 'settings')
-    await expect(page.getByText('Needs a key set in the config file')).toBeVisible()
+    await expect(page.getByText('Needs a key set in the config file').first()).toBeVisible() // the TMDB switch is the first
   })
 
   test('U44 a new profile gets a colour that is not used yet, and a device title reads well', async ({ page }) => {

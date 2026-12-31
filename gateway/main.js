@@ -38,6 +38,7 @@ export function parseConfig(c) {
     ship: ship.origin, port: c.port, host: c.host, hosts,
     data: resolve(c.data.replace(/^~(?=\/|$)/, homedir())),
     tmdbKey: typeof c.tmdbKey === 'string' ? c.tmdbKey : '',
+    ...Object.fromEntries(['openSubtitlesKey', 'openSubtitlesUser', 'openSubtitlesPassword'].map((k) => [k, typeof c[k] === 'string' ? c[k] : ''])),
     trustProxy: c.trustProxy === true,
     scanMinutes,
   };

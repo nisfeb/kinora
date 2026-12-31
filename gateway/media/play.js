@@ -13,6 +13,7 @@ import { isUtf8 } from 'node:buffer';
 import { mkdir, readFile, readdir, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exec, input } from './probe.js';
+import { decodeText } from '../substore.js';
 import { BoxReader, isSync, samples, segment, tracks } from './fmp4.js';
 
 export const tune = { target: Number(process.env.KINORA_SEG_MS) || 6000, min: 1000, ahead: 10, near: 3, idleMs: 60000, transcodes: 2, remuxes: 6, inits: 4, subs: 2, subBytesPerMs: 20_000, cueLead: 30_000 };
@@ -166,13 +167,7 @@ const whole = (file) => stat(file).then((s) => s.size > 0, () => false);
 // decoded, and null for one that is fine as it is.
 const SUB_MAX = 16 << 20;
 function recoded(b) {
-  const wide = b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : null;
-  if (wide) return new TextDecoder(wide).decode(b);
-  if (isUtf8(b)) return null;
-  // UTF-8 with a few bad bytes stays UTF-8. In Windows text hardly any accent happens to be valid.
-  const text = new TextDecoder().decode(b);
-  const bad = text.split('\ufffd').length - 1;
-  return (text.match(/[^\x00-\x7f]/g)?.length ?? 0) > 2 * bad ? text : new TextDecoder('windows-1252').decode(b);
+  return isUtf8(b) ? null : decodeText(b);
 }
 
 // ---- one ffmpeg run ----
@@ -459,7 +454,7 @@ export function openPlay({ path, info, keyframes, decision, dir, encoder = 'libx
     segs: lens,
     video: v ? { codec: out.codec, width: decision.video === 'transcode' && decision.height ? Math.round((v.width * decision.height) / v.height / 2) * 2 : v.width, height: out.height } : null,
     audio: info.audio.map((a, n) => ({ n, lang: a.lang, title: a.title, codec: a.codec, channels: a.channels })),
-    subs: info.subs.map((s, n) => ({ n, lang: s.lang, title: s.title, forced: s.forced, kind: s.kind })),
+    subs: info.subs.map((s, n) => ({ n, lang: s.lang, title: s.title, forced: s.forced, kind: s.kind, ...(s.file ? { file: s.file } : {}) })),
     versions: [],
     chapters: info.chapters,
     heights: v ? [v.height, ...LADDER.filter((h) => h < v.height)] : [],
@@ -542,7 +537,7 @@ export function openPlay({ path, info, keyframes, decision, dir, encoder = 'libx
       if (await touch(file)) return file;
       await ready();
       if (!sub.has(file)) {
-        const run = (from, map = []) => exec('ffmpeg', ['-nostdin', '-v', 'error', ...input(from), ...map, '-f', 'webvtt', 'pipe:1'],
+        const run = (from, map = []) => exec('ffmpeg', ['-nostdin', '-v', 'error', ...(s.format ? ['-f', s.format] : []), ...input(from), ...map, '-f', 'webvtt', 'pipe:1'],
           { timeout: 60000 + Math.round((s.path ? 0 : info.size) / tune.subBytesPerMs), signal: ac.signal });
         const beside = async () => {
           const text = st.size <= SUB_MAX ? recoded(await readFile(s.path)) : null;
