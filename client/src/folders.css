@@ -17,3 +17,6 @@
 .btn.danger { background: rgba(255, 138, 122, .2); color: var(--bad); box-shadow: inset 0 0 0 1.5px rgba(255, 138, 122, .6); }
 .btn.danger:hover { background: rgba(255, 138, 122, .32); }
 .btn.danger:focus-visible, html[data-tv] .btn.danger:focus { outline-color: var(--bad); }
+/* full-width rows, so the down arrow finds them before the wide buttons below */
+.pickcol { flex-direction: column; flex-wrap: nowrap; }
+.pickcol li, .pickcol .btn { width: 100%; justify-content: flex-start; }

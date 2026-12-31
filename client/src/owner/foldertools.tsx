@@ -153,7 +153,7 @@ export function AddTitles({ folder, onClose }: { folder: Folder; onClose: () => 
         <h2>Add titles to {folder.name}</h2>
         <input type="search" data-autofocus aria-label="Find titles to add" placeholder="Find titles to add" value={q} autocomplete="off" onInput={e => setQ(e.currentTarget.value)} />
         {hits.length > 0 && (
-          <ul class="picks" aria-label="Matching titles">
+          <ul class="picks pickcol" aria-label="Matching titles">
             {hits.map(c => <li key={c.ref}><button type="button" class="btn" aria-pressed={on(c)} onClick={() => flip(c)}><Icon n={on(c) ? 'check' : 'plus'} />{c.title}{c.year ? ` (${c.year})` : ''}</button></li>)}
           </ul>
         )}
