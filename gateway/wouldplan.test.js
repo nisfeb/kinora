@@ -179,7 +179,7 @@ test('a person who gains in two parts and in more than 20 titles is counted in f
     if (!p.startsWith('/would/')) return old(p);
     const add = asked(p)[0]['folder-items'].add;
     seen.push(asked(p));
-    return { profiles: { kid: { gain: { count: add.length, refs: add.slice(0, 20) }, lose: none } }, ships: {} };
+    return { profiles: { kid: { gain: { count: add.length, refs: add.slice(0, 20) }, lose: { count: add.length, refs: add.slice(0, 20) } } }, ships: {} };
   };
   const refs = Array.from({ length: 300 }, (_, i) => ref(i));
   const r = await would(routes, [{ 'folder-items': { fid: F('a'), add: refs, del: [] } }]);
@@ -188,4 +188,6 @@ test('a person who gains in two parts and in more than 20 titles is counted in f
   assert.equal(r.body.profiles.kid.gain.count, 300);
   assert.equal(r.body.profiles.kid.gain.titles.length, 20);
   assert.equal(new Set(r.body.profiles.kid.gain.titles.map((t) => t.ref)).size, 20);
+  assert.equal(r.body.profiles.kid.lose.count, 300, 'what is lost is added up too');
+  assert.equal(r.body.profiles.kid.lose.titles.length, 20);
 });
