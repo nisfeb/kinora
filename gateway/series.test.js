@@ -2440,3 +2440,29 @@ test('a limit that a copy left behind is let go of for good, and a scan brings b
   assert.deepEqual([s.items.get(a).labels, heldLimits(s.db, a)], [[], []]);
   await sc.stop();
 });
+
+// A scan reads the limits of a file that is gone, rests, and then keeps them for when the file is back.
+test('a release at any rest of the scan that finds the file gone does not say it let go of a limit that comes back', async (t) => {
+  let k = 0;
+  for (let more = true; more; k++) {
+    const { s, main, second } = await other(t), a = at(s, main)[0], held = { rating: null, labels: ['adult'] };
+    s.edit(at(s, second)[0], { labels: ['adult'] });
+    await twice(s);
+    s.remove(second);
+    await twice(s);
+    assert.deepEqual(s.items.get(a).labels, ['adult']);
+    s.put('Paper Moon (1999).mkv');
+    s.move(main, 'Quiet Harbor (2003).mkv');
+    let n = 0, freed;
+    const sc = s.scanner({ soon: 60_000, slice: 0, pause: async () => { if (n++ === k) freed = sc.release(a, held); } });
+    await sc.scan('l');
+    if ((more = n > k)) {
+      const count = await freed;
+      await sc.scan('l');
+      const now = s.items.get(at(s, 'Quiet Harbor (2003).mkv')[0]).labels;
+      assert.deepEqual(now, count ? [] : ['adult'], `rest ${k}, let go of ${count}`);
+    }
+    await sc.stop();
+  }
+  assert.ok(k > 10, `${k} rests`);
+});
