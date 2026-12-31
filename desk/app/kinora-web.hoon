@@ -775,13 +775,13 @@
     |=  k=@t
     ^-  json
     =/  all=(list (list @t))  (turn l |=(d=node (texts d k)))
-    (strs:ej (sort ~(tap in (silt `(list @t)`(zing all))) aor))
+    (strs:ej (order:web ~(tap in (silt `(list @t)`(zing all))) aor))
   =/  genres  (facet 'genres')
   =/  collections  (facet 'collections')
   =/  years=json
     :-  %a
     %+  turn
-      %+  sort  ~(tap in (silt (turn l |=(d=node (nat:web (in-node d 'year'))))))
+      %+  order:web  ~(tap in (silt (turn l |=(d=node (nat:web (in-node d 'year'))))))
       gth
     numb:ej
   =?  years  ?=([%a *] years)  a+(skip p.years |=(j=json =(n+'0' j)))
