@@ -6,7 +6,7 @@ import * as fsp from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileTitle, isPromo, looseTitle, parseName, showTitle, skipDir, titleYear } from './names.js';
 import { cert, parseNfo } from './nfo.js';
-import { episodesIn, settle } from './series.js';
+import { episodesIn, limitsKey, settle } from './series.js';
 
 const VIDEO = new Set(['.mkv', '.mp4', '.m4v', '.avi', '.mov', '.wmv', '.ts', '.m2ts', '.mpg', '.mpeg', '.webm', '.flv', '.ogv']);
 const AUDIO = new Set(['.mp3', '.m4a', '.aac', '.flac', '.ogg', '.oga', '.opus', '.wav', '.aiff', '.aif', '.wma', '.m4b']);
@@ -319,12 +319,15 @@ export class Scanner extends EventEmitter {
   #fs;
   #have;
   #tmdb;
+  #series = new Map(); // film library: { seen, again, roots, dirs, failed }, to make its series anew without its disk
+  #soon;
+  #timer = null;
   #hung = new Set(); // folders whose disk has not answered yet
 
   // probe and keyframes default to gateway/media. push({set, del, library}) sends to the agent.
   // have(lid) says what the agent has: null when that is not known, false for no such library,
   // else a get(iid), which gives the item with the owner's edits. That is never sent back: an edit would become permanent.
-  constructor({ db, push, have = () => null, probe, keyframes, probes = 4, limit = SLOW, fs = fsp, tmdb }) {
+  constructor({ db, push, have = () => null, probe, keyframes, probes = 4, limit = SLOW, soon = 2000, fs = fsp, tmdb }) {
     super();
     this.#db = db;
     this.#push = push;
@@ -335,6 +338,7 @@ export class Scanner extends EventEmitter {
     this.#keyframes = keyframes ?? ((p, i, sig) => import('./media/keyframes.js').then((m) => m.keyframes(p, i, sig)));
     this.#probes = probes;
     this.#limit = limit;
+    this.#soon = soon;
   }
 
   status() {
@@ -355,9 +359,48 @@ export class Scanner extends EventEmitter {
     return p;
   }
 
+  // To be called when the agent has news. The show and the poster of a series among films follow from the limits of its
+  // episodes, so an edit of one makes the series anew. All edits until then, or during a scan, need one run.
+  recheck() {
+    if (this.#timer || this.#ctl.signal.aborted) return;
+    const lids = this.#db.prepare("SELECT lid FROM libraries WHERE kind = 'movie'").all().map((r) => r.lid);
+    if (lids.filter((lid) => this.#stale(lid)).length) this.#later();
+  }
+
+  #later() {
+    this.#timer ??= setTimeout(() => {
+      this.#timer = null;
+      for (const lid of this.#series.keys()) this.#chain = this.#chain.then(() => this.#redo(lid)).catch((e) => this.#err(`${lid}: ${short(e)}`));
+    }, this.#soon).unref();
+  }
+
+  #stale(lid) {
+    const get = this.#have(lid), s = this.#series.get(lid);
+    if (!get) return false;
+    if (s) return s.again || [...s.seen].some(([iid, k]) => limitsKey(get(iid)) !== k);
+    // not scanned since the gateway started: what the agent has now is what later edits are compared with
+    const eps = this.#db.prepare('SELECT iid FROM pushed WHERE lid = ?').all(lid).filter((r) => get(r.iid)?.kind === 'episode');
+    this.#series.set(lid, { seen: new Map(eps.map((r) => [r.iid, limitsKey(get(r.iid))])) });
+    return false;
+  }
+
+  async #redo(lid) {
+    if (this.#ctl.signal.aborted || !this.#stale(lid)) return; // a scan came first
+    const s = this.#series.get(lid);
+    if (!s.dirs) return void this.scan(lid);
+    const lib = this.#db.prepare('SELECT name, kind FROM libraries WHERE lid = ?').get(lid);
+    if (!lib) return void this.#series.delete(lid);
+    await this.#send(lid, lib, s.roots, this.#rows(lid), s.dirs, s.failed);
+  }
+
+  #rows(lid) {
+    return this.#db.prepare('SELECT id, path, size, mtime, seen, info FROM files WHERE lid = ? AND error IS NULL ORDER BY path').all(lid);
+  }
+
   // Ends the running scan and refuses new ones.
   async stop() {
     this.#ctl.abort();
+    clearTimeout(this.#timer);
     let t; // a disk that does not answer must not keep the gateway from ending
     await Promise.race([this.#chain, new Promise((r) => (t = setTimeout(r, 5000)))]);
     clearTimeout(t);
@@ -452,10 +495,14 @@ export class Scanner extends EventEmitter {
     const files = [];
     const dirs = new Map();
     dirs.bad = []; // NFO files that could not be read: what they say stays as it was
+    const read = new Map(); // each is read once, since items are made more than once from what was found
     dirs.nfo = async (p) => {
+      if (read.has(p)) return read.get(p);
       const root = roots.find((r) => p.startsWith(r + sep));
       try {
-        return await this.#io(root, () => readNfo(p, (why) => this.#err(`${p.slice(root.length + 1)}: ${why}`)));
+        const n = await this.#io(root, () => readNfo(p, (why) => this.#err(`${p.slice(root.length + 1)}: ${why}`)));
+        read.set(p, n);
+        return n;
       } catch (e) {
         if (e.hung || sig.aborted) throw e;
         this.#err(`${p.slice(root.length + 1)}: ${short(e)}`);
@@ -574,7 +621,7 @@ export class Scanner extends EventEmitter {
     db.prepare('DELETE FROM settings WHERE key = ?').run(mark);
 
     // 4. Make items, and send the ones that changed.
-    const rows = db.prepare('SELECT id, path, size, mtime, seen, info FROM files WHERE lid = ? AND error IS NULL ORDER BY path').all(lid);
+    const rows = this.#rows(lid);
     const wants = await this.#send(lid, lib, roots, rows, dirs, failed);
     if (!this.#tmdb || lib.kind === 'music') return;
     // 5. Films are there at once. What TMDB knows about them comes after.
@@ -615,7 +662,11 @@ export class Scanner extends EventEmitter {
     const have = this.#have(lid);
     const digest = (i) => sha(JSON.stringify(i));
     const bare = [];
-    const wait = lib.kind === 'movie' ? settle({ items, art, kept, prev, digest, now, down: down || have === null, bare }) : [];
+    const seen = new Map(), series = lib.kind === 'movie' && items.some((i) => i.kind === 'show');
+    const wait = series ? settle({ items, art, kept, prev, digest, now, down: down || have === null, bare, seen }) : [];
+    const again = series && (down || have === null);
+    if (lib.kind === 'movie') this.#series.set(lid, { seen, again, ...(series && { roots, dirs, failed }) });
+    if (again) this.#later(); // the agent may be back by now, and then nothing else tells of it
     const before = new Map(wait.map((iid) => [iid, now(iid)]));
     this.#tx(() => {
       const da = db.prepare('DELETE FROM art WHERE iid = ?');
@@ -653,6 +704,7 @@ export class Scanner extends EventEmitter {
       }
     } catch (e) {
       this.#err(`push: ${short(e)}`); // pushed was not updated for what failed, so the next scan sends it again
+      if (series) this.#series.get(lid).again = true;
       return wants;
     }
     if (turn < 3 && wait.length && (await this.#seen(lid, before))) return this.#send(lid, lib, roots, rows, dirs, failed, turn + 1);

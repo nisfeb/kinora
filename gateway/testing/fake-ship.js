@@ -173,6 +173,12 @@ export class FakeShip {
       for (const i of set) d.items.set(i.id, i);
       for (const id of a.items.del) d.items.delete(id);
       this.fact({ catalog: { rev: ++d.rev, libs: d.libs, set, del: a.items.del } });
+    } else if (a.edit) {
+      const { iid, edit } = a.edit;
+      d.edits[iid] = Object.fromEntries(Object.entries(edit).filter(([, v]) => v !== null));
+      const i = { ...d.items.get(iid), ...d.edits[iid] }; // a field that goes back to what was scanned is not done here
+      d.items.set(iid, i);
+      this.fact({ catalog: { rev: ++d.rev, libs: d.libs, set: [i], del: [] } });
     } else if (a.library) {
       d.libs[a.library.lid] = a.library.library;
       this.fact({ catalog: { rev: ++d.rev, libs: d.libs, set: [], del: [] } });
@@ -260,7 +266,7 @@ export class FakeShip {
     const seg = path.slice(0, -5).split('/').filter(Boolean).map(decodeURIComponent);
     switch (seg[0]) {
       case 'state': return send({ ship: this.name, version: 1, rev: d.rev });
-      case 'catalog': return send({ rev: d.rev, libs: d.libs, items: [...d.items.values()], edits: {} });
+      case 'catalog': return send({ rev: d.rev, libs: d.libs, items: [...d.items.values()], edits: d.edits });
       case 'shelves': return send(d.shelves);
       case 'profiles': return send(d.profiles);
       case 'shares': return send(d.shares);

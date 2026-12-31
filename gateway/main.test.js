@@ -124,6 +124,10 @@ test('a series among films takes the limits that the owner put on its episodes',
   await app.ctx.scanner.scan('films');
   assert.deepEqual([...of('show'), ...of('season')].map((i) => i.labels), [[], []]);
 
+  // an edit reaches the show by itself
+  for (const i of of('episode')) await app.ctx.ship.poke({ edit: { iid: i.id, edit: { labels: ['war'], rating: null } } });
+  await until(() => [...of('show'), ...of('season')].every((i) => i.labels.includes('war')), 10_000);
+
   // no limits are safe for these, so the series is hidden, but not from the owner, who has to put it right
   d.profiles.kid = { name: 'Kid', color: '#336699', limits: { block: ['x'] } };
   d.edits[of('show')[0].id] = { labels: ['x'] };

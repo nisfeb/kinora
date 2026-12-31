@@ -73,6 +73,8 @@ export async function start(raw, { log = defaultLog } = {}) {
     if (!running) art.prune().catch((e) => log('old artwork was not cleared', e));
   });
 
+  mirror.on('changed', () => scanner.recheck());
+
   // folders are scanned on a timer too, since watching a network share is unreliable
   const timer = config.scanMinutes > 0 && setInterval(() => {
     if (ship.up && !scanner.status().running) scanner.scan();

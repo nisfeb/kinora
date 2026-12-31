@@ -8,7 +8,8 @@ import { cert } from './nfo.js';
 const SXE = /(?<![a-z0-9])s\d{1,2}[ ._-]?e\d{1,3}(?!\d)/i;
 const same = (a, b) => a.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '') === b.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '');
 
-// files: [{ path, root }]. Gives a map from the file to what parseName would give for an episode.
+// files: [{ path, root, dir, p }], p being the film that parseName made of it. Gives a map from the file to what
+// parseName would give for an episode.
 // The file names the show, since a folder above may hold films too ("Complete Collection").
 export function episodesIn(files) {
   const out = new Map(), sets = new Map();
@@ -25,6 +26,10 @@ export function episodesIn(files) {
     const k = JSON.stringify([f.root, dirs[0] ?? e.year, e.show.toLowerCase()]);
     (sets.get(k) ?? sets.set(k, []).get(k)).push(e);
   }
+  // "Heat S01E02 behind the scenes" beside the film Heat is an extra of it, and stays what it was.
+  // ponytail: two such files with numbers of their own still make a show, as a series may have a film of its name.
+  const lone = new Set([...sets.values()].filter((set) => new Set(set.map((e) => `${e.season} ${e.eps}`)).size === 1).flat());
+  for (const [f, e] of out) if (lone.has(e) && files.some((o) => o.dir === f.dir && !SXE.test(o.path.slice(o.dir.length)) && same(o.p.title, e.show))) out.delete(f);
   for (const set of sets.values()) {
     const years = set.map((e) => e.year).filter(Boolean);
     for (const e of set) e.year = years.length ? Math.min(...years) : null;
@@ -63,6 +68,7 @@ const covers = (i, lim) => {
   const has = new Set((i.labels ?? []).map(low)), [a, b] = [ageOf(i.rating ?? ''), ageOf(lim.rating ?? '')];
   return lim.labels.every((l) => has.has(low(l))) && (!lim.rating || i.rating === lim.rating || (a !== null && b !== null && a >= b));
 };
+export const limitsKey = (i) => (i ? JSON.stringify([i.rating ?? null, i.labels ?? []]) : null);
 const limited = (i) => !!i && (!!i.rating || i.labels?.length > 0);
 
 // Gives the shows of a film library and their seasons the limits of their episodes. They are new items where there were
@@ -72,8 +78,9 @@ const limited = (i) => !!i && (!!i.rating || i.labels?.length > 0);
 // show stays as it was, what was a film stays one, and a new episode is hidden.
 // A show that has to stay as it was is hidden when that is too mild for its episodes by now.
 // Changes items, art and kept, and gives the ids to wait for. bare: gets [iid, path] of the pictures that a show or a
-// season may not keep, since they are of an episode that has limits by now.
-export function settle({ items, art, kept, prev, digest, now, down, bare }) {
+// season may not keep, since they are of an episode that has limits by now. seen: gets the limits that this went by, so
+// that a change of them can be told.
+export function settle({ items, art, kept, prev, digest, now, down, bare, seen }) {
   const kids = new Map(), swap = new Map(), wait = [];
   for (const i of items) if (i.parent) (kids.get(i.parent) ?? kids.set(i.parent, []).get(i.parent)).push(i);
   for (const show of items) {
@@ -83,6 +90,7 @@ export function settle({ items, art, kept, prev, digest, now, down, bare }) {
       for (const i of [...ups, ...eps]) kept.add(i.id);
       continue;
     }
+    for (const e of eps) seen.set(e.id, limitsKey(now(e.id)));
     const film = new Map(seasons.flatMap((n) => kids.get(n.id).map((e) => [e, asFilm(e, n, show)])));
     const hidden = (i) => ({ ...i, parent: NOWHERE });
     const stale = eps.filter((e) => !now(e.id) || ![e, film.get(e), hidden(e)].some((i) => digest(i) === prev.get(e.id)));
@@ -110,13 +118,16 @@ export function settle({ items, art, kept, prev, digest, now, down, bare }) {
     const lims = [eps, ...groups].map((l) => limitsOf(l.map((e) => now(e.id))));
     if (!lims.includes(null)) {
       ups.forEach((i, n) => {
-        const said = [...new Set([i.rating, lims[n].rating].filter(Boolean))];
-        swap.set(i.id, { ...i, rating: said.length > 1 ? cert(said.join(' / ')) : said[0] ?? null, labels: [...new Set([...i.labels, ...lims[n].labels])] });
+        // What an NFO says of the show counts only so far as no episode gains by it. Beside an unrated one the rating
+        // stays an unrated one too, and at least as strict. A label that not all have would open them to who may see it.
+        const said = [...new Set([lims[n].rating ?? (i.rating && 'NR'), i.rating].filter(Boolean))];
+        swap.set(i.id, { ...i, rating: said.length > 1 ? cert(said.join(' / ')) : said[0] ?? null, labels: lims[n].labels });
       });
     } else if (ups.some((i) => limited(now(i.id)))) {
       // As films they would lose what the show says, so the whole series is hidden. It goes out without the limits that
       // were made here before. When it has none then, neither from an NFO nor from the owner, the next turn makes films.
       swap.set(show.id, hidden(show));
+      for (const i of ups) seen.set(i.id, limitsKey(now(i.id)));
       for (const i of [hidden(show), ...seasons]) if (digest(i) !== prev.get(i.id)) wait.push(i.id);
     } else {
       // the episodes stay films, each with its own limits
