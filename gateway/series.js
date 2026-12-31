@@ -21,6 +21,7 @@ export function episodesIn(files, sent) {
     if (!p.eps.length || p.show === 'Unknown') continue;
     const at = dirs.map((d) => titleYear(d)), own = at.findIndex((d) => same(d.title, p.show));
     const e = { ...p, show: at[own]?.title ?? p.show, year: at.find((d) => d.year && same(d.title, p.show))?.year ?? p.year, top: own < 0 ? null : dirs.slice(0, own + 1).join('/') };
+    e.own = { show: e.show, year: e.year }; // before the year of the first season goes on all
     out.set(f, e);
     // each season may have its own year in its folder, and the show began in the first
     const k = JSON.stringify([f.root, dirs[0] ?? e.year, e.show.toLowerCase()]);

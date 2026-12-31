@@ -109,11 +109,11 @@ export function Menu<T extends string | number | null>(p: {
     if (!m) return
     const l = root.current!.getBoundingClientRect().left + m.offsetLeft, w = document.documentElement.clientWidth
     m.style.translate = Math.min(0, w - 8 - (l + m.offsetWidth)) + Math.max(0, 8 - l) + 'px'
+    // and give it the focus, so that a key pressed at once is not taken for one on the button
+    ;(m.querySelector<HTMLElement>('[aria-checked="true"]') || m.querySelector<HTMLElement>('button'))?.focus()
   }, [open])
   useEffect(() => {
     if (!open) return
-    const sel = root.current?.querySelector<HTMLElement>('[aria-checked="true"]') || root.current?.querySelector<HTMLElement>('.menu button')
-    sel?.focus()
     const away = (e: Event) => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
     addEventListener('pointerdown', away)
     return () => removeEventListener('pointerdown', away)

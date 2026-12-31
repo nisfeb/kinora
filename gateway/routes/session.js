@@ -42,15 +42,18 @@ export default function session(ctx) {
     return { ...out, owner: who.owner, device: { id: who.device.id, name: who.device.name }, profile: who.pid, profiles };
   }
 
+  // a device that signs out, or signs in anew, leaves no stream behind
+  const leave = (id) => { auth.remove(id); ctx.plays?.drop?.(id); };
+
   async function login({ req, res, body, who }) {
     const { token } = await auth.login(obj(body).code, body.name, ip(req));
-    if (who) auth.remove(who.device.id);
+    if (who) leave(who.device.id);
     res.setHeader('set-cookie', auth.cookie(req, token));
     return { ok: true };
   }
 
   function logout({ req, res, who }) {
-    if (who) auth.remove(who.device.id);
+    if (who) leave(who.device.id);
     res.setHeader('set-cookie', auth.cookie(req, null));
     return { ok: true };
   }

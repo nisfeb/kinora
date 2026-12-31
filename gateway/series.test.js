@@ -556,3 +556,88 @@ test('a show that cannot be made anew is hidden when its episodes got stricter',
   assert.equal(sees(s, all).size, 7);
   assert.equal(sees(s, { block: ['gore'] }).size, 0);
 });
+
+// ---------- where the ids of films and those of episodes meet ----------
+const lodgers = (...eps) => eps.map((n) => film(`lodgers ${n}`));
+// two scans, since an id must also stay when nothing changes
+const twice = async (s) => { await s.scan(); await s.scan(); };
+const at = (s, rel) => s.db.prepare("SELECT iid FROM file_items JOIN files ON id = file WHERE path LIKE '%/' || ? ORDER BY iid").all(rel).map((r) => r.iid);
+const gone = (s) => s.pushes.flatMap((p) => p.del ?? []);
+
+test('an episode that was sent as a film keeps its id and limits when it moves and is renamed', async (t) => {
+  const s = setup(t), ids = lodgers('s01e01', 's01e02e03');
+  s.sent(...ids);
+  for (const i of ids) s.edit(i, { labels: ['gore'], rating: 'R' });
+  s.put('Lodgers S01E01.avi');
+  s.put('Lodgers S01E02E03.avi');
+  await twice(s);
+  s.remove('Lodgers S01E01.avi');
+  s.remove('Lodgers S01E02E03.avi');
+  s.put('Lodgers/Season 1/Lodgers - S01E01 - The Attic.mkv');
+  s.put('Lodgers/Season 1/Lodgers - S01E02E03 - The Cellar.mkv'); // one item still: a second would lack the limits
+  await twice(s);
+  assert.deepEqual(s.of('episode').map((e) => [e.index, e.id, e.title, e.labels, e.rating]).sort((a, b) => a[0] - b[0]), [[1, ids[0], 'The Attic', ['gore'], 'R'], [2, ids[1], 'The Cellar', ['gore'], 'R']]);
+  assert.deepEqual(gone(s), []);
+});
+
+test('two copies of an episode that were two films keep both ids, also when one goes', async (t) => {
+  const s = setup(t), [a, b] = lodgers('s01e01', 's01e01 the attic');
+  s.sent(a, b);
+  s.edit(b, { labels: ['gore'] });
+  s.put('Lodgers/Lodgers S01E01.avi');
+  s.put('Lodgers/Lodgers S01E01 The Attic.mkv');
+  await twice(s);
+  assert.deepEqual([at(s, 'Lodgers/Lodgers S01E01.avi'), at(s, 'Lodgers/Lodgers S01E01 The Attic.mkv')], [[a], [b]]);
+  s.put('Lodgers/Lodgers S01E01 A New Copy.mkv'); // sorts first and has no limits
+  await twice(s);
+  assert.deepEqual([at(s, 'Lodgers/Lodgers S01E01.avi'), at(s, 'Lodgers/Lodgers S01E01 The Attic.mkv')], [[a], [b]]);
+  assert.equal(s.of('episode').length, 3);
+  assert.deepEqual(gone(s), []);
+  s.remove('Lodgers/Lodgers S01E01.avi');
+  await twice(s);
+  assert.deepEqual(at(s, 'Lodgers/Lodgers S01E01 The Attic.mkv'), [b]);
+  assert.deepEqual([s.items.get(b).labels, gone(s)], [['gore'], [a]]);
+});
+
+test('a copy that was a film keeps its id beside an episode that was always one', async (t) => {
+  const s = setup(t), [b] = lodgers('s01e01 the attic');
+  s.put('Lodgers/Lodgers S01E01.avi');
+  await s.scan();
+  const [a] = at(s, 'Lodgers/Lodgers S01E01.avi');
+  s.sent(b);
+  s.edit(b, { labels: ['gore'] });
+  s.put('Lodgers/Lodgers S01E01 The Attic.mkv');
+  await twice(s);
+  assert.deepEqual([at(s, 'Lodgers/Lodgers S01E01.avi'), at(s, 'Lodgers/Lodgers S01E01 The Attic.mkv'), gone(s)], [[a], [b], []]);
+  assert.deepEqual(s.items.get(b).labels, ['gore']);
+});
+
+test('the ids of a series stay when an earlier season brings another year, and when it goes', async (t) => {
+  const s = setup(t), first = 'Lodgers/Lodgers 1984/Lodgers S01E01.avi', all = () => ['show', 'season', 'episode'].map((k) => s.of(k).filter((i) => k !== 'season' || i.index === 2).filter((i) => k !== 'episode' || s.items.get(i.parent).index === 2).map((i) => i.id));
+  s.put('Lodgers/Lodgers 1985/Lodgers S02E01.avi');
+  await twice(s);
+  const was = all();
+  s.put(first);
+  await twice(s);
+  assert.equal(s.of('show')[0].year, 1984);
+  assert.deepEqual(all(), was);
+  s.remove(first);
+  await twice(s);
+  assert.equal(s.of('show')[0].year, 1985);
+  assert.deepEqual(all(), was);
+});
+
+test('a film that comes later takes neither the id nor the limits of the episode that was sent under its name', async (t) => {
+  const s = setup(t), id = film('lodgers', 1984);
+  s.sent(id);
+  s.put('A/Lodgers 1984/Lodgers S01E01.avi'); // was sent under the name of its folder
+  await twice(s);
+  s.put('B/Lodgers (1984).avi');
+  await twice(s);
+  assert.equal(s.items.get(id).kind, 'episode');
+  const [m] = s.of('movie');
+  assert.notEqual(m.id, id);
+  s.edit(m.id, { rating: 'R' });
+  await twice(s);
+  assert.deepEqual([s.items.get(id).rating, s.of('movie').map((i) => i.id), gone(s)], [null, [m.id], []]);
+});

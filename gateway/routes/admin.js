@@ -317,7 +317,9 @@ export function admin(ctx) {
     if (params.pid === 'owner') throw bad('The owner profile cannot be removed.');
     if (!ID.test(params.pid) || !own(await profiles(), params.pid)) throw fail(404, 'missing', 'No such profile.');
     await poke(ctx, { 'drop-profile': { pid: params.pid } });
+    const using = ctx.auth.devices().filter((d) => d.profile === params.pid);
     ctx.auth.dropProfile(params.pid);
+    for (const d of using) ctx.plays?.drop?.(d.id);
     return { ok: true };
   };
 
@@ -379,6 +381,7 @@ export function admin(ctx) {
   const dropDevice = async ({ params }) => {
     if (!DEVICE.test(params.id)) throw fail(404, 'missing', 'No such device.');
     if (!ctx.auth.remove(params.id)) throw fail(404, 'missing', 'No such device.');
+    ctx.plays?.drop?.(params.id);
     return { ok: true };
   };
 
@@ -406,6 +409,7 @@ export function admin(ctx) {
   const putSettings = ({ body }) => {
     const b = obj(body);
     const set = {};
+    if ('cacheGiB' in b && typeof b.cacheGiB !== 'number') throw bad('cacheGiB is a number.');
     if ('cacheGiB' in b) set.cacheGiB = int(b.cacheGiB, 0, 1, 100000);
     if ('encoder' in b) {
       if (!ENCODERS.includes(b.encoder)) throw bad('Unknown encoder.');

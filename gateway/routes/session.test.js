@@ -27,7 +27,9 @@ async function app(t, config = {}) {
 }
 
 test('login, me, logout', async (t) => {
-  const { call, fake } = await app(t);
+  const { call, fake, ctx } = await app(t);
+  const gone = [];
+  ctx.plays = { drop: (id) => gone.push(id) };
   assert.deepEqual((await call('/api/me')).json, { ship: '~fed', state: 'login' });
   assert.equal((await call('/api/login', { method: 'POST', body: { code: 'wrong', name: 'x' } })).status, 401);
   assert.equal((await call('/api/login', { method: 'POST', body: [] })).status, 400);
@@ -45,10 +47,14 @@ test('login, me, logout', async (t) => {
   assert.deepEqual(me.device.name, 'Laptop');
   assert.deepEqual(me.profiles, [{ id: 'owner', name: 'Owner', color: '#336699', pin: false, owner: true }]);
   // logging in again replaces this device
+  assert.deepEqual(gone, []);
   const again = await call('/api/login', { method: 'POST', cookie: login.cookie, body: { code: fake.code, name: 'Laptop' } });
   assert.equal((await call('/api/me', { cookie: login.cookie })).json.device, undefined);
   assert.equal((await call('/api/me', { cookie: again.cookie })).json.owner, true);
+  assert.deepEqual(gone, [me.device.id], 'its streams are closed');
+  const now = (await call('/api/me', { cookie: again.cookie })).json.device.id;
   const out = await call('/api/logout', { method: 'POST', cookie: again.cookie });
+  assert.deepEqual(gone, [me.device.id, now]);
   assert.match(out.headers.get('set-cookie'), /Max-Age=0/);
   assert.equal((await call('/api/me', { cookie: again.cookie })).json.device, undefined);
 });

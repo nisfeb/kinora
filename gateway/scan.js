@@ -28,7 +28,7 @@ const DEFAULTS = { title: '', sort: '', year: null, rating: null, genres: [], la
 const fold = (s) => s.normalize('NFC').toLowerCase();
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const norm = (s) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
-// what norm was before marks such as kana voicing and vowel signs counted. Ids made with it are kept (see ider).
+// what norm was before marks such as kana voicing and vowel signs counted. Ids made with it are kept (see idsOf).
 const normOld = (s) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export const sortKey = (t) => norm(t).replace(/^(?:the|a|an) /, '');
 const pad = (n) => String(n).padStart(4, '0');
@@ -56,18 +56,90 @@ function tagsOf(info) {
 
 const nk = (s) => norm(s) || s.toLowerCase(); // "!!!" must not be the same name as "???"
 const nkOld = (s) => normOld(s) || s.toLowerCase();
-// The id of an item: from its key made with nk. A library that was sent before has the id from the key made with
-// nkOld for a title with marks, and keeps it, unless another title already took it.
-function ider(lid, known) {
-  const taken = new Map();
-  return (key, old) => {
-    const id = makeId(lid, key);
-    if (old === key || known.has(id)) return id;
-    const o = makeId(lid, old);
-    if (!known.has(o) || (taken.get(o) ?? key) !== key) return id;
-    taken.set(o, key);
-    return o;
+// The ids of the items, by key. Each list has the key of an item and the older ones that one of its files gives. An item
+// that was sent under an older key keeps that id, and with it the history, edits and shares. No two items get one id.
+// `known` has the key that each id was sent for, so it stays with that item when another one gives the same older key.
+const holder = (lid, known) => {
+  const held = new Map([...known].filter(([, key]) => key != null).map(([id, key]) => [key, id]));
+  return { held, idOf: (k) => held.get(k) ?? makeId(lid, k) };
+};
+function idsOf(lid, known, lists) {
+  const older = new Map();
+  for (const [key, ...old] of lists) {
+    const o = older.get(key) ?? older.set(key, new Set()).get(key);
+    if (known.size) for (const k of old) o.add(k);
+  }
+  const { held, idOf } = holder(lid, known);
+  const ids = new Map([...older.keys()].filter((k) => held.has(k)).map((k) => [k, held.get(k)]));
+  const taken = new Set(ids.values());
+  for (const k of older.keys()) {
+    if (ids.has(k)) continue;
+    const id = makeId(lid, k);
+    ids.set(k, taken.has(id) ? makeId(lid, `${k}\0again`) : id); // another item was sent with this id
+    taken.add(ids.get(k));
+  }
+  for (const [key, id] of ids) {
+    if (known.has(id)) continue;
+    const o = [...older.get(key)].map(idOf).find((x) => known.has(x) && !taken.has(x));
+    if (!o) continue;
+    taken.add(o);
+    ids.set(key, o);
+  }
+  return ids;
+}
+
+// The keys of the show, the season and the episodes of a file. names: what the show is called, and was before.
+function episodeKeys(p, base, names) {
+  const shows = names.flatMap((x) => [nk, nkOld].map((q) => ({ q, k: `${q(x.show)}|${x.year ?? ''}` })));
+  return {
+    keys: shows.map(({ k }) => `s|${k}`),
+    seasonKeys: shows.map(({ k }) => `n|${k}|${p.season}`),
+    epKeys: (p.eps.length ? p.eps : [null]).map((n) => shows.flatMap(({ q, k }) => (n != null ? [`e${n}`] : p.aired ? [`d${p.aired}`] : [p.title, ...(p.wasTitle == null ? [] : [p.wasTitle])].map((x) => `t${q(x || base)}`)).map((e) => `e|${k}|${p.season}|${e}`))),
   };
+}
+
+// Turns the files of a film library that are episodes into those, with their keys.
+// An episode that was sent as a film keeps that id, and with it the marks, the lists and the owner's edits: the key of
+// the film is an older key of the episode. The id then goes by the key of the episode, also when the file is renamed.
+function seriesKeys(lid, known, named) {
+  const { idOf } = holder(lid, known);
+  const sent = (keys) => keys.map(idOf).find((x) => known.has(x));
+  const keysOf = (e) => {
+    const k = episodeKeys(e, '', [e, e.own]);
+    // a file with several episodes that is one item has a key of its own
+    return { ...k, whole: e.eps.length > 1 ? k.epKeys[0].map((x) => `${x}-${e.eps.at(-1)}`) : k.epKeys[0] };
+  };
+  const series = episodesIn(named, (e) => {
+    const k = keysOf(e);
+    return !!(sent(k.epKeys[0]) ?? sent(k.whole));
+  });
+  if (!series.size) return;
+  // what no other item may use: the keys and ids of the films, then those of the episodes that were films
+  const claimed = new Map();
+  for (const [key, id] of idsOf(lid, known, named.filter((f) => !series.has(f)).map((f) => f.p.keys))) claimed.set(key, key).set(id, key);
+  const took = new Map(); // key of an episode: the id that it keeps from its film
+  const eps = [...series].map(([f, e]) => ({ f, e, k: keysOf(e), film: f.p.keys, was: sent(f.p.keys) }));
+  // those that were sent as films first, so that a new copy does not take the place of one
+  for (const { f, e, k, film, was } of eps.sort((a, b) => !a.was - !b.was)) {
+    const key = k.whole[0];
+    const free = [was, film[0]].every((x) => (claimed.get(x) ?? key) === key);
+    let epKeys = k.epKeys, like = null;
+    if (free && was && (took.get(key) ?? sent(k.whole) ?? was) === was) {
+      took.set(key, was);
+      epKeys = [[...k.whole, ...film]];
+    } else if (free && (was || [k.whole, ...k.epKeys].some((x) => took.has(x[0])))) epKeys = [film]; // another copy with another name is a second item, since each has its own limits
+    else {
+      if (e.eps.length > 1 && sent(k.whole)) epKeys = [k.whole];
+      // It was a version of a film that is still there, or of another episode. One that has the id of its film has the
+      // edits with it, and a film that came later is another one.
+      const at = sent(k.whole);
+      like = at && !k.whole.some((x) => makeId(lid, x) === at) ? null : was;
+    }
+    if (epKeys !== k.epKeys) for (const x of [was, film[0]]) if (x) claimed.set(x, key);
+    // The whole file stays one item: a second one would be without the limits that the owner put on it.
+    const one = epKeys.length < e.eps.length;
+    f.p = { ...e, ...k, epKeys, like, ...(one && { eps: e.eps.slice(0, 1), title: e.title || `Episodes ${e.eps[0]}-${e.eps.at(-1)}` }) };
+  }
 }
 const under = (p, dirs) => dirs.some((d) => p === d || p.startsWith(d + sep));
 
@@ -205,15 +277,21 @@ async function nfoIn(dirs, dir, name, type) {
   return n?.type === type ? n : null;
 }
 
-// others: the names of the other videos in the folder. A subtitle of a longer name is theirs.
-function subsFor(base, rec, others) {
-  const pre = `${fold(base)}.`;
-  const mine = (rec?.subs ?? []).filter((n) => fold(n).startsWith(pre));
-  // only a folder with subtitles needs the others, so a big folder of films costs nothing
-  const longer = mine.length ? others.map((o) => `${fold(o)}.`).filter((o) => o.length > pre.length && o.startsWith(pre)) : [];
-  return mine.filter((n) => !longer.some((o) => fold(n).startsWith(o))).sort().map((n) => {
+// The subtitles of each video in a folder, by its folded name. One goes to the longest name that it starts with.
+export function subsIn(bases, rec) {
+  const got = new Map(bases.map((b) => [fold(b), []]));
+  for (const n of rec?.subs ?? []) {
+    const f = fold(n);
+    for (let i = f.lastIndexOf('.'); i > 0; i = f.lastIndexOf('.', i - 1)) if (got.get(f.slice(0, i))?.push(n)) break;
+  }
+  return got;
+}
+
+function subsFor(base, names) {
+  const len = base.normalize('NFC').length + 1; // not of the folded name, which can be longer
+  return names.sort().map((n) => {
     const nn = n.normalize('NFC');
-    const words = nn.slice(pre.length, nn.lastIndexOf('.')).split('.');
+    const words = nn.slice(len, nn.lastIndexOf('.')).split('.');
     const tokens = words.map((w) => w.toLowerCase());
     // a code such as en, deu, pt-br or zh-hans. A language name such as English is the title.
     const flag = (t) => ['forced', 'sdh', 'hi', 'cc', 'default'].includes(t);
@@ -258,6 +336,8 @@ export function sameFilms(list) {
   return as;
 }
 
+const SEASONED = /\b(?:(?:seasons?|series) \d|s\d)/i;
+
 // The same for a show in several folders, such as one for each season.
 export function sameShows(list) {
   const all = new Map();
@@ -290,6 +370,17 @@ export function sameShows(list) {
     const hits = own.filter((o) => same(o, e));
     if (hits.length === 1) as.set(e.k, hits[0]);
     else own.push(e);
+  }
+  // "The Reach S01" goes by the plain title, so that its ids do not depend on which seasons are there. A folder that
+  // stands alone needs a season number in its name for that, and two shows of one name keep the names of their folders.
+  const plain = (e) => nk(showTitle(e.title)); // whatever the year: that of a season says little
+  const many = new Map();
+  for (const e of own) many.set(plain(e), (many.get(plain(e)) ?? 0) + 1);
+  const joined = new Set(as.values());
+  for (const e of own) {
+    if (!e.part || many.get(plain(e)) > 1 || !(joined.has(e) || SEASONED.test(e.title))) continue;
+    e.plain = showTitle(e.title);
+    as.set(e.k, e);
   }
   return as;
 }
@@ -334,7 +425,7 @@ export class Scanner extends EventEmitter {
     this.#have = have;
     this.#fs = fs;
     this.#tmdb = tmdb;
-    this.#probe = probe ?? ((p, sig) => import('./media/probe.js').then((m) => m.probe(p, sig)));
+    this.#probe = probe ?? ((p, sig) => import('./media/probe.js').then((m) => m.probe(p, sig, this.#limit)));
     this.#keyframes = keyframes ?? ((p, i, sig) => import('./media/keyframes.js').then((m) => m.keyframes(p, i, sig)));
     this.#probes = probes;
     this.#limit = limit;
@@ -430,10 +521,10 @@ export class Scanner extends EventEmitter {
   }
 
   // f gets a signal that is aborted on the timeout, so a child process can be killed
-  #slow(f) {
+  #slow(f, limit = this.#limit) {
     let t;
     const ac = new AbortController();
-    const late = new Promise((_, rej) => (t = setTimeout(() => { ac.abort(); rej(new Error('timed out')); }, this.#limit).unref()));
+    const late = new Promise((_, rej) => (t = setTimeout(() => { ac.abort(); rej(new Error('timed out')); }, limit).unref()));
     return Promise.race([Promise.resolve().then(() => f(ac.signal)), late]).finally(() => clearTimeout(t));
   }
 
@@ -550,8 +641,10 @@ export class Scanner extends EventEmitter {
     const todo = [];
     const bases = new Map(); // folder: the names of its videos
     for (const f of files) (bases.get(dirname(f.abs)) ?? bases.set(dirname(f.abs), []).get(dirname(f.abs))).push(basename(f.abs, extname(f.abs)));
+    const subs = new Map([...bases].map(([d, names]) => [d, subsIn(names, dirs.get(d))]));
     for (const f of files) {
-      f.subs = JSON.stringify(subsFor(basename(f.abs, extname(f.abs)), dirs.get(dirname(f.abs)), bases.get(dirname(f.abs))));
+      const base = basename(f.abs, extname(f.abs));
+      f.subs = JSON.stringify(subsFor(base, subs.get(dirname(f.abs)).get(fold(base))));
       const o = old.get(f.abs);
       // a video whose keyframes could not be read is looked at again, or it is transcoded for good
       const info = lib.kind !== 'music' && o?.nokf ? JSON.parse(o.nokf) : null;
@@ -573,7 +666,7 @@ export class Scanner extends EventEmitter {
     const probeOne = async (f) => {
       let row;
       try {
-        const info = await this.#slow((ps) => this.#probe(f.abs, ps));
+        const info = await this.#slow((ps) => this.#probe(f.abs, ps), 3 * this.#limit); // the header, the end and, for sound, all of it: each has its own limit
         if (!info || typeof info !== 'object') throw new Error('no media info');
         if (lib.kind === 'music') {
           // moving pictures in a music file (the chapter pictures of an audiobook) are not shown: it plays as sound
@@ -641,13 +734,15 @@ export class Scanner extends EventEmitter {
     const dates = new Map(db.prepare('SELECT iid, at FROM added WHERE lid = ?').all(lid).map((r) => [r.iid, r.at]));
     const since = (iid, at) => Math.min(at, dates.get(iid) ?? at);
     const prev = new Map(db.prepare('SELECT iid, hash FROM pushed WHERE lid = ?').all(lid).map((r) => [r.iid, r.hash]));
+    const known = new Map(db.prepare('SELECT iid, key FROM pushed WHERE lid = ?').all(lid).map((r) => [r.iid, r.key]));
     let down = false; // also when it was so for a moment only, since limits were not seen then
     const now = (iid) => {
       const get = this.#have(lid);
       down ||= get === null;
       return (get && get(iid)) || null;
     };
-    const { items, art, links, wants } = await this.#build(lid, lib.kind, roots, rows, dirs, since, prev, now);
+    const { items, art, links, wants, ids: byKey } = await this.#build(lid, lib.kind, roots, rows, dirs, since, known, now);
+    const keys = new Map([...byKey].map(([key, id]) => [id, key]));
     this.#still(lid);
     // What lies in a folder that could not be read stays as it was, and so do its season and
     // show: made now, it would have no NFO, so no rating.
@@ -680,6 +775,8 @@ export class Scanner extends EventEmitter {
       links.forEach((l) => il.run(...l));
       const day = db.prepare('INSERT INTO added (iid, lid, at) VALUES (?, ?, ?) ON CONFLICT(iid) DO UPDATE SET at = excluded.at, gone = NULL');
       for (const i of items) if (LEAFS.has(i.kind)) day.run(i.id, lid, i.added);
+      const sk = db.prepare('UPDATE pushed SET key = ? WHERE iid = ?');
+      for (const [iid, key] of keys) if (known.has(iid) && known.get(iid) !== key) sk.run(key, iid);
       const ids = new Set(items.map((i) => i.id));
       const went = db.prepare('UPDATE added SET gone = ? WHERE iid = ? AND gone IS NULL');
       for (const iid of prev.keys()) if (!ids.has(iid)) went.run(Date.now(), iid);
@@ -694,8 +791,8 @@ export class Scanner extends EventEmitter {
         await this.#push({ set: chunk, del: [] });
         this.#still(lid);
         this.#tx(() => {
-          const s = db.prepare('INSERT OR REPLACE INTO pushed (iid, lid, hash) VALUES (?, ?, ?)');
-          chunk.forEach((i) => s.run(i.id, lid, hash.get(i.id)));
+          const s = db.prepare('INSERT OR REPLACE INTO pushed (iid, lid, hash, key) VALUES (?, ?, ?, ?)');
+          chunk.forEach((i) => s.run(i.id, lid, hash.get(i.id), keys.get(i.id) ?? null));
         });
       }
       for (let i = 0; i < del.length; i += CHUNK) {
@@ -724,7 +821,6 @@ export class Scanner extends EventEmitter {
 
   async #build(lid, kind, roots, rows, dirs, since, known, now) {
     if (kind === 'music') return buildMusic(lid, roots, rows, dirs, since, known);
-    const id = ider(lid, known);
     const recs = new Map();
     const get = (iid, init) => {
       let r = recs.get(iid);
@@ -753,49 +849,33 @@ export class Scanner extends EventEmitter {
     for (const f of files) f.p = parseName(f.path.slice(f.root.length + 1).split(sep).join('/'), kind, titles.get(f.dir)?.size > 1);
     const named = files.filter((f) => f.p);
     const as = kind === 'movie' ? sameFilms(named) : sameShows(named);
-    const showId = (p, q) => `${q(p.show)}|${p.year ?? ''}`;
-    const epId = (p, n, base) => {
-      const key = (q) => `e|${showId(p, q)}|${p.season}|${n != null ? `e${n}` : p.aired ? `d${p.aired}` : `t${q(p.title || base)}`}`;
-      return id(key(nk), key(nkOld));
-    };
-    const series = kind === 'movie' ? episodesIn(named, (e) => known.has(epId(e, e.eps[0]))) : new Map();
-    // films first, so that no episode takes the id of one
-    if (series.size) named.sort((a, b) => series.has(a) - series.has(b));
+    // The keys of each item of a file: the one it has now, and those that it had with its own name or in older versions.
+    const lists = [];
     for (const f of named) {
       const one = as.get(kind === 'movie' ? filmKey(f.p) : showKey(f.p));
-      let p = !one ? f.p : kind === 'movie' ? { ...f.p, title: one.title, year: one.year } : { ...f.p, show: one.title, year: one.year };
+      const p = f.p = { ...f.p, own: f.p };
+      if (one) Object.assign(p, { [kind === 'movie' ? 'title' : 'show']: one.plain ?? one.title, year: one.year });
+      if (kind === 'movie') p.keys = [p, p.own].flatMap((x) => [nk, nkOld].map((q) => `m|${q(x.title)}|${x.year ?? ''}`));
+      else Object.assign(p, episodeKeys(p, f.base, [{ show: p.show, year: one?.plain ? null : p.year }, ...(one ? [{ show: one.title, year: one.year }] : []), p.own, ...(p.wasShow ? [p.wasShow] : [])]));
+    }
+    if (kind === 'movie') {
+      for (const f of named) add(films, f.dir, f.p.keys[0]);
+      seriesKeys(lid, known, named);
+    }
+    for (const { p } of named) lists.push(p.keys, ...(p.type === 'movie' ? [] : [p.seasonKeys, ...p.epKeys]));
+    const ids = idsOf(lid, known, lists);
+    for (const f of named) {
+      const p = f.p;
       let leafs;
-      let was = null; // the id that an episode had, or would have, as a film
-      if (p.type === 'movie') {
-        const { title, year } = p;
-        const mk = (q) => `m|${q(title)}|${year ?? ''}`;
-        const iid = id(mk(nk), mk(nkOld));
-        add(films, f.dir, iid);
-        if (series.has(f)) {
-          was = iid;
-          p = series.get(f);
-        } else leafs = [get(iid, { kind: 'movie', names: { title, year } })];
-      }
-      if (!leafs) {
-        const sk = (q) => showId(p, q);
-        const show = get(id(`s|${sk(nk)}`, `s|${sk(nkOld)}`), { kind: 'show', added: 0, names: { title: p.show, year: p.year }, dirs: new Set() });
+      if (p.type === 'movie') leafs = [get(ids.get(p.keys[0]), { kind: 'movie', names: { title: p.title, year: p.year } })];
+      else {
+        const show = get(ids.get(p.keys[0]), { kind: 'show', added: 0, names: { title: p.show, year: p.year }, dirs: new Set() });
         if (p.top) show.dirs.add(join(f.root, p.top));
-        const season = get(id(`n|${sk(nk)}|${p.season}`, `n|${sk(nkOld)}|${p.season}`), { kind: 'season', index: p.season, added: 0, names: { title: p.season === 0 ? 'Specials' : `Season ${p.season}` }, up: show });
-        let eps = p.eps.length ? p.eps : [null];
-        const eid = (n) => epId(p, n, f.base);
-        // An episode that was sent as a film keeps that id, and with it the marks, the lists and the owner's edits.
-        // The whole file stays that one item: a second one would be without the limits that the owner put on it.
-        // ponytail: another copy with another name is a second item, for the same reason.
-        const first = was && recs.get(was);
-        const sent = was && known.has(was);
-        const keep = sent && !known.has(eid(eps[0])) && (!first || (first.up === season && first.index === eps[0]));
-        if (keep && eps.length > 1) {
-          p = { ...p, title: p.title || `Episodes ${eps[0]}-${eps.at(-1)}` };
-          eps = eps.slice(0, 1);
-        }
-        leafs = eps.map((n) => {
+        const season = get(ids.get(p.seasonKeys[0]), { kind: 'season', index: p.season, added: 0, names: { title: p.season === 0 ? 'Specials' : `Season ${p.season}` }, up: show });
+        leafs = p.epKeys.map((keys, i) => {
+          const n = p.eps[i] ?? null;
           const title = p.title || (n != null ? `Episode ${n}` : f.base);
-          return get(keep ? was : eid(n), { kind: 'episode', index: n, names: { title, aired: p.aired }, up: season, like: sent && !keep ? was : null });
+          return get(ids.get(keys[0]), { kind: 'episode', index: n, names: { title, aired: p.aired }, up: season });
         });
       }
       for (const l of leafs) {
@@ -862,7 +942,7 @@ export class Scanner extends EventEmitter {
             const all = own || f.dir === f.root ? null : await nfoAt(f.dir, 'movie.nfo', 'movie');
             nfos.push(own ?? (all && { rating: all.rating && `NR / ${all.rating}`, labels: all.labels }));
             // it was a version of this film, so what the owner put on that one held for it too
-            const like = r.like && now(r.like);
+            const like = f.p.like && f.p.like !== r.iid && now(f.p.like);
             if (like) nfos.push({ rating: like.rating, labels: like.labels ?? [] });
           }
           r.art.thumb ??= sidecar(f.dir, [`${f.base}-thumb`, f.base]);
@@ -910,7 +990,7 @@ export class Scanner extends EventEmitter {
         items.push(finish(r));
       } else items.push(finish(r, ...r.meta));
     }
-    return { items, art, links, wants };
+    return { items, art, links, wants, ids };
   }
 }
 
@@ -1003,6 +1083,7 @@ async function buildMusic(lid, roots, rows, dirs, since, known) {
   const items = [];
   const picture = (a) => ({ tag: sha(`auto:${a.row.path}|${a.row.size}|${a.row.mtime}`).slice(0, 12), path: `auto:${a.row.path}` });
   const artists = new Map();
+  const ids = idsOf(lid, known, [...albums.values()].map((a) => [nk, nkOld].map((q) => `r|${q(a.artist)}`)));
   for (const a of [...albums.values()].sort((x, y) => (x.key < y.key ? -1 : 1))) {
     const root = a.files[0].root;
     const tracks = new Map();
@@ -1036,7 +1117,7 @@ async function buildMusic(lid, roots, rows, dirs, since, known) {
     const added = Math.max(...recs.map((t) => t.added));
     const label = a.files.find((f) => f.label)?.label ?? '';
     const al = { ...a, nfo, poster, added, track: recs, label, genres: [...new Set(a.files.flatMap((f) => f.genres))].slice(0, 20) };
-    const ar = artists.get(nk(a.artist)) ?? artists.set(nk(a.artist), { id: ider(lid, known)(`r|${nk(a.artist)}`, `r|${nkOld(a.artist)}`), title: a.artist, albums: [] }).get(nk(a.artist));
+    const ar = artists.get(nk(a.artist)) ?? artists.set(nk(a.artist), { id: ids.get(`r|${nk(a.artist)}`), title: a.artist, albums: [] }).get(nk(a.artist));
     ar.albums.push(al);
   }
 
@@ -1078,7 +1159,7 @@ async function buildMusic(lid, roots, rows, dirs, since, known) {
     }
   }
   items.sort((x, y) => RANK[x.kind] - RANK[y.kind]);
-  return { items, art, links };
+  return { items, art, links, ids };
 }
 
 // at most CHUNK items and CHUNK_BYTES a poke, in the order given (parents first)
