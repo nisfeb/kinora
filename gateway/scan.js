@@ -955,6 +955,12 @@ export class Scanner extends EventEmitter {
     const hash = new Map(items.map((i) => [i.id, digest(i)]));
     const set = items.filter((i) => !kept.has(i.id) && (prev.get(i.id) !== hash.get(i.id) || (have !== null && !(have && have(i.id)))));
     // A move that cannot be told yet (its new file was not read) keeps the old title for a day, or its history is gone
+    // The agent gives the new item the edit of the old one, and that replaces the limits of the new item. So it is only told
+    // when the new item has no limit that the old one did not have. Else it starts with what hid the file, and has no history.
+    const tame = (from, n) => {
+      const o = have && have(from);
+      return !o || ((n.labels ?? []).every((l) => (o.labels ?? []).includes(l)) && (!n.rating || n.rating === o.rating));
+    };
     const moving = db.prepare('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`).map((r) => {
       const mv = JSON.parse(r.value);
       const at = rows.find((x) => x.path === mv.path);
@@ -965,7 +971,7 @@ export class Scanner extends EventEmitter {
       // a row of an earlier build has no size, time or info: void. A file that is not read yet waits. Another film is no move.
       const act = !live || !mv.fp || mv.size == null || mv.many ? 'void' : !now ? (Date.now() - (mv.at ?? 0) < 86_400_000 ? 'hold' : 'void')
         : mv.size !== at.size || mv.mtime !== at.mtime || !alike(mv.fp, now) ? 'void'
-        : to.length === 1 && !prev.has(to[0]) && items.some((i) => i.id === to[0] && i.kind === kind) ? 'send' : 'void';
+        : to.length === 1 && !prev.has(to[0]) && items.some((i) => i.id === to[0] && i.kind === kind && tame(mv.from, i)) ? 'send' : 'void';
       return { key: r.key, mv, act, to: to?.[0] };
     });
     const held = new Set(moving.filter((m) => m.act === 'hold').map((m) => m.mv.from));

@@ -190,3 +190,17 @@ test('a hidden film renamed into an episode of a show, and a hidden episode rena
     assert.deepEqual(s.moves, [], 'no move is told between a film and an episode');
   }
 });
+
+test('a title that moves to a name with limits of its own is not told as a move, or its edit would take them away', async (t) => {
+  const s = setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  s.put('Other (2001).mkv');
+  await twice(s);
+  s.hide(s.at('Harbor Lights (2001).mkv')[0]);
+  s.move('Harbor Lights (2001).mkv', 'Gory Redux (2002).mkv');
+  writeFileSync(join(s.dir, 'Gory Redux (2002).nfo'), '<movie><title>x</title><tag>gore</tag></movie>');
+  await twice(s);
+  const [id] = s.at('Gory Redux (2002).mkv');
+  assert.deepEqual([...s.eff(id).labels].sort(), ['adult', 'gore'], 'the limits of both hold');
+  assert.deepEqual(s.moves, []);
+});
