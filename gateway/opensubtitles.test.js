@@ -231,3 +231,26 @@ test('requests are spaced, and one login serves several at once', async () => {
   assert.equal(logins, 1);
   assert.ok(times[2] - times[0] >= 60, 'at least a gap between requests');
 });
+
+test('after a 5xx, a bad answer or a failed file fetch nothing is asked for 30 seconds, and the answer says so', async () => {
+  const cases = {
+    '5xx': (u) => js({}, 503),
+    'bad answer': () => new Response('<html>', { status: 200 }),
+    'a file that fails': (u) => (u.pathname === '/api/v1/download' ? js({ link: LINK, remaining: 5 }) : u.hostname === 'dl.opensubtitles.com' ? new Response('', { status: 500 }) : js({ data: [] })),
+    'a connection that fails': () => { throw new Error('boom'); },
+  };
+  for (const [name, answer] of Object.entries(cases)) {
+    let t = 1_000_000;
+    const s = stand(answer, { now: () => t });
+    const go = async () => (name === 'a file that fails' ? s.api.file((await s.api.download(1)).link) : s.api.search({ query: 'x', lang: 'en' }));
+    await assert.rejects(go(), (e) => e.code === 'provider', name);
+    const n = s.calls.length;
+    t += 10_000;
+    await assert.rejects(go(), (e) => e.code === 'provider' && /20 seconds/.test(e.message), name);
+    await assert.rejects(s.api.search({ query: 'x', lang: 'en' }), (e) => e.code === 'provider', name);
+    assert.equal(s.calls.length, n, name + ': a second click inside the pause sends nothing');
+    t += 20_001;
+    await assert.rejects(go(), (e) => e.code === 'provider', name);
+    assert.ok(s.calls.length > n, name + ': it asks again after the pause');
+  }
+});

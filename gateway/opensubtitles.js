@@ -32,7 +32,6 @@ export class SubsError extends Error {
   }
 }
 const REFUSED = ['refused', 'OpenSubtitles did not accept the key or the account in the config file. Nothing more is asked until it is changed and Kinora restarts.'];
-const DOWN = ['provider', 'OpenSubtitles did not answer, or the answer cannot be used. Try again later.'];
 const clean = (v, n = 200) => (typeof v === 'string' ? v.replace(/[\p{Cc}\p{Zl}\p{Zp}]|(?![\u200c\u200d])\p{Cf}/gu, ' ').trim().slice(0, n).toWellFormed() : '');
 
 // Is this one of OpenSubtitles' own addresses? https, no login in it, no odd port, the host itself or a name below it.
@@ -66,10 +65,20 @@ export class OpenSubtitles {
     if (t > this.#now()) await sleep(t - this.#now());
   }
 
+  // The provider failed or answered with nonsense. Nothing more is asked for 30 seconds, so a click does not log in and ask again.
+  #down(ms = 30_000) {
+    this.#downUntil = Math.max(this.#downUntil, this.#now() + ms);
+    return this.#downError();
+  }
+
+  #downError() {
+    return new SubsError('provider', `OpenSubtitles did not answer, or the answer cannot be used. Try again in ${Math.max(1, Math.ceil((this.#downUntil - this.#now()) / 1000))} seconds.`);
+  }
+
   #gate() {
     if (!this.#key) throw new SubsError('no-key', 'No OpenSubtitles key is set in the config file.', 409);
     if (this.#refused) throw new SubsError(...REFUSED);
-    if (this.#now() < this.#downUntil) throw new SubsError(...DOWN);
+    if (this.#now() < this.#downUntil) throw this.#downError();
     const wait = Math.ceil((this.#busyUntil - this.#now()) / 1000);
     if (wait > 0) throw new SubsError('busy', `OpenSubtitles asked Kinora to wait. Try again in ${wait} seconds.`, 429);
   }
@@ -79,7 +88,7 @@ export class OpenSubtitles {
   async #send(url, { method = 'GET', body, secret, max, sig }) {
     let u = url;
     for (let hop = 0; ; hop++) {
-      if (!allowed(u) || hop > 3) throw new SubsError(...DOWN);
+      if (!allowed(u) || hop > 3) throw this.#down();
       await this.#turn();
       let r;
       try {
@@ -90,15 +99,21 @@ export class OpenSubtitles {
           signal: AbortSignal.any([AbortSignal.timeout(20_000), ...(sig ? [sig] : [])]),
         });
       } catch {
-        throw new SubsError(...DOWN); // what fetch says can name the address
+        throw this.#down(); // what fetch says can name the address
       }
       if (r.status >= 300 && r.status < 400 && r.headers.get('location')) {
         await r.body?.cancel().catch(() => {});
         u = URL.parse(r.headers.get('location'), u);
-        if (!u) throw new SubsError(...DOWN);
+        if (!u) throw this.#down();
         continue;
       }
-      return { status: r.status, headers: r.headers, body: await readCapped(r, max) };
+      let got;
+      try {
+        got = await readCapped(r, max);
+      } catch (e) {
+        throw e?.code === 'provider' ? this.#down() : e;
+      }
+      return { status: r.status, headers: r.headers, body: got };
     }
   }
 
@@ -109,7 +124,7 @@ export class OpenSubtitles {
       const r = await this.#send(new URL(API + '/login'), { method: 'POST', body: JSON.stringify({ username: this.#user, password: this.#pass }), secret: true, max: 1 << 20 });
       this.#answered(r, true);
       const t = json(r.body)?.token;
-      if (r.status !== 200 || typeof t !== 'string' || !t) throw new SubsError(...DOWN);
+      if (r.status !== 200 || typeof t !== 'string' || !t) throw this.#down();
       this.#token = t;
       this.#tokenAt = this.#now();
     })().finally(() => { this.#login = null; });
@@ -119,8 +134,7 @@ export class OpenSubtitles {
   // What every answer says: refused, or wait.
   #answered(r, login = false) {
     if (r.status === 403 && !login) {
-      this.#downUntil = this.#now() + 5 * 60_000; // ponytail: a guess of five minutes, A6
-      throw new SubsError(...DOWN);
+      throw this.#down(5 * 60_000); // ponytail: a guess of five minutes, A6
     }
     if (r.status === 401 || r.status === 403) {
       this.#refused = true;
@@ -160,7 +174,7 @@ export class OpenSubtitles {
     const r = await this.#api('/subtitles', { query: q, sig });
     this.#answered(r);
     const j = json(r.body);
-    if (r.status !== 200 || !Array.isArray(j?.data)) throw new SubsError(...DOWN);
+    if (r.status !== 200 || !Array.isArray(j?.data)) throw this.#down();
     const out = [];
     for (const d of j.data) {
       const a = d?.attributes;
@@ -185,7 +199,7 @@ export class OpenSubtitles {
     }
     this.#answered(r);
     const j = json(r.body);
-    if (r.status !== 200 || typeof j?.link !== 'string' || !allowed(j.link)) throw new SubsError(...DOWN);
+    if (r.status !== 200 || typeof j?.link !== 'string' || !allowed(j.link)) throw this.#down();
     this.#left = Number.isSafeInteger(j.remaining) && j.remaining >= 0 ? j.remaining : null;
     if (this.#left === 0) {
       const at = Date.parse(j.reset_time_utc ?? '');
@@ -202,7 +216,7 @@ export class OpenSubtitles {
   async file(link, sig) {
     const r = await this.#send(new URL(link), { secret: false, max: MAX_BYTES, sig });
     if (r.status === 429) this.#answered(r);
-    if (r.status !== 200) throw new SubsError(...DOWN);
+    if (r.status !== 200) throw this.#down();
     return r.body;
   }
 }
@@ -229,7 +243,7 @@ async function readCapped(r, max) {
     }
   } catch (e) {
     await r.body?.cancel().catch(() => {});
-    throw e instanceof SubsError ? e : new SubsError(...DOWN);
+    throw e instanceof SubsError ? e : new SubsError("provider", "OpenSubtitles did not answer, or the answer cannot be used. Try again in 30 seconds.");
   }
   return Buffer.concat(parts);
 }

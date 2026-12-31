@@ -106,20 +106,35 @@ export const drop = (root, hash, lang, file) =>
 const ARCHIVE = [[0x50, 0x4b], [0x1f, 0x8b], [0x52, 0x61, 0x72, 0x21], [0x37, 0x7a, 0xbc, 0xaf], [0x42, 0x5a, 0x68], [0xfd, 0x37, 0x7a, 0x58]];
 const CUE = /\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->\s*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}/;
 
-// The old code page of a language, for files that are not UTF-8. The part of the code before the dash decides.
-const PAGES = { 'windows-1251': 'ru uk bg sr mk be', 'windows-1250': 'pl cs sk hu ro hr sl bs', 'windows-1253': 'el', 'windows-1254': 'tr', 'windows-1255': 'he', 'windows-1256': 'ar fa' };
-const pageOf = (lang) => Object.entries(PAGES).find(([, l]) => l.split(' ').includes(String(lang ?? '').split('-')[0]))?.[0] ?? 'windows-1252';
+// The old code page of a language, for files that are not UTF-8. The whole code decides first ("zh-tw"), then the part before the dash.
+const PAGES = {
+  'windows-1251': 'ru uk bg sr mk be', 'windows-1250': 'pl cs sk hu ro hr sl bs', 'windows-1253': 'el', 'windows-1254': 'tr', 'windows-1255': 'he', 'windows-1256': 'ar fa',
+  'windows-1257': 'lt lv et', 'windows-1258': 'vi', 'windows-874': 'th', gb18030: 'zh zh-cn', big5: 'zh-tw zh-hk', shift_jis: 'ja', 'euc-kr': 'ko',
+};
+// Languages that windows-1252 really covers. Any other language that is not in the table has no known page.
+const LATIN = new Set('en fr de es it pt nl sv da no nb nn fi ca eu gl is ga gd cy af sq id ms sw eo la lb fo mt'.split(' '));
+const pageOf = (lang) => {
+  const l = String(lang ?? '').toLowerCase();
+  return Object.entries(PAGES).find(([, v]) => v.split(' ').includes(l))?.[0] ?? Object.entries(PAGES).find(([, v]) => v.split(' ').includes(l.split('-')[0]))?.[0];
+};
 
 // Text from the bytes of a file: UTF-16 by its mark, UTF-8 when it is that, and else the code page of the language.
 // UTF-8 with only a few bad bytes stays UTF-8, as in Windows text hardly any accent happens to be valid. A BOM is dropped.
-export function decodeText(b, lang) {
+// Lenient (for files beside a film, where no language is known): an unknown language reads as windows-1252, bad bytes become U+FFFD.
+// Strict: bytes that do not fit the page, or a language with no known page, give null and nothing is stored.
+export function decodeText(b, lang, strict = false) {
   let text;
   if (b[0] === 0xff && b[1] === 0xfe) text = new TextDecoder('utf-16le').decode(b.subarray(2));
   else if (b[0] === 0xfe && b[1] === 0xff) text = new TextDecoder('utf-16be').decode(b.subarray(2));
   else {
     text = new TextDecoder().decode(b);
     const bad = text.split('\ufffd').length - 1;
-    if (bad && (text.match(/[^\x00-\x7f]/g)?.length ?? 0) <= 2 * bad) text = new TextDecoder(pageOf(lang)).decode(b);
+    if (bad && (text.match(/[^\x00-\x7f]/g)?.length ?? 0) <= 2 * bad) {
+      let page = pageOf(lang);
+      if (!page && strict && !LATIN.has(String(lang ?? '').toLowerCase().split('-')[0])) return null;
+      page ??= 'windows-1252';
+      try { text = new TextDecoder(page, { fatal: strict }).decode(b); } catch { return null; }
+    }
   }
   return text.replace(/^\ufeff/, '');
 }
@@ -127,6 +142,6 @@ export function decodeText(b, lang) {
 // UTF-8 text with at least one cue, from bytes: null when it is no subtitle. UTF-16 and Windows text are turned into UTF-8.
 export function textOf(b, lang) {
   if (!b?.length || b.length > MAX_BYTES || ARCHIVE.some((m) => m.every((x, i) => b[i] === x))) return null;
-  const text = decodeText(b, lang);
-  return !text.includes('\u0000') && CUE.test(text) ? text : null;
+  const text = decodeText(b, lang, true);
+  return text != null && !text.includes('\u0000') && CUE.test(text) ? text : null;
 }

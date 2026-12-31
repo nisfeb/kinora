@@ -106,7 +106,7 @@ test('text: UTF-8 stays, UTF-16 and Windows text become UTF-8, and what is no su
   assert.equal(textOf(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(CUE)])), CUE, 'a byte order mark goes');
   assert.equal(textOf(u16(CUE)), CUE);
   assert.equal(textOf(u16(CUE, false)), CUE);
-  assert.equal(textOf(Buffer.from(CUE.replace('\u00e9', '\xe9'), 'latin1')), CUE, 'Windows text');
+  assert.equal(textOf(Buffer.from(CUE.replace('\u00e9', '\xe9'), 'latin1'), 'fr'), CUE, 'Windows text');
   assert.equal(textOf(Buffer.from('1\r\n00:01.000 --> 00:02.000\r\nx')), null, 'a cue needs hours');
   assert.equal(textOf(Buffer.from('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nx')) !== null, true);
   const no = {
@@ -139,4 +139,24 @@ test('a file in an old code page is read by the language, and a few bad bytes do
   assert.match(textOf(Buffer.concat([Buffer.from(cue('')).subarray(0, 32), Buffer.from([0xe9]), Buffer.from('\n')]), 'fr-CA'), /é/);
   const mostly = Buffer.concat([Buffer.from(cue('Zażółć gęślą jaźń, don')), Buffer.from([0x92]), Buffer.from('t')]);
   assert.match(textOf(mostly, 'ru'), /Zażółć gęślą jaźń/, 'the good UTF-8 stays whatever the language');
+});
+
+test('old code pages by language, with real bytes, and no garbage for a language that is not known', () => {
+  const cue = (...x) => Buffer.concat([Buffer.from('1\n00:00:01,000 --> 00:00:02,000\n'), Buffer.from(x), Buffer.from('\n')]);
+  const line = (b, lang) => textOf(b, lang)?.split('\n')[2];
+  assert.equal(line(cue(0xc4, 0xe3, 0xba, 0xc3), 'zh'), '\u4f60\u597d');
+  assert.equal(line(cue(0xc4, 0xe3, 0xba, 0xc3), 'zh-CN'), '\u4f60\u597d');
+  assert.equal(line(cue(0xa7, 0x41, 0xa6, 0x6e), 'zh-TW'), '\u4f60\u597d');
+  assert.equal(line(cue(0xa7, 0x41, 0xa6, 0x6e), 'zh-HK'), '\u4f60\u597d');
+  assert.equal(line(cue(0x82, 0xb1, 0x82, 0xf1, 0x82, 0xc9, 0x82, 0xbf, 0x82, 0xcd), 'ja'), '\u3053\u3093\u306b\u3061\u306f');
+  assert.equal(line(cue(0xbe, 0xc8, 0xb3, 0xe7), 'ko'), '\uc548\ub155');
+  assert.equal(line(cue(0xca, 0xc7, 0xd1, 0xca, 0xb4, 0xd5), 'th'), '\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35');
+  assert.equal(line(cue(0xc0, 0xfe), 'lt'), '\u0104\u017e');
+  assert.equal(line(cue(0xc0, 0xfe), 'lv'), '\u0104\u017e');
+  assert.equal(line(cue(0xea), 'vi'), '\u00ea');
+  assert.equal(line(cue(0xe9), 'fr'), '\u00e9');
+  assert.equal(textOf(cue(0xe9), 'xx'), null, 'a language with no known page is refused, not stored as garbage');
+  assert.equal(textOf(cue(0xe9), undefined), null);
+  assert.equal(textOf(cue(0xc4, 0xe3, 0xba), 'zh'), null, 'a cut multi-byte character is refused');
+  assert.equal(line(Buffer.from(CUE), 'xx'), 'Caf\u00e9', 'UTF-8 needs no page');
 });
