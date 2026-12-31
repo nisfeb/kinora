@@ -449,7 +449,7 @@
     =/  v=view  look
     =/  rows=(list json)
       %+  turn
-        %+  sort  (turn ~(val by watch.v) |=(w=json [(nat:web (get:web w 'at')) w]))
+        %+  order:web  (turn ~(val by watch.v) |=(w=json [(nat:web (get:web w 'at')) w]))
         |=([a=[@ud json] b=[@ud json]] (gth -.a -.b))
       |=(p=[@ud json] +.p)
     %^  say  id  200
@@ -608,29 +608,22 @@
 ++  by-title
   |=  l=(list node)
   %+  turn
-    %+  sort  (turn l |=(d=node [(title-key d) d]))
+    %+  order:web  (turn l |=(d=node [(title-key d) d]))
     |=([a=[@t node] b=[@t node]] (aor -.a -.b))
   |=(p=[@t node] +.p)
 ::  +by-num: by a number, up or down, those without one last. Films with the
-::  same number stay in the order given. They are put together first, since
-::  the time of a sort grows with the square of the keys that are equal.
+::  same number stay in the order given.
 ::
 ++  by-num
   |=  [l=(list node) key=$-(node (unit @ud)) up=?]
   ^-  (list node)
-  =/  m
-    %+  roll  (flop l)
-    |=  [d=node m=(map (unit @ud) (list node))]
-    =/  k  (key d)
-    (~(put by m) k [d (~(gut by m) k ~)])
-  %-  zing
   %+  turn
-    %+  sort  ~(tap by m)
+    %+  order:web  (turn l |=(d=node [(key d) d]))
     |=  [a=[k=(unit @ud) *] b=[k=(unit @ud) *]]
     ?~  k.a  |
     ?~  k.b  &
     ?:(up (lth u.k.a u.k.b) (gth u.k.a u.k.b))
-  |=([* l=(list node)] l)
+  |=([* d=node] d)
 ++  shown
   |=  v=view
   ^-  (list node)
@@ -666,7 +659,7 @@
     $(e (up u.e), out [(card-of v u.e) out], i +(i))
   =/  kids=(list node)
     %+  turn
-      %+  sort
+      %+  order:web
         %+  turn
           %+  skim  ~(val by all.v)
           |=  e=node
@@ -690,7 +683,7 @@
   =/  seen  |=(d=node (~(gut by watch.v) key.d ~))
   =/  going
     %+  turn
-      %+  sort
+      %+  order:web
         %+  turn
           %+  skim  ~(val by all.v)
           |=  d=node
