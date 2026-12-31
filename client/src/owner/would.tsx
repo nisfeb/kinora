@@ -40,21 +40,23 @@ export async function loadView(): Promise<View> {
 // The edit and the tags of one save are in one question, because together they can open a title that
 // neither opens alone.
 export function useWould(q: Question | null) {
-  const [ask, setAsk] = useState<Ask>({ state: 'idle' })
+  // The answer is kept with the question it belongs to. For the render in which the question has
+  // changed and the effect has not run yet, it is not the answer, and that render says loading.
+  const [st, setSt] = useState<{ key: string; ask: Ask }>({ key: '', ask: { state: 'idle' } })
   const [names, setNames] = useState<Record<string, string>>({})
   useEffect(() => { loadNames().then(setNames, () => {}) }, [])
   const key = JSON.stringify(q)
   useEffect(() => {
-    if (!q) { setAsk({ state: 'idle' }); return }
-    setAsk({ state: 'loading' })
+    if (!q) return
     let live = true
     const t = setTimeout(() => {
       adm<Answer>(q.path, 'POST', q.body).then(
-        r => live && setAsk({ state: 'done', answer: r }),
-        e => live && setAsk({ state: 'failed', message: (e as Error).message }))
+        r => live && setSt({ key, ask: { state: 'done', answer: r } }),
+        e => live && setSt({ key, ask: { state: 'failed', message: (e as Error).message } }))
     }, 400)
     return () => { live = false; clearTimeout(t) }
   }, [key])
+  const ask: Ask = !q ? { state: 'idle' } : st.key === key ? st.ask : { state: 'loading' }
   return { ask, names }
 }
 

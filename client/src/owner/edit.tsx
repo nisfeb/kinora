@@ -85,7 +85,7 @@ function People({ value, onChange, bad }: { value: Person[]; onChange: (v: Perso
         <div class="row-btns" key={i} role="group" aria-label={'Person ' + (i + 1)}>
           <input id={'ef-people-' + i} aria-label={'Name of person ' + (i + 1)} aria-invalid={(bad && !p.name.trim() && !blank(p)) || undefined} value={p.name} maxLength={300} placeholder="Name" style="flex:2;min-width:8rem" onInput={e => put(i, { name: e.currentTarget.value })} />
           <input aria-label={'Role of person ' + (i + 1)} value={p.role} maxLength={300} placeholder="Role" style="flex:2;min-width:8rem" onInput={e => put(i, { role: e.currentTarget.value })} />
-          <select aria-label={'Job of person ' + (i + 1)} value={p.job} onChange={e => put(i, { job: e.currentTarget.value })}>{JOBS.map(j => <option key={j}>{j}</option>)}</select>
+          <select class="sel" aria-label={'Job of person ' + (i + 1)} value={p.job} onChange={e => put(i, { job: e.currentTarget.value })}>{JOBS.map(j => <option key={j}>{j}</option>)}</select>
           <button type="button" class="btn" aria-label={'Remove person ' + (i + 1)} onClick={() => onChange(value.filter((_, j) => j !== i))}><Icon n="close" /></button>
         </div>
       ))}
