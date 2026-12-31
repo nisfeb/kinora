@@ -21,7 +21,7 @@ export function item(id, over = {}) {
   };
 }
 
-export function makeCtx({ items = [], visible = {}, watch = {}, lists = {}, profiles = {}, libs = [], shares = {}, streams = [] } = {}) {
+export function makeCtx({ folders = {}, items = [], visible = {}, watch = {}, lists = {}, profiles = {}, libs = [], shares = {}, streams = [] } = {}) {
   const mirror = new EventEmitter();
   Object.assign(mirror, {
     all: async () => items,
@@ -31,6 +31,7 @@ export function makeCtx({ items = [], visible = {}, watch = {}, lists = {}, prof
       if (!visible[pid]) throw Object.assign(new Error('x'), { name: 'Unavailable' });
       return visible[pid];
     },
+    folders: async (pid) => folders[pid] ?? [],
     watch: async (pid) => new Map(Object.entries(watch[pid] ?? {})),
     lists: async (pid) => lists[pid] ?? { later: [], playlists: {} },
   });
