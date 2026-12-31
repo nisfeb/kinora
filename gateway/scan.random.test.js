@@ -154,12 +154,15 @@ async function sequence(seed, t) {
   const scan = async (first) => {
     for (const [r, x] of files) was.set(r, x);
     reached.scans++;
+    const stops = reached.aborted;
     const st = await scanner.scan('l');
     say(`scan ${st.errors}`);
+    const done = !st.errors.length && reached.aborted === stops;
     if (process.env.LOG) console.log(db.prepare('SELECT f.path, i.iid, p.key FROM file_items i JOIN files f ON f.id = i.file LEFT JOIN pushed p ON p.iid = i.iid').all().map((r) => `    ${r.path.slice(root.length + 1)}: ${r.iid} ${r.key} ${JSON.stringify(view.get(r.iid)?.labels)}`).join('\n'));
-    if (!st.errors.length && agent.up && agent.answer === 'yes') for (const x of later) { titles.get(x).edited = true; later.delete(x); }
+    if (done && agent.up && agent.answer === 'yes') for (const x of later) { titles.get(x).edited = true; later.delete(x); }
     look(first);
-    if (!st.errors.length) for (const rel of before.keys()) unsure.delete(uid.get(rel)); // known by its new time from here on
+    // known by its new time from here on
+    for (const r of db.prepare('SELECT path, mtime FROM files').all()) if (existsSync(r.path) && Math.floor(statSync(r.path).mtimeMs) === r.mtime && before.has(r.path.slice(root.length + 1))) unsure.delete(uid.get(r.path.slice(root.length + 1)));
   };
 
   // ---- the library, and for most of the film ones what the scanner sent that knew no series
