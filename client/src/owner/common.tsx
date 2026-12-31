@@ -33,7 +33,12 @@ export const Busy = ({ on, children }: { on: boolean; children: ComponentChildre
 export function Modal({ label, onClose, children, role, wide }: { label: string; onClose: () => void; children: ComponentChildren; role?: 'alertdialog'; wide?: boolean }) {
   // Read while rendering, before the dialog moves focus into itself.
   const [from] = useState(() => document.activeElement as HTMLElement | null)
-  useEffect(() => () => { if (from && document.contains(from)) from.focus({ preventScroll: true }) }, [])
+  // A list that was drawn again behind the dialog has a new button in the place of the old one, which data-fk finds.
+  useEffect(() => () => {
+    const k = from?.dataset.fk
+    const el = from && document.contains(from) ? from : k ? [...document.querySelectorAll<HTMLElement>('[data-fk]')].find(e => e.dataset.fk === k) : null
+    el?.focus({ preventScroll: true })
+  }, [])
   const key = (e: KeyboardEvent) => {
     if (e.defaultPrevented) return // a menu inside the dialog has already taken the key
     const t = e.target as HTMLElement

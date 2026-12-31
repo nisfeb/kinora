@@ -36,7 +36,7 @@ export function AddToFolder({ refs, owner }: { refs: string[]; owner: boolean })
   if (!owner || SHIP || !refs.length) return null
   return (
     <>
-      <button class="btn" onClick={() => load().then(m => m && setOpen(true))}><Icon n="folder" />Add to folder</button>
+      <button class="btn" data-fk="addfolder" onClick={() => load().then(m => m && setOpen(true))}><Icon n="folder" />Add to folder</button>
       {t && open && <t.AddToFolderDialog refs={refs} onClose={() => setOpen(false)} />}
     </>
   )
@@ -108,6 +108,8 @@ function Titles({ f, q, owner, onAdd }: { f: Folder; q: URLSearchParams; owner: 
         ) :
         view === 'list' ? <ListView items={items} sorts={SORTS} sort={sort} dir={dir} onSort={(s, d) => nav({ sort: s, dir: d })} /> :
         <div class="grid">{items.map(c => <CardView key={c.ref} c={c} />)}</div>}
+      {/* ponytail: the items route lists films and shows only. Artists and albums count in the folder but are not listed, so say it until that route lists them. */}
+      {first.data && !genre && !year && !unwatched && total < f.count && <p class="help" role="note">{plural(f.count - total, 'title')} in this folder {f.count - total === 1 ? 'is an artist or album' : 'are artists or albums'} and cannot be listed here yet.</p>}
       {first.data && first.data.items.length + rest.length < total && (
         <p class="more"><button class="btn" disabled={busy} onClick={() => {
           setBusy(true)
@@ -141,11 +143,11 @@ export function FoldersPage({ fid, q, owner }: { fid?: string; q: URLSearchParam
   return (
     <section class="page library fpage">
       <div class="libtop" ref={bar}>
-        <p class="crumbs" aria-label="Where this folder is">
-          {fid ? <a href={href('folders')}>Folders</a> : 'Folders'}
+        {fid && <p class="crumbs" aria-label="Where this folder is">
+          <a href={href('folders')}>Folders</a>
           {up.map(p => <span key={p.fid}> / <a href={href('folders', p.fid)}>{p.name}</a></span>)}
           {f && <span> / {f.name}</span>}
-        </p>
+        </p>}
         <div class="head">
           <h1>{f ? f.name : 'Folders'}</h1>
           <span class="muted">{f ? plural(f.count, 'title') : plural(all.length, 'folder')}</span>

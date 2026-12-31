@@ -27,14 +27,17 @@ function Opens({ lines, yes, onYes, onNo }: { lines: string[]; yes: string; onYe
 
 // Asks what the change would open. `go` runs at once if it opens nothing, or after the owner says yes.
 export function useOpens() {
-  const [p, set] = useState<{ lines: string[]; go: () => void; yes: string } | null>(null)
+  const [p, set] = useState<{ lines: string[]; go: () => void; no: () => void; yes: string } | null>(null)
   return {
     async guard(change: (d: World) => void, go: () => Promise<unknown>, yes: string, refs: string[] = []) {
+      // The button that asked goes disabled while the world loads, which drops focus. The question hands it back when it closes.
+      const from = document.activeElement as HTMLElement | null
+      const back = () => { set(null); setTimeout(() => { if (from?.isConnected) { from.focus({ preventScroll: true }); from.scrollIntoView({ block: 'nearest' }) } }) }
       const w = await loadWorld(refs)
       const lines = gains(w, copy(w, change))
-      if (lines.length) set({ lines, go: () => { set(null); void go() }, yes }); else await go()
+      if (lines.length) set({ lines, go: () => { back(); void go() }, no: back, yes }); else await go()
     },
-    node: p && <Opens lines={p.lines} yes={p.yes} onYes={p.go} onNo={() => set(null)} />,
+    node: p && <Opens lines={p.lines} yes={p.yes} onYes={p.go} onNo={p.no} />,
   }
 }
 
@@ -125,6 +128,9 @@ export function DeleteFolder({ list, folder, onClose, done }: { list: Folder[]; 
   )
 }
 
+// Files or takes out titles. A partial answer means some went in, so lists are stale, and the message names the titles.
+const file = (fid: string, body: { add?: string[]; del?: string[] }) => api(`/api/folders/${fid}/items`, { method: 'POST', body }).catch(e => { if (e?.code === 'partial') forget(); throw e })
+
 const KINDS = ['movie', 'show', 'artist', 'album']
 
 // Several titles at once into one folder, found by search.
@@ -144,7 +150,7 @@ export function AddTitles({ folder, onClose }: { folder: Folder; onClose: () => 
   const flip = (c: Card) => setChosen(on(c) ? chosen.filter(x => x.ref !== c.ref) : [...chosen, c])
   const refs = chosen.map(c => c.ref)
   const add = () => run(async () => {
-    const go = async () => { await api(`/api/folders/${folder.fid}/items`, { method: 'POST', body: { add: refs } }); forget(); toast(`Added ${refs.length} title${refs.length === 1 ? '' : 's'} to ${folder.name}.`); onClose() }
+    const go = async () => { await file(folder.fid, { add: refs }); forget(); toast(`Added ${refs.length} title${refs.length === 1 ? '' : 's'} to ${folder.name}.`); onClose() }
     await opens.guard(d => { d.folders[folder.fid].items.push(...refs) }, go, 'Add them anyway', refs)
   })
   return (
@@ -176,17 +182,20 @@ export function AddToFolderDialog({ refs, onClose }: { refs: string[]; onClose: 
   const { busy, run, err } = useAct()
   const opens = useOpens()
   const [name, setName] = useState('')
-  const put = (f: Folder, add: boolean) => run(async () => {
-    const go = async () => { await api(`/api/folders/${f.fid}/items`, { method: 'POST', body: add ? { add: refs } : { del: refs } }); forget(); reload(); toast(add ? `Added to ${f.name}.` : `Taken out of ${f.name}.`) }
+  const [made, setMade] = useState<{ name: string; fid: string } | null>(null) // a folder made before a failed filing is used again, not made twice
+  const put = (f: Folder, add: boolean) => { const el = document.activeElement as HTMLElement | null; return run(async () => {
+    const go = async () => { await file(f.fid, add ? { add: refs } : { del: refs }); forget(); reload(); toast(add ? `Added to ${f.name}.` : `Taken out of ${f.name}.`) }
     if (!add) return go()
     await opens.guard(d => { d.folders[f.fid].items.push(...refs) }, go, 'Add it anyway', refs)
-  })
+  }).then(() => { reload(); setTimeout(() => { if (el?.isConnected && el !== document.activeElement) el.focus({ preventScroll: true }) }, 50) }) } // the switch is off while it works, which drops the focus
   const make = (e: Event) => {
     e.preventDefault()
     run(async () => {
-      const r = await api<{ fid: string }>('/api/folders', { method: 'POST', body: { name: name.trim(), parent: null } })
-      await api(`/api/folders/${r.fid}/items`, { method: 'POST', body: { add: refs } })
-      forget(); reload(); setName(''); toast(`Made ${name.trim()} and added to it.`)
+      const n = name.trim()
+      let fid = made?.name === n ? made.fid : ''
+      if (!fid) { fid = (await api<{ fid: string }>('/api/folders', { method: 'POST', body: { name: n, parent: null } })).fid; setMade({ name: n, fid }); forget(); reload() }
+      await file(fid, { add: refs })
+      forget(); reload(); setName(''); setMade(null); toast(`Made ${n} and added to it.`)
     })
   }
   const rows = tree(data ?? [])
