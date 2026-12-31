@@ -47,7 +47,7 @@ test('a group is checked before it is sent', async () => {
   const bads = [
     {}, { name: '' }, { name: 'x'.repeat(101) },
     { name: 'g', pids: ['owner'] }, // an owner cannot be in a group
-    { name: 'g', pids: ['nobody'] }, { name: 'g', pids: 'kid' }, { name: 'g', pids: Array.from({ length: 201 }, (_, i) => 'p' + i) },
+    { name: 'g', pids: ['nobody'] }, { name: 'g', pids: ['constructor'] }, { name: 'g', pids: ['__proto__'] }, { name: 'g', pids: ['toString'] }, { name: 'g', pids: 'kid' }, { name: 'g', pids: Array.from({ length: 201 }, (_, i) => 'p' + i) },
     { name: 'g', ships: ['~nec'] }, { name: 'g', ships: ['pel'] }, // a ship needs a share
     { name: 'g', libs: ['~fed:none'] }, { name: 'g', libs: ['x'] },
     { name: 'g', folders: [F('z')] }, { name: 'g', folders: ['x'] },

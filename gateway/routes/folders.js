@@ -47,17 +47,30 @@ export function folders(ctx) {
     const [rows, vis, x] = await Promise.all([ctx.mirror.folders(who.pid), ctx.mirror.visible(who.pid), ix()]);
     const kids = new Map();
     for (const f of rows) (kids.get(f.parent) ?? kids.set(f.parent, []).get(f.parent)).push(f);
-    const titles = (f, seen = new Set()) => {
-      if (seen.has(f.fid)) return new Set();
-      seen.add(f.fid);
+    // ponytail: 1,000 folders of 5,000 titles each (5M entries) still takes about 0.5 s, a real library takes 30 ms. Counts that the agent keeps would fix it.
+    // Each folder is worked out once. One met again while it is being worked out is a loop and counts as empty.
+    const memo = new Map();
+    const titles = (f) => {
+      if (memo.has(f.fid)) return memo.get(f.fid);
+      memo.set(f.fid, new Set());
       const out = new Set([...f.refs].filter((r) => vis.has(r) && x.byRef.has(r)));
-      for (const k of kids.get(f.fid) ?? []) for (const r of titles(k, seen)) out.add(r);
+      for (const k of kids.get(f.fid) ?? []) for (const r of titles(k)) out.add(r);
+      memo.set(f.fid, out);
       return out;
     };
+    // The titles with a poster, in the order of the sort. Once for the whole list, so a folder only picks its first four.
+    const rank = new Map([...x.byRef.values()].filter((n) => TAG.test(n.it.art?.poster ?? '')).sort((a, b) => (a.it.sort || a.t).localeCompare(b.it.sort || b.t)).map((n, i) => [n.ref, i]));
     const out = rows.map((f) => {
       const all = titles(f);
-      const art = [...all].map((r) => x.byRef.get(r)).sort((a, b) => (a.it.sort || a.t).localeCompare(b.it.sort || b.t))
-        .filter((n) => TAG.test(n.it.art?.poster ?? '')).slice(0, 4).map((n) => `/api/art/${n.ref}/poster/${n.it.art.poster}`);
+      const first = [];
+      for (const r of all) {
+        const k = rank.get(r);
+        if (k === undefined) continue;
+        let at = first.length;
+        while (at && first[at - 1][0] > k) at--;
+        if (at < 4) { first.splice(at, 0, [k, r]); first.length = Math.min(first.length, 4); }
+      }
+      const art = first.map(([, r]) => { const n = x.byRef.get(r); return `/api/art/${n.ref}/poster/${n.it.art.poster}`; });
       return { fid: f.fid, name: f.name, parent: f.parent, count: all.size, art, ...(q.ref && { has: f.refs.has(q.ref) && vis.has(q.ref) }) };
     });
     return out.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || a.fid.localeCompare(b.fid));
@@ -120,7 +133,18 @@ export function folders(ctx) {
     const ops = [...del.map((r) => ['del', r]), ...add.map((r) => ['add', r])];
     for (let i = 0; i < ops.length; i += MAX.poke) {
       const part = ops.slice(i, i + MAX.poke);
-      await poke(ctx, { 'folder-items': { fid: params.fid, add: part.filter((o) => o[0] === 'add').map((o) => o[1]), del: part.filter((o) => o[0] === 'del').map((o) => o[1]) } });
+      try {
+        await poke(ctx, { 'folder-items': { fid: params.fid, add: part.filter((o) => o[0] === 'add').map((o) => o[1]), del: part.filter((o) => o[0] === 'del').map((o) => o[1]) } });
+      } catch (e) {
+        if (!i) throw e; // nothing was changed, the plain error is true
+        // The earlier pokes went in. Say which titles, so the owner can see it. A send of the same lists again is safe, an add or a take out of a title already done changes nothing.
+        const x = await ix().catch(() => null);
+        const say = (list) => { const t = list.map((o) => x?.byRef.get(o[1])?.it.title ?? o[1]); return (t.length > 5 ? [...t.slice(0, 5), `${t.length - 5} more`] : t).join(', '); };
+        // a poke of unknown outcome may or may not have gone in, so its titles are neither done nor left
+        const unsure = e.error === 'unknown' ? part : [];
+        const done = ops.slice(0, i), left = ops.slice(i + unsure.length);
+        throw fail(e.status ?? 409, 'partial', `Only part of this was done. ${done.length} of ${ops.length} went in. Done: ${say(done)}.${unsure.length ? ` Not known, the ship may have applied them: ${say(unsure)}.` : ''}${left.length ? ` Not done: ${say(left)}.` : ''} Send it again to finish, that is safe.`);
+      }
     }
     return { ok: true };
   };

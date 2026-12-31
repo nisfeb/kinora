@@ -79,3 +79,81 @@ test('a warning before a grant can be answered with the keys', async ({ page, cs
   await page.keyboard.press('Enter')
   await expect(page.getByRole('status').filter({ hasText: 'Profile saved' }).first()).toBeVisible()
 })
+
+const H = { 'X-Kinora': '1' }
+const focused = (page: any, id: string) => expect.poll(async () => (await name(page)).id).toBe(id)
+
+test('a group is made, warned about and saved with the keys only', async ({ page, csp }) => {
+  await page.request.post('/api/admin/profiles', { headers: H, data: { name: 'Nora', limits: { libs: [], folders: [] } } })
+  await page.goto('/#/owner/groups')
+  await expect(page.getByText('No groups.')).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await enter(page, /^Add a group$/)
+  await focused(page, 'Name')
+  await page.keyboard.type('Teens')
+  await enter(page, /^Nora$/)
+  await enter(page, /^Private$/)
+  await expect(page.getByRole('dialog').getByRole('switch', { name: 'Private' })).toHaveAttribute('aria-checked', 'true')
+  await enter(page, /^Save group$/)
+  await expect(page.getByRole('alertdialog')).toContainText('Nora can see 1 more title: The Lantern Keepers.')
+  await focused(page, 'Cancel')
+  await page.keyboard.press('Escape') // Back answers no
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await focused(page, 'Save group')
+  await enter(page, /^Save group$/)
+  await focused(page, 'Cancel')
+  await page.keyboard.press('ArrowRight')
+  await focused(page, 'Save the group')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Teens' }).first()).toBeVisible()
+  // the delete question opens with Cancel and Back closes it
+  await page.keyboard.press('ArrowDown')
+  await enter(page, /^Delete Teens$/)
+  await expect(page.getByRole('alertdialog')).toContainText('Its 1 member stays')
+  await focused(page, 'Cancel')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await focused(page, 'Delete Teens')
+})
+
+test('a share and a profile are warned about and saved with the keys only', async ({ page, csp }) => {
+  await page.request.put('/api/admin/shares/~dun', { headers: H, data: { limits: { libs: [], items: [], folders: ['cozyfolder01'] }, comet: false } })
+  await page.goto('/#/owner/sharing')
+  await page.getByRole('button', { name: 'Edit share with ~dun' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: /Edit share/ })).toBeVisible()
+  await enter(page, /^Private$/)
+  await enter(page, /^Save share$/)
+  await expect(page.getByRole('alertdialog')).toContainText('~dun can see 1 more title: The Lantern Keepers.')
+  await focused(page, 'Cancel')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await focused(page, 'Save share') // the button that asked gets the focus back
+  await expect(page.getByRole('dialog', { name: /Edit share/ })).toBeVisible()
+  await page.keyboard.press('Escape') // Back leaves the form
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await focused(page, 'Edit share with ~dun')
+  const share = (await (await page.request.get('/api/admin/shares')).json()).find((s: any) => s.ship === '~dun')
+  expect(share.limits.folders).toEqual(['cozyfolder01']) // nothing was saved
+})
+
+test('a title goes into a folder from its page with the keys only', async ({ page, csp }) => {
+  await page.goto('/#/i/~fed:vesper')
+  await expect(page.getByRole('heading', { name: /Vesper/ }).first()).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await reach(page, /^Add to playlist$/)
+  await page.keyboard.press('ArrowRight') // the buttons of a title lie in rows
+  await focused(page, 'Add to folder')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await enter(page, /^Cozy$/)
+  await expect(page.getByRole('dialog').getByRole('switch', { name: 'Cozy', exact: true })).toHaveAttribute('aria-checked', 'true')
+  await focused(page, 'Cozy') // still on the switch, so the next press undoes it
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog').getByRole('switch', { name: 'Cozy', exact: true })).toHaveAttribute('aria-checked', 'false')
+  await expect(page.getByText('Taken out of Cozy.')).toBeVisible()
+  await page.waitForTimeout(400) // the page behind the dialog is fetched again 100 ms after a change, and may draw its buttons anew
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await focused(page, 'Add to folder')
+})

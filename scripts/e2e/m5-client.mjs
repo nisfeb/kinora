@@ -53,7 +53,8 @@ try {
     const tv = size === 'tv', check = (name, fn) => r.check(`${size}: ${name}`, fn)
     for (const l of (await c.get('/api/lists')).playlists) await c.del(`/api/lists/${l.id}`)
     for (const l of (await c.get('/api/lists')).later) await c.post('/api/later', { ref: l.ref, on: false })
-    await c.post('/api/watched', { refs: (await c.get('/api/history')).map(h => h.item.ref), done: false })
+    const old = (await c.get('/api/history')).map(h => h.item.ref)
+    if (old.length) await c.post('/api/watched', { refs: old, done: false })
     const p = await page(b, pel, { cookie: 'none=0' }, viewport)
     p.setDefaultTimeout(15000)
     if (tv) { await p.evaluate(() => localStorage.setItem('kinora.layout', 'tv')); await p.reload() }
