@@ -859,7 +859,14 @@
     ?>  (levy set.a |=(i=item:sur &((safe iid.i) (~(has by libs) lid.i))))
     ?:  &(?=(~ set.a) ?=(~ del.a))  `state
     =/  hit  (silt (weld del.a (turn set.a |=(i=item:sur iid.i))))
-    =/  ids  ~(tap in (~(gas in hit) (under hit)))
+    ::  a new film has nothing below it, so a scan that only adds films
+    ::  need not walk the whole catalog for each one
+    =/  ids
+      ?:  ?&  ?=(~ del.a)
+              (levy set.a |=(i=item:sur &(?=(%movie kind.i) !(~(has by items) iid.i))))
+          ==
+        ~(tap in hit)
+      ~(tap in (~(gas in hit) (under hit)))
     =/  old  (eff-of ids)
     =.  state  (forget del.a)
     =.  items  (~(gas by items) (turn set.a |=(i=item:sur [iid.i i])))
@@ -1244,6 +1251,7 @@
 ++  forget
   |=  del=(list iid:sur)
   ^+  state
+  ?~  del  state
   =/  gone  (silt del)
   =.  items  (malt (skip ~(tap by items) |=([k=iid:sur *] (~(has in gone) k))))
   state
