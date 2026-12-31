@@ -10,7 +10,9 @@
 //      release, hearing_impaired, download_count, files:[{file_id}]}}]}. The parameters are sent in sorted order.
 //  A5  POST /download {file_id, sub_format:"srt"} gives {link, remaining, reset_time_utc}. 406 means the day's
 //      downloads are used up, and may carry reset_time_utc. Without a login the same call works, with fewer a day.
-//  A6  429 means wait for Retry-After (seconds or a date). 401 and 403 on any call mean the key or login is refused.
+//  A6  429 means wait for Retry-After (seconds or a date). 401 on any call, and 403 on the login, mean the key or login
+//      is refused. A 403 on another call may be a block of one file or of a moment, so the provider counts as down for
+//      five minutes.
 //  A7  `link` is a plain file, or a redirect to one, reached without any credentials.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { langOf, MAX_BYTES } from './substore.js';
@@ -43,6 +45,7 @@ export function allowed(u) {
 export class OpenSubtitles {
   #key; #user; #pass; #fetch; #now; #gap;
   #refused = false;
+  #downUntil = 0;
   #token = null; #tokenAt = 0; #login = null;
   #busyUntil = 0; #dayUntil = 0; #left = null;
   #at = 0;
@@ -66,6 +69,7 @@ export class OpenSubtitles {
   #gate() {
     if (!this.#key) throw new SubsError('no-key', 'No OpenSubtitles key is set in the config file.', 409);
     if (this.#refused) throw new SubsError(...REFUSED);
+    if (this.#now() < this.#downUntil) throw new SubsError(...DOWN);
     const wait = Math.ceil((this.#busyUntil - this.#now()) / 1000);
     if (wait > 0) throw new SubsError('busy', `OpenSubtitles asked Kinora to wait. Try again in ${wait} seconds.`, 429);
   }
@@ -103,7 +107,7 @@ export class OpenSubtitles {
     if (this.#token && this.#now() - this.#tokenAt < TOKEN_MS) return;
     this.#login ??= (async () => {
       const r = await this.#send(new URL(API + '/login'), { method: 'POST', body: JSON.stringify({ username: this.#user, password: this.#pass }), secret: true, max: 1 << 20 });
-      this.#answered(r);
+      this.#answered(r, true);
       const t = json(r.body)?.token;
       if (r.status !== 200 || typeof t !== 'string' || !t) throw new SubsError(...DOWN);
       this.#token = t;
@@ -113,7 +117,11 @@ export class OpenSubtitles {
   }
 
   // What every answer says: refused, or wait.
-  #answered(r) {
+  #answered(r, login = false) {
+    if (r.status === 403 && !login) {
+      this.#downUntil = this.#now() + 5 * 60_000; // ponytail: a guess of five minutes, A6
+      throw new SubsError(...DOWN);
+    }
     if (r.status === 401 || r.status === 403) {
       this.#refused = true;
       this.#token = null;

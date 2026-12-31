@@ -125,7 +125,7 @@ test('the size limit is kept while reading: a stream with no end is cut and canc
 });
 
 test('after refused credentials nothing is asked again until the process starts again', async () => {
-  for (const status of [401, 403]) {
+  for (const status of [401]) {
     const s = stand(() => js({ message: 'no ' + KEY }, status), { user: USER, password: PASS });
     await assert.rejects(s.api.search({ query: 'x', lang: 'en' }), (e) => e.code === 'refused');
     const n = s.calls.length;
@@ -134,8 +134,22 @@ test('after refused credentials nothing is asked again until the process starts 
     }
     assert.equal(s.calls.length, n, 'no request after the refusal, ' + status);
   }
+  // a 403 on the login is final, and one anywhere else is a block that passes
+  let t = 0;
+  let s = stand((u) => (u.pathname.endsWith('/login') ? js({}, 403) : js({ data: [] })), { user: USER, password: PASS });
+  await assert.rejects(s.api.search({ query: 'x', lang: 'en' }), (e) => e.code === 'refused');
+  await assert.rejects(s.api.search({ query: 'x', lang: 'en' }), (e) => e.code === 'refused');
+  assert.equal(s.calls.length, 1);
+  s = stand((u) => (u.pathname.endsWith('/login') ? js({ token: TOKEN }) : t < 2 ? js({ message: KEY }, 403) : js({ data: [] })), { user: USER, password: PASS, now: () => t * 60_000 });
+  await assert.rejects(s.api.search({ query: 'x', lang: 'en' }), (e) => { clean(e); return e.code === 'provider'; });
+  const n403 = s.calls.length;
+  t = 1;
+  await assert.rejects(s.api.search({ query: 'x', lang: 'en' }), (e) => e.code === 'provider');
+  assert.equal(s.calls.length, n403, 'nothing is asked while it is down');
+  t = 6;
+  assert.deepEqual(await s.api.search({ query: 'x', lang: 'en' }), [], 'and it works again with no restart');
   // a login that is refused ends it too, and the key is not tried on its own after that
-  let s = stand((u) => (u.pathname.endsWith('/login') ? js({}, 401) : js({ data: [] })), { user: USER, password: PASS });
+  s = stand((u) => (u.pathname.endsWith('/login') ? js({}, 401) : js({ data: [] })), { user: USER, password: PASS });
   await assert.rejects(s.api.search({ query: 'x', lang: 'en' }), (e) => e.code === 'refused');
   await assert.rejects(s.api.search({ query: 'x', lang: 'en' }), (e) => e.code === 'refused');
   assert.equal(s.calls.length, 1);

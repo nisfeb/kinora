@@ -106,19 +106,27 @@ export const drop = (root, hash, lang, file) =>
 const ARCHIVE = [[0x50, 0x4b], [0x1f, 0x8b], [0x52, 0x61, 0x72, 0x21], [0x37, 0x7a, 0xbc, 0xaf], [0x42, 0x5a, 0x68], [0xfd, 0x37, 0x7a, 0x58]];
 const CUE = /\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->\s*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}/;
 
-// UTF-8 text with at least one cue, from bytes: null when it is no subtitle. UTF-16 and Windows text are turned into UTF-8.
-export function textOf(b) {
-  if (!b?.length || b.length > MAX_BYTES || ARCHIVE.some((m) => m.every((x, i) => b[i] === x))) return null;
+// The old code page of a language, for files that are not UTF-8. The part of the code before the dash decides.
+const PAGES = { 'windows-1251': 'ru uk bg sr mk be', 'windows-1250': 'pl cs sk hu ro hr sl bs', 'windows-1253': 'el', 'windows-1254': 'tr', 'windows-1255': 'he', 'windows-1256': 'ar fa' };
+const pageOf = (lang) => Object.entries(PAGES).find(([, l]) => l.split(' ').includes(String(lang ?? '').split('-')[0]))?.[0] ?? 'windows-1252';
+
+// Text from the bytes of a file: UTF-16 by its mark, UTF-8 when it is that, and else the code page of the language.
+// UTF-8 with only a few bad bytes stays UTF-8, as in Windows text hardly any accent happens to be valid. A BOM is dropped.
+export function decodeText(b, lang) {
   let text;
   if (b[0] === 0xff && b[1] === 0xfe) text = new TextDecoder('utf-16le').decode(b.subarray(2));
   else if (b[0] === 0xfe && b[1] === 0xff) text = new TextDecoder('utf-16be').decode(b.subarray(2));
   else {
-    try {
-      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(b);
-    } catch {
-      text = new TextDecoder('windows-1252').decode(b); // old files, and the one encoding that cannot fail
-    }
+    text = new TextDecoder().decode(b);
+    const bad = text.split('\ufffd').length - 1;
+    if (bad && (text.match(/[^\x00-\x7f]/g)?.length ?? 0) <= 2 * bad) text = new TextDecoder(pageOf(lang)).decode(b);
   }
-  text = text.replace(/^\ufeff/, '');
+  return text.replace(/^\ufeff/, '');
+}
+
+// UTF-8 text with at least one cue, from bytes: null when it is no subtitle. UTF-16 and Windows text are turned into UTF-8.
+export function textOf(b, lang) {
+  if (!b?.length || b.length > MAX_BYTES || ARCHIVE.some((m) => m.every((x, i) => b[i] === x))) return null;
+  const text = decodeText(b, lang);
   return !text.includes('\u0000') && CUE.test(text) ? text : null;
 }

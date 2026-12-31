@@ -82,7 +82,7 @@ export function local(ctx) {
     const info = snd ? { ...probed, subs: [] } : {
       ...probed,
       subs: [...probed.subs, ...ext.filter((x) => typeof x?.path === 'string' && x.path === basename(x.path) && !have.has(x.path)).map((x) => ({ ...x, path: join(dirname(r.path), x.path), kind: 'text' })),
-        ...dl.map((x) => ({ lang: x.lang, title: 'Online', forced: false, kind: 'text', path: x.path }))],
+        ...dl.map((x) => ({ lang: x.lang, title: 'Online', forced: false, kind: 'text', format: 'srt', path: x.path }))],
     };
     let kf = null;
     try { kf = JSON.parse(r.keyframes ?? 'null'); } catch { /* none */ }

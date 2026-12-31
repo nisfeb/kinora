@@ -128,3 +128,15 @@ test('the one condition for friends: off, and both answers can be tried', () => 
   assert.equal(offered({ remote: true }, true), true);
   assert.equal(offered({ remote: false }, false), true);
 });
+
+test('a file in an old code page is read by the language, and a few bad bytes do not spoil good UTF-8', async () => {
+  const { textOf } = await import('./substore.js');
+  const cue = (t) => `1\n00:00:01,000 --> 00:00:02,000\n${t}\n`;
+  const cp1251 = Buffer.from([0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2]); // Привет
+  assert.match(textOf(Buffer.concat([Buffer.from(cue('')).subarray(0, 32), cp1251, Buffer.from('\n')]), 'ru'), /Привет/);
+  const cp1250 = Buffer.from([0x5a, 0x61, 0xbf, 0xf3, 0xb3, 0xe6]); // Zażółć
+  assert.match(textOf(Buffer.concat([Buffer.from(cue('')).subarray(0, 32), cp1250, Buffer.from('\n')]), 'pl'), /Zażółć/);
+  assert.match(textOf(Buffer.concat([Buffer.from(cue('')).subarray(0, 32), Buffer.from([0xe9]), Buffer.from('\n')]), 'fr-CA'), /é/);
+  const mostly = Buffer.concat([Buffer.from(cue('Zażółć gęślą jaźń, don')), Buffer.from([0x92]), Buffer.from('t')]);
+  assert.match(textOf(mostly, 'ru'), /Zażółć gęślą jaźń/, 'the good UTF-8 stays whatever the language');
+});
