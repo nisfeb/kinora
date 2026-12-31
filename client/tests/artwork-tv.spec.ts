@@ -57,3 +57,28 @@ test('the panel opens, a TMDB picture is chosen and Back closes it, with the arr
   await expect(dlg).toHaveCount(0)
   await expect.poll(() => src(page)).not.toBe(found)
 })
+
+test('left and right on the kind tabs change the tab and never trap the focus', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.goto('/#/i/' + encodeURIComponent(ref))
+  await expect(page.locator('.info h1')).toBeVisible()
+  await page.getByRole('button', { name: 'Add to playlist' }).focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  const dlg = page.getByRole('dialog')
+  await expect(dlg).toBeVisible()
+  await page.waitForTimeout(400) // the panel is still loading its pictures
+  const [poster, backdrop] = [dlg.getByRole('radio', { name: 'Poster' }), dlg.getByRole('radio', { name: 'Backdrop' })]
+  await poster.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(backdrop).toBeFocused()
+  await expect(backdrop).toHaveAttribute('aria-checked', 'true')
+  await page.keyboard.press('ArrowRight') // round to the first, not stuck at the end
+  await expect(poster).toBeFocused()
+  await page.keyboard.press('ArrowDown') // down leaves the tabs
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('role'))).not.toBe('radio')
+  expect((await name(page)).seen).toBe(true)
+  await page.keyboard.press('ArrowUp') // and up comes back to them
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('radio')
+})
