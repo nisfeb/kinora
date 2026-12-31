@@ -7,7 +7,7 @@ import { load, save } from './store'
 import { Icon, Menu } from './ui'
 
 // How a library is shown: posters of three sizes, or a list. The choice is kept on this device.
-// Small is made so that three rows fit on a computer's screen (libview.css).
+// Small is made so that three rows fit on a computer's screen and on a TV (libview.css).
 export type View = 'small' | 'medium' | 'large' | 'list'
 const KEY = 'kinora.view'
 const VIEWS: { value: View; label: string }[] = [

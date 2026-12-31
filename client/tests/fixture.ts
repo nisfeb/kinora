@@ -30,3 +30,14 @@ export async function owner(page: Page, profile: string | null = 'owner') {
   if (profile) await page.request.post('/api/profile', { headers: { 'X-Kinora': '1' }, data: { id: profile } })
 }
 export const tvMode = (page: Page) => page.addInitScript(() => localStorage.setItem('kinora.layout', 'tv'))
+
+// Rows whose posters and captions are all inside the window, under the header.
+export const fullRows = (page: Page) => page.evaluate(() => {
+  const top = document.querySelector('.top')!.getBoundingClientRect().bottom, rows = new Map<number, boolean>()
+  for (const c of document.querySelectorAll('.grid .card')) {
+    const f = c.querySelector('.frame')!.getBoundingClientRect(), t = c.querySelector('.cap')!.getBoundingClientRect()
+    const b = c.querySelector('.cap b')!.getBoundingClientRect(), y = Math.round(f.top)
+    rows.set(y, (rows.get(y) ?? true) && f.top >= top && t.bottom <= innerHeight && b.height > 10 && b.bottom <= t.bottom + 1)
+  }
+  return [...rows.values()].filter(Boolean).length
+})

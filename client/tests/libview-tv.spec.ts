@@ -1,20 +1,44 @@
-import { expect, owner, test, tvMode } from './fixture'
+import type { Page } from '@playwright/test'
+import { expect, fullRows, owner, test, tvMode } from './fixture'
 
-test('a TV shows two full rows of posters, and the arrows walk the grid and the list', async ({ page }) => {
+const LONG = 'The Long Way Home to the Harbour Lights'
+async function open(page: Page) {
   await tvMode(page); await owner(page)
   await page.route(/\/api\/items\?/, async r => {
     const a = await r.fetch(), b = await a.json()
-    await r.fulfill({ response: a, json: { ...b, total: 60, items: Array.from({ length: 60 }, (_, i) => ({ ...b.items[i % b.items.length], ref: '~fed:many' + i })) } })
+    await r.fulfill({ response: a, json: { ...b, total: 60, items: Array.from({ length: 60 }, (_, i) => ({ ...b.items[i % b.items.length], ref: '~fed:many' + i, ...i === 1 && { title: LONG, year: 1987 } })) } })
   })
   await page.goto('/#/lib/' + encodeURIComponent('~fed:movies'))
-  const cards = page.locator('.grid .card')
-  await expect(cards.first()).toBeVisible()
-  await page.waitForTimeout(450)
-  await page.screenshot({ path: 'shots/libview-tv.png' })
-  const bottoms = await cards.evaluateAll(l => [...new Set(l.map(c => Math.round(c.getBoundingClientRect().bottom)))].filter(b => b <= innerHeight).length)
-  expect(bottoms).toBeGreaterThanOrEqual(2)
-  expect(await page.locator('.grid .cap b').first().evaluate(e => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(22)
+  await expect(page.locator('.grid .card').first()).toBeVisible()
+  await page.waitForTimeout(450) // the page rises for .35 s
+}
 
+for (const [width, height] of [[1920, 1080], [1280, 720], [3840, 2160]])
+  test(`a TV of ${width}x${height} shows three full rows, and the whole title of the card with the focus`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await open(page)
+    await page.screenshot({ path: `shots/libview-tv-${width}.png` })
+    expect(await fullRows(page)).toBeGreaterThanOrEqual(3)
+    // the size of all other text
+    expect(await page.locator('.grid .cap b').first().evaluate(e => getComputedStyle(e).fontSize === getComputedStyle(document.documentElement).fontSize)).toBe(true)
+
+    const card = page.locator('.grid .card').nth(1), name = card.locator('.cap b'), year = card.locator('.cap small')
+    const size = () => card.evaluate((e: HTMLElement) => [e.offsetTop, e.offsetHeight])
+    const before = await size()
+    await expect(year).toBeHidden()
+    await page.locator('.grid .card').first().focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(card).toBeFocused()
+    await expect(year).toBeInViewport({ ratio: 1 })
+    expect(await name.evaluate(e => e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1)).toBe(true)
+    expect(await size()).toEqual(before)
+    expect(await fullRows(page)).toBeGreaterThanOrEqual(3)
+    await page.waitForTimeout(250)
+    await page.screenshot({ path: `shots/libview-tv-${width}-focus.png` })
+  })
+
+test('the arrows of a TV walk the grid and the list', async ({ page }) => {
+  await open(page)
   const view = page.getByRole('button', { name: 'View' })
   await view.focus()
   await page.keyboard.press('ArrowDown')
