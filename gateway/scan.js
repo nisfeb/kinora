@@ -39,6 +39,8 @@ const short = (e) => String(e?.code ?? e?.message ?? e).split('\n')[0].slice(0, 
 
 // ids stay the same across rescans and are shared by the versions of a film
 const makeId = (lid, key) => sha(`${lid}\0${key}`).slice(0, 16);
+// the same for a file that moved, or that is a copy
+const sameFile = (size, mtime, info) => `${size} ${mtime} ${Math.round(Number(info?.duration) || 0)}`;
 
 // Embedded tags, when the probe reports them.
 function tagsOf(info) {
@@ -161,13 +163,15 @@ function seriesKeys(lid, known, named, had, here, kept) {
   // The film that it was. Its name changes when other files come beside it or go, and is then maybe that of another film.
   const eps = [...series].map(([f, e]) => {
     const k = keysOf(f, e), own = [k.whole, ...k.epKeys].map(sent);
-    const was = had.get(f.id)?.find((x) => known.has(x) && !own.includes(x)) ?? sent(f.p.keys.filter((x) => !(known.get(idOf(x)) === x && !kept[idOf(x)]))), key = known.get(was); // no film that went just now
-    return { f, e, k, film: key?.startsWith('m|') ? [key] : f.p.keys, was };
+    // a film of its name that is there, or went just now, may be another one. The episode only starts with what hides that.
+    const film = (x) => known.get(idOf(x)) === x && !kept[idOf(x)];
+    const was = had.get(f.id)?.find((x) => known.has(x) && !own.includes(x)) ?? sent(f.p.keys.filter((x) => !film(x))), key = known.get(was);
+    return { f, e, k, film: key?.startsWith('m|') ? [key] : f.p.keys, was, maybe: was ? null : sent(f.p.keys.filter(film)) };
   });
   // an id stays with the episode that has it, so a file that sorts before that one is a version of it (see like)
   for (const { k } of eps) if (sent(k.whole)) claimed.set(sent(k.whole), k.whole[0]);
   // those that were sent as films first, so that a new copy does not take the place of one
-  for (const { f, e, k, film, was } of eps.sort((a, b) => !a.was - !b.was)) {
+  for (const { f, e, k, film, was, maybe } of eps.sort((a, b) => !a.was - !b.was)) {
     const key = k.whole[0];
     const own = [k.whole, ...k.epKeys].map(sent);
     const mine = own.some((x) => x && had.get(f.id)?.includes(x)) && !(was && own.includes(was));
@@ -177,9 +181,8 @@ function seriesKeys(lid, known, named, had, here, kept) {
     if (free && was && (took.get(key) ?? sent(k.whole) ?? was) === was) {
       took.set(key, was);
       epKeys = [[...k.whole, ...film]];
-    } else if (free && was) {
+    } else if (free && was && here.has(was)) {
       epKeys = [film]; // another copy that was a film with another name is a second item, since each has its own limits
-      if (!here.has(was)) like = took.get(key) ?? sent(k.whole); // it comes back, and the first one may be hidden by now
     }
     else {
       if (e.eps.length > 1 && (took.has(key) || sent(k.whole))) epKeys = [k.whole];
@@ -188,10 +191,10 @@ function seriesKeys(lid, known, named, had, here, kept) {
       const at = sent(k.whole);
       like = at && !k.whole.some((x) => makeId(lid, x) === at) ? null : was;
     }
-    if (epKeys !== k.epKeys) for (const x of [was, film[0]]) if (x) claimed.set(x, key);
+    if (free && epKeys !== k.epKeys) for (const x of [was, film[0]]) if (x) claimed.set(x, key);
     // The whole file stays one item: a second one would be without the limits that the owner put on it.
     const one = epKeys.length < e.eps.length;
-    f.p = { ...e, ...k, epKeys, like, ...(one && { eps: e.eps.slice(0, 1), title: e.title || `Episodes ${e.eps[0]}-${e.eps.at(-1)}` }) };
+    f.p = { ...e, ...k, epKeys, like, maybe, ...(one && { eps: e.eps.slice(0, 1), title: e.title || `Episodes ${e.eps[0]}-${e.eps.at(-1)}` }) };
   }
 }
 const under = (p, dirs) => dirs.some((d) => p === d || p.startsWith(d + sep));
@@ -448,6 +451,13 @@ const strictest = (nfos) => {
   };
 };
 
+// For the owner: the labels that an item has only since another item of the same episode has them, [{ label, from: iid }].
+export const sharedLabels = (db, iid) => {
+  const lid = db.prepare('SELECT lid FROM pushed WHERE iid = ?').get(iid)?.lid;
+  const likes = JSON.parse(db.prepare('SELECT value FROM settings WHERE key = ?').get(`like.${lid}`)?.value ?? '{}');
+  return (likes[iid] ?? []).flatMap((l) => (l.only ?? []).map((label) => ({ label, from: l.from })));
+};
+
 export class Scanner extends EventEmitter {
   #db;
   #push;
@@ -462,6 +472,7 @@ export class Scanner extends EventEmitter {
   #last = 0;
   #fs;
   #have;
+  #edits;
   #tmdb;
   #series = new Map(); // film library: { seen, again, roots, dirs, failed }, to make its series anew without its disk
   #soon;
@@ -473,11 +484,13 @@ export class Scanner extends EventEmitter {
   // probe and keyframes default to gateway/media. push({set, del, library}) sends to the agent.
   // have(lid) says what the agent has: null when that is not known, false for no such library,
   // else a get(iid), which gives the item with the owner's edits. That is never sent back: an edit would become permanent.
-  constructor({ db, push, have = () => null, probe, keyframes, probes = 4, limit = SLOW, soon = 2000, fs = fsp, tmdb }) {
+  // edits() gives what the owner changed, { iid: { rating, labels, tags, clear } }, or null when that is not known.
+  constructor({ db, push, have = () => null, edits = async () => null, probe, keyframes, probes = 4, limit = SLOW, soon = 2000, fs = fsp, tmdb }) {
     super();
     this.#db = db;
     this.#push = push;
     this.#have = have;
+    this.#edits = edits;
     this.#fs = fs;
     this.#tmdb = tmdb;
     this.#probe = probe ?? ((p, sig) => import('./media/probe.js').then((m) => m.probe(p, sig, this.#limit)));
@@ -689,10 +702,26 @@ export class Scanner extends EventEmitter {
        ON CONFLICT(path) DO UPDATE SET lid = excluded.lid, size = excluded.size, mtime = excluded.mtime, info = excluded.info,
          keyframes = excluded.keyframes, subs = excluded.subs, error = excluded.error`);
     const setSubs = db.prepare('UPDATE files SET subs = ? WHERE path = ?');
+    // What hid a file is known for as long as its dates are, since it may come back by another name (see #build). That
+    // also goes for one whose path has another file now.
+    const trace = (paths) => {
+      if (lib.kind === 'music' || !paths.length) return;
+      const [went, like] = ['gone', 'like'].map((k) => JSON.parse(db.prepare('SELECT value FROM settings WHERE key = ?').get(`${k}.${lid}`)?.value ?? '{}')), now = {};
+      const rows = db.prepare('SELECT iid, path, size, mtime, info FROM files JOIN file_items ON file = id WHERE path = ? AND lid = ?');
+      for (const { iid, path, size, mtime, info } of paths.flatMap((p) => rows.all(p, lid))) {
+        const k = sameFile(size, mtime, JSON.parse(info));
+        // What it was before that still counts, unless the item that it leaves took those limits. The owner may have undone them there.
+        const took = ([, line]) => line.length && line.every((l) => (!l.rating && !l.labels.length) || like[iid]?.some((m) => m.from === l.from || `${m.rating} ${m.labels}` === `${l.rating} ${l.labels}`));
+        now[k] ??= { at: Date.now(), path, was: Object.fromEntries(Object.entries(went[k]?.was ?? {}).filter((x) => !took(x))) };
+        now[k].was[iid] = [];
+      }
+      db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`gone.${lid}`, JSON.stringify({ ...went, ...now }));
+    };
     const flush = () => {
       if (!ups.length && !subUps.length) return;
       this.#still(lid);
       this.#tx(() => {
+        trace(ups.filter(([, path, size, mtime]) => old.has(path) && (old.get(path).size !== size || old.get(path).mtime !== mtime)).map((r) => r[1]));
         ups.splice(0).forEach((r) => upsert.run(...r));
         subUps.splice(0).forEach((r) => setSubs.run(...r));
       });
@@ -776,6 +805,7 @@ export class Scanner extends EventEmitter {
     }
     if (gone.length) {
       this.#tx(() => {
+        trace(gone); // in one step with the delete, or a scan that stops here would lose it
         for (const p of gone) {
           // by library too: a folder that moved to another library is that one's now
           db.prepare('DELETE FROM file_items WHERE file IN (SELECT id FROM files WHERE path = ? AND lid = ?)').run(p, lid);
@@ -813,7 +843,10 @@ export class Scanner extends EventEmitter {
       down ||= get === null;
       return (get && get(iid)) || null;
     };
-    const { items, art, links, wants, likes = {}, eps = {}, ids: byKey } = await this.#build(lid, lib.kind, roots, rows, dirs, since, known, now);
+    // An item that never came to the ship is as new as one just made, since nobody saw it.
+    const fresh = (iid) => !known.has(iid) || (this.#have(lid) === null ? !prev.get(iid) : !now(iid));
+    const { items, art, links, wants, likes = {}, eps = {}, gone, ids: byKey, blind } = await this.#build(lid, lib.kind, roots, rows, dirs, since, known, now, fresh);
+    down ||= blind; // what the owner set is not known, so all episodes stay as they are
     const keys = new Map([...byKey].map(([key, id]) => [id, key]));
     this.#still(lid);
     // What lies in a folder that could not be read stays as it was, and so do its season and
@@ -854,7 +887,7 @@ export class Scanner extends EventEmitter {
       // kept as long as the date is, since the item may come back
       const lim = Object.entries(likes).filter(([iid, l]) => l.length && (lib.kind === 'show' || ids.has(iid) || dates.has(iid)));
       const put = (k, v) => db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`${k}.${lid}`, JSON.stringify(v));
-      if (lib.kind !== 'music') put('like', Object.fromEntries(lim));
+      if (lib.kind !== 'music') put('like', Object.fromEntries(lim)), put('gone', gone);
       if (lib.kind === 'movie') put('was', eps);
       const went = db.prepare('UPDATE added SET gone = ? WHERE iid = ? AND gone IS NULL');
       for (const iid of prev.keys()) if (!ids.has(iid)) went.run(Date.now(), iid);
@@ -902,7 +935,7 @@ export class Scanner extends EventEmitter {
     return false; // the next scan goes on from here
   }
 
-  async #build(lid, kind, roots, rows, dirs, since, known, now) {
+  async #build(lid, kind, roots, rows, dirs, since, known, now, fresh) {
     if (kind === 'music') return buildMusic(lid, roots, rows, dirs, since, known);
     const recs = new Map();
     const get = (iid, init) => {
@@ -942,10 +975,10 @@ export class Scanner extends EventEmitter {
       else Object.assign(p, episodeKeys(p, f.base, [{ show: p.show, year: one?.plain ? null : p.year }, ...(one ? [{ show: one.title, year: one.year }] : []), p.own, ...(p.wasShow ? [p.wasShow] : [])]));
     }
     let ever = known, bar, eps = {};
-    const had = new Map(); // of a film library: the items of each file at the last scan
+    const had = new Map(); // the items of each file at the last scan
+    for (const l of this.#db.prepare('SELECT file, iid FROM file_items JOIN files ON id = file WHERE lid = ?').all(lid)) (had.get(l.file) ?? had.set(l.file, []).get(l.file)).push(l.iid);
     if (kind === 'movie') {
       for (const f of named) add(films, f.dir, f.p.keys[0]);
-      for (const l of this.#db.prepare('SELECT file, iid FROM file_items JOIN files ON id = file WHERE lid = ?').all(lid)) (had.get(l.file) ?? had.set(l.file, []).get(l.file)).push(l.iid);
       eps = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`was.${lid}`)?.value ?? '{}');
       ever = new Map([...Object.entries(eps), ...known]); // an episode that comes back has its id again, and the limits on it
       seriesKeys(lid, ever, named, had, known, eps);
@@ -982,8 +1015,9 @@ export class Scanner extends EventEmitter {
     const list = [...recs.values()].sort((a, b) => RANK[a.kind] - RANK[b.kind]);
     const art = [];
     const wants = [];
-    // Episode: the limits of the films that it was a copy of. They hold when such a film is gone, and nothing changes them
-    // then: a film that comes later with that id is another one. The owner can still edit the episode.
+    // The limits that an item starts with, from others that it was or may be. They follow such a one while it is there, and
+    // hold when it is gone: what comes later with that id is another one. The owner can still edit the item.
+    // They only make it stricter. A rating on an item without one shows it to more people, so that takes a sure match (sure).
     const likes = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`like.${lid}`)?.value ?? '{}');
     // An older gateway made one item of all the shows in a folder, of their seasons and of their episodes with one number.
     // One of them keeps the id, so the others get the limits that hid them as well. It wrote down no keys, so once.
@@ -996,7 +1030,7 @@ export class Scanner extends EventEmitter {
           throw new Error('waits for the ship, to keep the limits of the shows');
         }
         const { rating = null, labels = [] } = now(from) ?? {};
-        if (rating || labels.length) (likes[ids.get(keys[0])] ??= []).push({ from: null, rating, labels });
+        if (rating || labels.length) (likes[ids.get(keys[0])] ??= []).push({ from: null, rating, labels, sure: true });
       };
       const over = []; // of a show or season that the episode leaves for one that was there already
       for (const keys of [p.keys, p.seasonKeys]) {
@@ -1008,22 +1042,88 @@ export class Scanner extends EventEmitter {
         for (const from of [...over, wasOf(keys)]) if (from) add(keys, from);
       }
     }
-    for (const { p } of named) if (p.near) for (const keys of p.epKeys) {
-      const id = ids.get(keys[0]);
-      if (!known.has(id)) for (const o of p.near) for (const x of had.get(o.id) ?? []) {
-        // what hides that episode, and for the others of that show what hides them all
-        const like = o.p.season === p.season && o.p.eps.some((n) => p.eps.includes(n)) ? [x] : [];
-        for (let i = now(now(x)?.parent); i; i = now(i.parent)) if (i.kind === 'show' || o.p.season === p.season) like.push(i.id);
-        for (const from of like) (likes[id] ??= []).push({ from, rating: null, labels: [], near: true });
+    for (const { p } of named) if (p.maybe) for (const [key] of p.epKeys) {
+      if (fresh(ids.get(key))) (likes[ids.get(key)] ??= []).push({ from: p.maybe, rating: null, labels: [] });
+    }
+    // A file that was hidden stays hidden, whatever the reason that its item is a new one: another name, another kind, a
+    // copy, or a folder that is away. A new item has all that hid its files before, and a new show what hid their shows.
+    // This is the only match that is sure, and only when each file of the item was seen by a rating.
+    const went = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`gone.${lid}`)?.value ?? '{}');
+    const lineOf = (x) => {
+      const line = [];
+      for (let i = now(x); i; i = now(i.parent)) line.push({ from: i.id, kind: i.kind, rating: i.rating ?? null, labels: i.labels ?? [], sure: true });
+      if (!line.length && known.has(x) && this.#have(lid) === null) {
+        this.#series.set(lid, { again: true }); // scanned again when the ship is there
+        this.#later();
+        throw new Error('waits for the ship, to keep the limits of what moved');
+      }
+      return line.length ? line : likes[x] ?? []; // one that was never sent has only what it started with
+    };
+    const before = new Map(); // file: the items that it was, each with what hid it
+    const note = (k, iid, line) => (before.get(k) ?? before.set(k, new Map()).get(k)).set(iid, line);
+    for (const [k, { was }] of Object.entries(went)) for (const iid of Object.keys(was)) note(k, iid, () => (known.has(iid) ? (was[iid] = lineOf(iid)) : was[iid].length ? was[iid] : likes[iid] ?? []));
+    for (const f of named) for (const iid of had.get(f.id) ?? []) note(sameFile(f.size, f.mtime, f.info), iid, () => lineOf(iid));
+    const leafs = [...recs.values()].filter((r) => r.files.length);
+    for (const r of recs.values()) if (fresh(r.iid) && (r.files.length || kind === 'show')) {
+      // a show or season that is new as well takes its own part
+      const fits = (l) => kind === 'movie' || !l.kind || l.kind === r.kind || [r.up, r.up?.up].some((u) => u?.kind === l.kind && !fresh(u.iid));
+      const from = leafs.filter((l) => l === r || l.up === r || l.up?.up === r).flatMap((l) => l.files).map((f) => [...before.get(sameFile(f.size, f.mtime, f.info)) ?? []].map(([iid, line]) => (iid === r.iid ? null : line().filter(fits))));
+      const sure = from.every((ways) => ways.length && ways.every((line) => !line || line.some((l) => l.sure && l.rating)));
+      const mine = likes[r.iid] ??= [];
+      if (!sure) for (const l of mine) delete l.sure;
+      for (const l of from.flat(2)) if (l && (l.rating || l.labels.length)) mine.push({ ...l, sure });
+    }
+    // Another file of an episode that was hidden may show the same, also when it is an extra by now. So a new item starts
+    // with what hid that episode, and what hid the season and the show, in each show that may be this one by its name.
+    if (kind === 'movie') {
+      const old = Object.entries(went).flatMap(([k, { path }]) => {
+        const root = roots.find((x) => path.startsWith(x + sep));
+        return root ? [{ k, path, root, dir: dirname(path), p: {} }] : [];
+      });
+      const says = episodesIn([...named, ...old], () => true), names = new Map();
+      for (const [o, x] of says) {
+        const was = before.get(o.k ?? sameFile(o.size, o.mtime, o.info)), k = looseTitle(x.show);
+        if (was) (names.get(k) ?? names.set(k, []).get(k)).push([x, was]);
+      }
+      for (const r of leafs) if (fresh(r.iid)) for (const e of r.files.map((f) => says.get(f)).filter(Boolean)) for (const [x, was] of names.get(looseTitle(e.show)) ?? []) {
+        if (e.year && x.year && Math.abs(e.year - x.year) > 1) continue;
+        const season = x.season === e.season, one = season && x.eps.some((n) => e.eps.includes(n));
+        for (const [iid, line] of was) if (iid !== r.iid) for (const l of line()) {
+          if (![r.up?.iid, r.up?.up.iid].includes(l.from) && (l.kind === 'show' || (l.kind === 'season' ? season : one))) (likes[r.iid] ??= []).push({ ...l, sure: false });
+        }
       }
     }
+    // Two items of one episode, such as two films of an older gateway, show the same. What hides one hides the other too.
+    const twins = new Map();
+    if (kind === 'movie') for (const r of leafs) if (r.index != null) (twins.get(`${r.up.iid} ${r.index}`) ?? twins.set(`${r.up.iid} ${r.index}`, []).get(`${r.up.iid} ${r.index}`)).push(r);
+    for (const set of twins.values()) for (const r of set) r.twins = set.filter((o) => o !== r);
+    // the last time that this can be seen, for those that go now
+    for (const [k, { at, was }] of Object.entries(went)) {
+      for (const iid of Object.keys(was)) {
+        if (known.has(iid) && now(iid)) was[iid] = lineOf(iid);
+        else if (!known.has(iid) && !was[iid].some((l) => l.rating || l.labels.length)) delete was[iid];
+      }
+      if (!Object.keys(was).length || at < Date.now() - 180 * 86_400_000) delete went[k];
+    }
     const likeOf = (r) => {
-      const got = new Map((likes[r.iid] ?? []).map((l) => (known.has(l.from) ? [l.from, l] : [`${l.rating} ${l.labels} ${l.near}`, { ...l, from: null }])));
-      for (const { p } of r.files) if (p.like && p.like !== r.iid && !got.has(p.like)) got.set(p.like, { from: p.like, rating: null, labels: [] });
-      return (likes[r.iid] = [...got.values()].map((l) => {
+      const got = new Map();
+      const put = (l) => {
+        const k = known.has(l.from) ? l.from : `${l.rating} ${l.labels}`;
+        got.set(k, { ...l, from: known.has(l.from) ? l.from : null, sure: l.sure || got.get(k)?.sure });
+      };
+      for (const l of likes[r.iid] ?? []) if (!l.twin && !r.twins?.some((o) => o.iid === l.from)) put(l);
+      for (const { p } of r.files) if (p.like && p.like !== r.iid && !got.has(p.like) && !r.twins?.some((o) => o.iid === p.like)) put({ from: p.like, rating: null, labels: [] });
+      const shared = (likes[r.iid] ?? []).filter((l) => l.twin); // see below
+      const own = [...got.values()].map((l) => {
         const i = l.from && now(l.from);
         return i ? { ...l, rating: i.rating ?? null, labels: i.labels ?? [] } : l;
-      }));
+      });
+      likes[r.iid] = [...own, ...shared];
+      return own;
+    };
+    const limited = (r, nfos) => {
+      const like = likeOf(r), rated = [...nfos, ...like.filter((l) => l.sure)].some((n) => n?.rating);
+      return strictest([...nfos, ...like.map((l) => (l.sure || rated ? l : { ...l, rating: null }))]);
     };
     // what TMDB said about a film or show before, and a note to ask when it said nothing yet
     const look = (r, nfo) => {
@@ -1043,7 +1143,7 @@ export class Scanner extends EventEmitter {
       if (r.kind === 'show') {
         const said = [];
         for (const d of r.dirs) said.push(await nfoAt(d, 'tvshow.nfo', 'show')); // one at a time, see #most
-        r.nfo = strictest([...said, ...(likes[r.iid] ?? [])]);
+        r.nfo = limited(r, said);
         r.seasons = new Map();
         look(r, r.nfo);
       } else if (r.kind === 'season') {
@@ -1088,14 +1188,8 @@ export class Scanner extends EventEmitter {
         r.height = Math.max(r.height ?? 0, Number(f.info.video?.height) || 0);
         r.added = Math.min(r.added, Math.max(0, f.seen ?? f.mtime));
       }
-      if (r.kind === 'episode') {
-        const like = kind === 'movie' ? likeOf(r) : likes[r.iid] ?? [];
-        // a show that is only maybe the same gives no rating to an episode without one, since more people could see it then
-        const rated = [...nfos, ...like.filter((l) => !l.near)].some((n) => n?.rating);
-        nfos.push(...like.map((l) => (l.near && !rated ? { ...l, rating: null } : l)));
-      }
       r.added = since(r.iid, r.added);
-      const nfo = strictest(nfos);
+      const nfo = limited(r, nfos);
       const f0 = r.files[0];
       const k = r.kind === 'movie' ? 'poster' : 'thumb';
       if (r.kind === 'movie') {
@@ -1114,6 +1208,20 @@ export class Scanner extends EventEmitter {
       }
       r.meta = [nfo, tag];
     }
+    // What two items of one episode share comes only from their files and from what the owner set on each, so never from
+    // what one got from the other, or a hide could not be undone. One that goes leaves what hid it to the others.
+    const pairs = leafs.filter((r) => r.twins?.length || likes[r.iid]?.some((l) => l.twin));
+    const edits = pairs.length ? await this.#edits() : {};
+    const set = (i, e) => (e ? { rating: e.clear?.includes('rating') ? null : e.rating ?? i?.rating ?? null, labels: [...new Set([...(e.labels ?? i?.labels ?? []), ...(e.tags ?? [])])] } : { rating: i?.rating ?? null, labels: i?.labels ?? [] });
+    const own = edits && new Map(pairs.map((r) => [r.iid, set(r.meta[0], edits[r.iid])]));
+    for (const r of pairs) {
+      const [mine, was] = [false, true].map((x) => (likes[r.iid] ?? []).filter((l) => !!l.twin === x));
+      const left = was.filter((l) => !r.twins?.some((o) => o.iid === l.from));
+      const now = own ? [...left.map((l) => ({ ...l, ...set(l, known.has(l.from) && edits[l.from]), from: null, twin: false, only: undefined })), ...(r.twins ?? []).map((o) => ({ from: o.iid, twin: true, ...own.get(o.iid), only: own.get(o.iid).labels.filter((l) => !own.get(r.iid).labels.includes(l)) }))] : was;
+      likes[r.iid] = [...mine, ...now];
+      const said = r.meta[0];
+      r.meta[0] = strictest([said, ...now.map((l) => (said?.rating ? l : { ...l, rating: null }))]);
+    }
     const items = [];
     for (const r of list) {
       if (r.kind === 'show') {
@@ -1129,10 +1237,10 @@ export class Scanner extends EventEmitter {
         const p = beside(r.up, names) ?? web(r.web, 'poster', 'w780');
         r.art = {};
         if (p ?? r.first) r.art.poster = p ?? r.first;
-        items.push(finish(r, kind === 'show' ? strictest(likes[r.iid] ?? []) : null));
+        items.push(finish(r, kind === 'show' ? limited(r, []) : null));
       } else items.push(finish(r, ...r.meta));
     }
-    return { items, art, links, wants, likes, eps, ids };
+    return { items, art, links, wants, likes, eps, gone: went, ids, blind: !edits };
   }
 }
 
