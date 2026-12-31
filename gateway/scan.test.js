@@ -22,7 +22,8 @@ function setup(kind = 'movie', opts = {}) {
   db.prepare('INSERT INTO libraries VALUES (?, ?, ?)').run('l', 'L', kind);
   db.prepare('INSERT INTO paths VALUES (?, ?)').run('l', root);
   const s = { dir, root, db, pushes: [], probed: [], items: new Map() };
-  s.put = (rel, text = 'x') => {
+  let size = 1; // two files of one size and time would be copies
+  s.put = (rel, text = 'x'.repeat(++size)) => {
     const p = join(root, rel);
     mkdirSync(dirname(p), { recursive: true });
     writeFileSync(p, text);
@@ -40,6 +41,7 @@ function setup(kind = 'movie', opts = {}) {
     probe: 'probe' in opts ? opts.probe : async (p) => (s.probed.push(p), info()),
     keyframes: opts.keyframes ?? (async () => [0, 6000]),
     ...(opts.limit ? { limit: opts.limit } : {}),
+    ...(opts.soon ? { soon: opts.soon } : {}),
     ...(opts.fs ? { fs: opts.fs } : {}),
     ...(opts.have ? { have: (lid) => opts.have(s, lid) } : {}),
   });
@@ -564,7 +566,7 @@ test('5000 files scan in seconds, and a rescan is quick', async (t) => {
 });
 
 test('added is when a file was first seen, and a show takes its newest episode', async (t) => {
-  const s = setup('show');
+  const s = setup('show', { have: (s) => (id) => s.items.get(id) ?? null });
   t.after(s.done);
   const old = new Date('2001-02-03T00:00:00Z');
   const a = s.put('Show/Season 1/Show S01E01.mkv');
@@ -991,8 +993,70 @@ test('F37 an unreadable nfo file keeps the rating and labels', { skip: process.g
   assert.deepEqual(s.items.get(id).labels, ['gore']);
 });
 
+test('shows that an older gateway took for one are all as hidden as that one was', async (t) => {
+  let up = false;
+  const edits = new Map(), s = setup('show', { soon: 5, have: (s) => (up ? (id) => (s.items.has(id) ? { ...s.items.get(id), ...edits.get(id) } : null) : null) });
+  t.after(s.done);
+  const files = ['Amber', 'Birch'].map((n) => `Shows/${n}/Season 1/${n} - S01E01.mkv`);
+  for (const f of files) s.put(f);
+  s.put('Shows/Birch/tvshow.nfo', '<tvshow><title>Birch</title><mpaa>TV-G</mpaa></tvshow>');
+  const old = ['s|shows|', 'n|shows||1', 'e|shows||1|e1'].map((k) => createHash('sha256').update(`l\0${k}`).digest('hex').slice(0, 16));
+  old.forEach((id, n) => {
+    s.db.prepare("INSERT INTO pushed (iid, lid, hash) VALUES (?, 'l', 'old')").run(id);
+    s.items.set(id, { id, lib: 'l', kind: ['show', 'season', 'episode'][n], parent: old[n - 1] ?? null, title: 'old', rating: null, labels: [] });
+    edits.set(id, { labels: [`no${n}`], ...(n === 0 && { rating: 'R' }) });
+  });
+  const labels = () => ['Amber', 'Birch'].map((n) => {
+    const show = s.byTitle(n, 'show'), season = [...s.items.values()].find((i) => i.parent === show.id), ep = [...s.items.values()].find((i) => i.parent === season.id);
+    return [show, season, ep].map((i) => edits.get(i.id)?.labels ?? i.labels);
+  });
+  await s.scanner.scan('l'); // the limits are not known without the ship, so nothing is sent
+  assert.equal(s.items.size, 3);
+  await new Promise((r) => setTimeout(r, 50));
+  up = true;
+  s.scanner.recheck(); // what the gateway does when the ship is there again
+  for (let n = 0; n < 200 && s.items.size !== 6; n++) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(labels(), [[['no0'], ['no1'], ['no2']], [['no0'], ['no1'], ['no2']]]);
+  assert.equal(s.byTitle('Birch', 'show').rating, 'R');
+  await s.scanner.scan('l');
+  let scans = 0;
+  s.scanner.on('scan', () => scans++);
+  s.scanner.recheck();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(scans, 0, 'and only once');
+  // what the owner does later with one of them is not for the other, and they are kept while the disk is away
+  edits.clear();
+  edits.set(old[0], { labels: ['later'] });
+  s.put('Shows/Cedar/Season 1/Cedar - S01E01.mkv');
+  renameSync(join(s.root, 'Shows/Birch'), join(s.dir, 'away'));
+  await s.scanner.scan('l');
+  renameSync(join(s.dir, 'away'), join(s.root, 'Shows/Birch'));
+  await s.scanner.scan('l');
+  assert.deepEqual(labels(), [[['later'], [], []], [['no0'], ['no1'], ['no2']]]);
+  assert.deepEqual(s.byTitle('Cedar', 'show').labels, []);
+});
+
+test('an episode that leaves a hidden show for one that was there already is still hidden', async (t) => {
+  const s = setup('show', { have: (s) => (id) => s.items.get(id) ?? null });
+  t.after(s.done);
+  s.put('Amber/Season 1/Amber - S01E01.mkv');
+  for (const n of [1, 2]) s.put(`Shows/Amber/Season 1/Amber - S01E0${n}.mkv`);
+  s.put('Shows/Amber/Season 2/Amber - S02E01.mkv');
+  s.put('Cedar/Season 3/Cedar - S03E01.mkv'); // its S01E02 was one item with that of the other show
+  s.put('Shows/Cedar/Season 1/Cedar - S01E02.mkv');
+  const [, , , hidden, first, , second] = sent(s, 's|amber|', 'n|amber||1', 'e|amber||1|e1', 's|shows|', 'n|shows||1', 'e|shows||1|e1', 'e|shows||1|e2', 'n|shows||2', 'e|shows||2|e1', 's|cedar|');
+  s.items.set(hidden, { labels: ['adult'] });
+  s.items.set(first, { labels: ['gore'] });
+  s.items.set(second, { labels: ['war'] });
+  await s.scanner.scan('l');
+  const eps = (n) => [...s.items.values()].filter((i) => i.kind === 'episode' && s.items.get(s.items.get(i.parent).parent).title === n).map((i) => `${s.items.get(i.parent).index} ${i.index} ${i.labels}`).sort();
+  assert.deepEqual(eps('Amber'), ['1 1 ', '1 2 adult,gore', '2 1 adult']);
+  assert.deepEqual(eps('Cedar'), ['1 2 adult,war', '3 1 ']);
+  assert.deepEqual([...s.items.values()].filter((i) => i.kind === 'show').map((i) => i.labels), [[], []]);
+});
+
 test('F56 a show poster is never a frame of a more restricted episode', async (t) => {
-  const s = setup('show');
+  const s = setup('show', { have: (s) => (id) => s.items.get(id) ?? null });
   t.after(s.done);
   s.put('Show (2010)/tvshow.nfo', '<tvshow><title>Show</title><mpaa>TV-Y</mpaa></tvshow>');
   s.put('Show (2010)/Season 01/Show - S01E02 - Gory.mkv');
@@ -1378,7 +1442,7 @@ test('folders of seasons make a show with the plain title, whose ids stay when o
 });
 
 test('seasons that were shows of their own keep the ids of their episodes', async (t) => {
-  const s = setup('show');
+  const s = setup('show', { have: (s) => (id) => s.items.get(id) ?? null });
   t.after(s.done);
   s.put('The.Reach.S01.1080p.BluRay/The.Reach.S01E01.mkv');
   s.put('The.Reach.S02.1080p.BluRay/The.Reach.S02E01.mkv');
@@ -1400,7 +1464,7 @@ test('a film keeps its id when a copy with another spelling comes', async (t) =>
 });
 
 test('an episode without a number keeps the id from before its year was read', async (t) => {
-  const s = setup('show');
+  const s = setup('show', { have: (s) => (id) => s.items.get(id) ?? null });
   t.after(s.done);
   s.put('Reach/Specials/Behind 1999 Scenes.mkv');
   s.put('Reach/Specials/Behind.mkv'); // the id is that of this one now
@@ -1450,7 +1514,7 @@ test('two artists whose names once had one key stay two', async (t) => {
 });
 
 test('an older id stays with the show that got it when another show could claim it too', async (t) => {
-  const s = setup('show');
+  const s = setup('show', { have: (s) => (id) => s.items.get(id) ?? null });
   t.after(s.done);
   s.put('Kids/Bluey/Season 1/Bluey - S01E01.mkv');
   s.put('Kids/Peppa/Season 1/Peppa - S01E01.mkv');
@@ -1487,4 +1551,107 @@ test('a season folder that fits two shows keeps its own name', async (t) => {
     'Doctor Who (2005)/Season 3/Doctor Who - S03E02.mkv': 44, 'Doctor Who S01 (2005)/Doctor Who S01E01.mkv': 44, 'Doctor Who (2010)/Doctor.Who.S01E01.mkv': 44,
   });
   assert.deepEqual(s.list('show').map((x) => x[0]).sort(), ['Doctor Who', 'Doctor Who', 'Doctor Who S01']);
+});
+
+test('an item whose push had no answer is deleted when its file is gone by the next scan', async (t) => {
+  let lost = false;
+  const s = setup('movie', { pushFails: () => false });
+  t.after(s.done);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scanner.scan('l');
+  const push = async (a) => {
+    a.set.forEach((i) => s.items.set(i.id, i));
+    a.del.forEach((i) => s.items.delete(i));
+    if (lost) throw new Error('no answer');
+  };
+  const scan = () => new Scanner({ db: s.db, push, probe: async () => info(), keyframes: async () => [0] }).scan('l'); // each a restart
+  const p = s.put('Rain (1996).mkv');
+  s.put('Harbor Lights (2001).nfo', '<movie><mpaa>R</mpaa></movie>');
+  lost = true;
+  await scan();
+  assert.equal(s.items.size, 2);
+  lost = false;
+  rmSync(p);
+  rmSync(join(s.root, 'Harbor Lights (2001).nfo'));
+  await scan();
+  // the one that changed is sent again, though it is as it was before that push
+  assert.deepEqual([...s.items.values()].map((i) => [i.title, i.rating]), [['Harbor Lights', null]]);
+});
+
+test('a library whose folder was changed for an empty one is kept', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scanner.scan('l');
+  mkdirSync(join(s.dir, 'other'));
+  s.db.prepare('UPDATE paths SET path = ?').run(join(s.dir, 'other'));
+  assert.match((await s.scanner.scan('l')).errors.join(), /library kept/);
+  assert.equal(s.items.size, 1);
+  assert.equal(s.db.prepare('SELECT count(*) AS n FROM files').get().n, 1);
+});
+
+test('an id that was sent without its key gets the key at the next scan, though nothing else changed', async (t) => {
+  const s = setup('show');
+  t.after(s.done);
+  s.put('Kids/Bluey/Season 1/Bluey - S01E01.mkv');
+  const [old] = sent(s, 's|kids|');
+  await s.scanner.scan('l');
+  s.db.exec('UPDATE pushed SET key = NULL');
+  await s.scanner.scan('l');
+  s.put('Kids/Alpha/Season 1/Alpha - S01E01.mkv'); // sorts first and gives the same older key
+  await s.scanner.scan('l');
+  assert.equal(s.byTitle('Bluey').id, old);
+});
+
+test('disks that do not answer never hold all threads of the pool, and are free again when they do', async (t) => {
+  let out = 0, most = 0, dead = true;
+  const free = [];
+  const held = (f) => (...a) => {
+    if (!dead) return f(...a);
+    most = Math.max(most, ++out);
+    return new Promise((r) => free.push(() => (out--, r(f(...a)))));
+  };
+  const s = setup('movie', { limit: 150, fs: { readdir: fsp.readdir, realpath: fsp.realpath, stat: held(fsp.stat) } });
+  t.after(s.done);
+  for (let i = 0; i < 6; i++) {
+    const root = join(s.dir, `disk${i}`);
+    mkdirSync(root);
+    for (const n of ['One', 'Two', 'Three']) writeFileSync(join(root, `${n} ${i} (2001).mkv`), 'x');
+    s.db.prepare('INSERT INTO libraries VALUES (?, ?, ?)').run(`l${i}`, 'L', 'movie');
+    s.db.prepare('INSERT INTO paths VALUES (?, ?)').run(`l${i}`, root);
+  }
+  for (let i = 0; i < 3; i++) await s.scanner.scan();
+  assert.ok(most > 0 && most < (Number(process.env.UV_THREADPOOL_SIZE) || 4), `${most} held`);
+  dead = false;
+  free.splice(1).forEach((f) => f());
+  await new Promise((r) => setTimeout(r, 10));
+  assert.match((await s.scanner.scan('l0')).errors.join(), /does not answer/); // one of its two calls is still out
+  free[0]();
+  await new Promise((r) => setTimeout(r, 10));
+  await s.scanner.scan();
+  assert.equal(s.items.size, 18);
+});
+
+test('the looks at the files after a probe hold one thread when the disk dies then', async (t) => {
+  let probed = false, out = 0;
+  const s = setup('movie', { limit: 150, probe: async () => (probed = true, info()), fs: { readdir: fsp.readdir, realpath: fsp.realpath, stat: (...a) => (probed ? (out++, new Promise(() => {})) : fsp.stat(...a)) } });
+  t.after(s.done);
+  for (let i = 0; i < 8; i++) s.put(`Film ${i} (2001).mkv`);
+  await s.scanner.scan('l');
+  assert.equal(out, 1);
+});
+
+test('a show whose first push failed waits as a whole while a part of it cannot be read', { skip: process.getuid?.() === 0 }, async (t) => {
+  let fail = true;
+  const s = setup('show', { pushFails: () => fail, have: (s) => (id) => s.items.get(id) ?? null });
+  t.after(s.done);
+  s.put('Lodgers/Season 1/Lodgers - S01E01.mkv');
+  const p = s.put('Lodgers/Season 2/Lodgers - S02E01.mkv');
+  await s.scanner.scan('l');
+  fail = false;
+  chmodSync(dirname(p), 0);
+  await s.scanner.scan('l').finally(() => chmodSync(dirname(p), 0o755));
+  assert.equal(s.items.size, 0); // an episode without its show is seen by nobody
+  await s.scanner.scan('l');
+  assert.equal(s.items.size, 5);
 });
