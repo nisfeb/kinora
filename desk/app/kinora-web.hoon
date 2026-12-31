@@ -865,7 +865,7 @@
     =?  old.scan  !=('' real)  (~(put by old.scan) mark '')
     =?  hc  (yes:web (get:web j 'more'))
       =.  whole.scan  |
-      (scan-err (cat 3 here ': too many files in one folder, the rest is left out'))
+      (scan-err (cat 3 here ': some entries cannot be read, or there are too many'))
     =/  skipped=@ud  (nat:web (get:web j 'skipped'))
     =?  hc  !=(0 skipped)
       =.  whole.scan  |
