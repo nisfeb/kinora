@@ -101,6 +101,16 @@ try {
     must(Math.max(...ms) < 8000, `seeks ${ms.join(', ')} ms`)
     return `seeks ${ms.join(', ')} ms`
   })
+  await r.check('pieces asked for together after a seek all come', async () => {
+    const j = await f.req('POST', '/play', { ref: by('Long Road'), at: 0, caps: { h264: 5.1, aac: true, maxHeight: 2160 } })
+    const get = async n => { const t = Date.now(), x = await f.ctx.request.get(new URL(n + '.m4s', f.url + j.url).href, { timeout: 40000 }); must(x.ok(), `piece ${n}: ${x.status()}`); return Date.now() - t }
+    await get(0)
+    const ms = []
+    for (const n of [60, 100, 30]) ms.push(...await Promise.all([0, 1, 2].map(async i => { await sleep(20 * i); return get(n + i) })))
+    await f.req('DELETE', '/play/' + j.id)
+    must(Math.max(...ms) < 8000, `${ms.join(', ')} ms`)
+    return `${ms.join(', ')} ms`
+  })
   await r.check('a smaller picture', async () => {
     const j = await f.req('POST', '/play', { ref: by('Quiet Storm'), at: 0, height: 360, caps: { h264: 5.1, aac: true, maxHeight: 2160 } })
     must(j.mode === 'transcode', j.mode)
