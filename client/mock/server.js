@@ -6,7 +6,7 @@
 //
 // Test hooks, not part of the API: POST /mock/approve (approve a pairing),
 // POST /mock/drop-sessions (forget every play session), POST /mock/revoke
-// (answer progress with 403), POST /mock/config {tmdbKey, agent, ffmpeg, wire, artProblems} (what /api/admin/status and settings report).
+// (answer progress with 403), POST /mock/hold {iid, entries: [{from, twin, rating, labels}]} (limits that an item holds from others), POST /mock/config {tmdbKey, agent, ffmpeg, wire, artProblems} (what /api/admin/status and settings report).
 // Rooms for watching together, and the hooks that make another member act: see mock/rooms.js.
 // start({music: true}) adds a music library, an invented catalog of artists, albums and tracks (docs/MUSIC.md). Its hooks:
 // GET /mock/peak (most sessions open at once), GET /mock/caps (the caps of the last play request), GET /mock/plays (tracks played to the end), and POST /mock/config {badTracks: [ids]}
@@ -290,6 +290,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
       if (p === '/mock/caps') return send(res, 200, lastCaps)
       if (p === '/mock/peak') return send(res, 200, { peak })
       if (p === '/mock/plays') return send(res, 200, Object.fromEntries(plays))
+      if (p === '/mock/hold') { adminState.hold(body.iid, body.entries); return send(res, 200, { ok: true }) }
       if (p === '/mock/config') { Object.assign(config, body); return send(res, 200, { ok: true }) }
       if (p === '/mock/stop') { for (const id of sessions.keys()) stopped.add(id); return send(res, 200, { ok: true }) }
       if (p.startsWith('/mock/room')) {
