@@ -37,6 +37,41 @@ const below = (fs, fid, seen = new Set()) => {
 };
 const inside = (fs, fid, of) => { for (let f = fid, n = 0; f && n <= MAX.depth + 1; f = fs[f]?.parent, n++) if (f === of) return true; return false; };
 
+// The folder poke for a new folder or a change, checked against the folders `fs` as they are. `fid` is chosen by the caller.
+export const folderAction = (fs, fid, b) => {
+  const old = Object.hasOwn(fs, fid) ? fs[fid] : null;
+  if (!old && !FID.test(fid)) throw bad('That folder id is not valid.');
+  const parent = !old || 'parent' in b ? parentOf(b.parent ?? null, fs, old ? fid : null) : old.parent;
+  if (!old) {
+    if (Object.keys(fs).length >= MAX.folders) throw fail(409, 'full', 'There are 1,000 folders already.');
+    if (parent && up(fs, parent) >= MAX.depth) throw fail(409, 'full', 'Folders can go 8 levels deep.');
+  } else if (parent !== old.parent && parent && up(fs, parent) + below(fs, fid) > MAX.depth) throw fail(409, 'full', 'Folders can go 8 levels deep.');
+  const n = !old || 'name' in b ? name(b.name) : old.name;
+  return { folder: { fid, name: n, parent } };
+};
+const parentOf = (v, fs, self) => {
+  if (v === null) return null;
+  if (typeof v !== 'string' || !FID.test(v) || !Object.hasOwn(fs, v)) throw bad('That parent folder is not here.');
+  if (self && inside(fs, v, self)) throw bad('A folder cannot go inside itself.');
+  return v;
+};
+
+// What a filing may be: the titles exist, the owner may see them, and they are of a kind that a folder holds.
+export const filing = async (b, fs, fid, vis, ix) => {
+  const add = ask(b.add ?? [], 'add'), del = ask(b.del ?? [], 'del');
+  if (!add.length && !del.length) throw bad('Send titles to add or to take out.');
+  if (add.length) {
+    const x = await ix();
+    // a title that does not exist and one that may not be filed look the same
+    const gone = add.filter((r) => !vis.has(r) || !x.byRef.has(r));
+    if (gone.length) throw Object.assign(fail(404, 'missing', 'A title is not here.'), { refs: gone });
+    if (add.some((r) => !KINDS.includes(x.byRef.get(r).kind))) throw bad('Only films, shows, artists and albums go in a folder.');
+    const have = new Set(fs[fid].items);
+    if (have.size + add.filter((r) => !have.has(r)).length - del.filter((r) => have.has(r) && !add.includes(r)).length > MAX.items) throw fail(409, 'full', 'A folder holds 5,000 titles at most.');
+  }
+  return { add, del };
+};
+
 export function folders(ctx) {
   const { ix } = core(ctx);
 
@@ -81,34 +116,20 @@ export function folders(ctx) {
     if (!FID.test(params.fid) || !Object.hasOwn(all, params.fid)) throw missing();
     return all;
   };
-  const parentOf = (v, fs, self) => {
-    if (v === null) return null;
-    if (typeof v !== 'string' || !FID.test(v) || !Object.hasOwn(fs, v)) throw bad('That parent folder is not here.');
-    if (self && inside(fs, v, self)) throw bad('A folder cannot go inside itself.');
-    return v;
-  };
-
   const make = async ({ body }) => {
     const b = obj(body);
     const fs = (await access(ctx)).folders ?? {};
-    const parent = parentOf(b.parent ?? null, fs);
-    if (Object.keys(fs).length >= MAX.folders) throw fail(409, 'full', 'There are 1,000 folders already.');
-    if (parent && up(fs, parent) >= MAX.depth) throw fail(409, 'full', 'Folders can go 8 levels deep.');
-    const fid = newId();
-    const n = name(b.name);
-    await poke(ctx, { folder: { fid, name: n, parent } });
-    return { fid, name: n, parent };
+    const a = folderAction(fs, newId(), b);
+    await poke(ctx, a);
+    return a.folder;
   };
 
   const change = async ({ params, body }) => {
     const b = obj(body);
     const fs = await mine(params);
-    const old = fs[params.fid];
-    const n = 'name' in b ? name(b.name) : old.name;
-    const parent = 'parent' in b ? parentOf(b.parent, fs, params.fid) : old.parent;
-    if (parent !== old.parent && parent && up(fs, parent) + below(fs, params.fid) > MAX.depth) throw fail(409, 'full', 'Folders can go 8 levels deep.');
-    await poke(ctx, { folder: { fid: params.fid, name: n, parent } });
-    return { fid: params.fid, name: n, parent };
+    const a = folderAction(fs, params.fid, b);
+    await poke(ctx, a);
+    return a.folder;
   };
 
   const drop = async ({ params }) => {
@@ -120,17 +141,7 @@ export function folders(ctx) {
   const put = async ({ who, params, body }) => {
     const b = obj(body);
     const fs = await mine(params);
-    const add = ask(b.add ?? [], 'add'), del = ask(b.del ?? [], 'del');
-    if (!add.length && !del.length) throw bad('Send titles to add or to take out.');
-    if (add.length) {
-      const [vis, x] = await Promise.all([ctx.mirror.visible(who.pid), ix()]);
-      // a title that does not exist and one that may not be filed look the same
-      const gone = add.filter((r) => !vis.has(r) || !x.byRef.has(r));
-      if (gone.length) throw Object.assign(fail(404, 'missing', 'A title is not here.'), { refs: gone });
-      if (add.some((r) => !KINDS.includes(x.byRef.get(r).kind))) throw bad('Only films, shows, artists and albums go in a folder.');
-      const have = new Set(fs[params.fid].items);
-      if (have.size + add.filter((r) => !have.has(r)).length - del.filter((r) => have.has(r) && !add.includes(r)).length > MAX.items) throw fail(409, 'full', 'A folder holds 5,000 titles at most.');
-    }
+    const { add, del } = await filing(b, fs, params.fid, await ctx.mirror.visible(who.pid), ix);
     const ops = [...del.map((r) => ['del', r]), ...add.map((r) => ['add', r])];
     for (let i = 0; i < ops.length; i += MAX.poke) {
       const part = ops.slice(i, i + MAX.poke);

@@ -69,18 +69,9 @@ test('a hundred groups is the most', async () => {
   assert.equal((await call(routes, 'POST', '/api/admin/groups', { body: { name: 'one more' } })).status, 409);
 });
 
-test('access names the titles of the folders, and only those', async () => {
+test('the owner reads the folders and groups as the ship keeps them', async () => {
   const { routes } = setup();
   const r = await call(routes, 'GET', '/api/admin/access');
-  assert.deepEqual(r.body.titles, { '~fed:m0000001': { title: 'Film', lib: '~fed:movies', kind: 'movie' } });
-  assert.ok(r.body.folders && r.body.groups && r.body.profiles && r.body.ships);
-});
-
-test('access can be asked about more titles, and only of the right shape', async () => {
-  const { routes } = setup();
-  const r = await call(routes, 'GET', '/api/admin/access?refs=~fed:m0000001,~fed:nothere00');
-  assert.equal(r.status, 200);
-  assert.deepEqual(Object.keys(r.body.titles), ['~fed:m0000001']);
-  assert.equal((await call(routes, 'GET', '/api/admin/access?refs=nonsense')).status, 400);
-  assert.equal((await call(routes, 'GET', '/api/admin/access?refs=' + Array(201).fill('~fed:m0000001').join(','))).status, 400);
+  assert.deepEqual(r.body.folders[F('a')].items, ['~fed:m0000001', '~fed:gone0000']);
+  assert.ok(r.body.groups[G('a')]);
 });

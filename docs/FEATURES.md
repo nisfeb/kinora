@@ -377,7 +377,6 @@ It says which TMDB entry an item is. `picked` is 1 when the owner chose it, and 
 | `POST /api/folders`, `PUT\|DELETE /api/folders/<fid>` | owner | `{"name","parent"}` |
 | `POST /api/folders/<fid>/items` | owner | `{"add","del"}`, cut into pokes of 200 |
 | `GET\|POST /api/admin/groups`, `PUT\|DELETE /api/admin/groups/<gid>` | owner | |
-| `GET /api/admin/access` | owner | who has what in the end, for the warnings in the forms |
 | `POST /api/admin/tags` | owner | `{"refs","add","del"}` |
 | `GET /api/admin/items/<iid>` | owner | scanned item and edit |
 | `PUT\|DELETE /api/admin/items/<iid>/art/<kind>`, `GET ../choices`, `POST ../pick` | owner | |

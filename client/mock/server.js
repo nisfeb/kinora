@@ -332,7 +332,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
       }
       if (!dev.profile) return fail(res, 403, 'profile', 'Choose a profile first.')
       const pid = dev.profile
-      if (/^\/api\/(folders(\/|$)|admin\/(groups|access)(\/|$))/.test(p)) {
+      if (/^\/api\/(folders(\/|$)|admin\/(groups|access)(\/|$))/.test(p) || (p === '/api/admin/would' && body?.actions !== undefined)) {
         const owner = dev.owner && !!profiles.find(x => x.id === pid)?.owner
         return access.call(method, p, q, body, { pid, owner }).then(r => r === undefined ? fail(res, 404, 'missing', 'Not found.') : send(res, 200, r), e => { if (!e.status) throw e; send(res, e.status, { error: e.error, message: e.message, refs: e.refs }) })
       }

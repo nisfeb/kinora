@@ -371,3 +371,14 @@ test('F43 two folders of one library may not hold each other', async () => {
   mkdirSync(sibling);
   assert.equal((await call(routes, 'POST', '/api/admin/libraries', { body: { name: 'Shows', kind: 'show', paths: [inner, sibling] } })).status, 200);
 });
+
+test('a new share over one that exists is refused, so a form from an old list cannot replace it', async () => {
+  const lim = { libs: ['~fed:movies'], items: [], age: 13, unrated: false, allow: [], block: [], downloads: false, height: 720, streams: 2, until: null, folders: [] };
+  const { ctx, routes } = setup({ shares: { '~pel': { limits: lim, accepted: true, comet: false, since: 5 } } });
+  const r = await call(routes, 'PUT', '/api/admin/shares/~pel', { body: { limits: { age: 18 }, create: true } });
+  assert.equal(r.status, 409);
+  assert.equal(r.error, 'exists');
+  assert.equal(ctx.pokes.length, 0, 'nothing was poked');
+  assert.equal((await call(routes, 'PUT', '/api/admin/shares/~new-ship', { body: { limits: { age: 18 }, create: true } })).status, 200);
+  assert.equal((await call(routes, 'PUT', '/api/admin/shares/~pel', { body: { limits: { age: 18 } } })).status, 200, 'an edit is not a create');
+});

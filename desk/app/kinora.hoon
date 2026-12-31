@@ -396,10 +396,10 @@
 ::  what actions would change for each profile and friend. The real +act
 ::  runs on a copy of the state, one action after the other, and the two
 ::  states are compared once, so nothing is stored and nothing is sent. Two
-::  actions that only open a title together are seen as that. It judges our
-::  own titles only, and a title of a friend's is not in it. When all are
-::  edits or tags only the changed titles and what is below them are judged,
-::  and for anything else every title.
+::  actions that only open a title together are seen as that. A profile is
+::  judged on our own titles and on the friends'. A friend is judged on our
+::  own titles only. When all are edits or tags only the changed titles and
+::  what is below them are judged, and for anything else every title.
 ::
 ++  would
   |=  as=(list action:sur)
@@ -426,19 +426,46 @@
   =/  was  (eff-of ids)
   =/  is   (eff-of:nw ids)
   =/  cut
-    |=  l=(list iid:sur)
+    |=  l=(list ref:sur)
     ^-  json
     %-  pairs:ej
     :~  ['count' (numb:ej (lent l))]
-        ['refs' a+(turn (scag 20 l) |=(i=iid:sur (ref:ej [our.bowl i])))]
+        ['refs' a+(turn (scag 20 l) ref:ej)]
     ==
+  ::  a friend's titles are judged too, for a profile, with the same judge
+  ::  as the view of a profile (+visible-for). A friend gets nothing from
+  ::  this: +visible-to judges our own titles only, since what a friend
+  ::  shares with us is not ours to share on. Edits and tags change no title
+  ::  of a friend's, so they leave the shelves out.
+  =/  shelf-list=(list [s=ship sh=shelf:sur])
+    ?:  (levy as |=(a=action:sur |(?=(%edit -.a) ?=(%tag -.a))))  ~
+    ~(tap by shelves)
   =/  row
-    |=  [b=limits:sur n=limits:sur]
+    |=  [b=limits:sur n=limits:sur kin=?]
     ^-  (unit json)
     =/  x  (visible:pol b our.bowl was now.bowl)
     =/  y  (visible:pol n our.bowl is now.bowl)
-    =/  gain  (sort ~(tap in (~(dif in y) x)) aor)
-    =/  lose  (sort ~(tap in (~(dif in x) y)) aor)
+    =/  mine
+      |=  l=(set iid:sur)
+      ^-  (list ref:sur)
+      (turn (sort ~(tap in l) aor) |=(i=iid:sur [our.bowl i]))
+    =/  gain=(list ref:sur)  (mine (~(dif in y) x))
+    =/  lose=(list ref:sur)  (mine (~(dif in x) y))
+    =/  theirs
+      |=  [s=ship d=(set iid:sur)]
+      ^-  (list ref:sur)
+      (turn (sort ~(tap in d) aor) |=(i=iid:sur `ref:sur`[s i]))
+    =/  fr=[g=(list ref:sur) l=(list ref:sur)]
+      ?.  kin  [~ ~]
+      %+  roll  shelf-list
+      |=  [[s=ship sh=shelf:sur] a=[g=(list ref:sur) l=(list ref:sur)]]
+      ^-  [g=(list ref:sur) l=(list ref:sur)]
+      =/  vp  (visible:pol b s items.sh now.bowl)
+      =/  vq  (visible:pol n s items.sh now.bowl)
+      :-  (weld g.a (theirs s (~(dif in vq) vp)))
+      (weld l.a (theirs s (~(dif in vp) vq)))
+    =.  gain  (weld gain g.fr)
+    =.  lose  (weld lose l.fr)
     ?:  &(?=(~ gain) ?=(~ lose))  ~
     `(pairs:ej ~[['gain' (cut gain)] ['lose' (cut lose)]])
   %-  pairs:ej
@@ -449,7 +476,7 @@
       |=  p=pid:sur
       ^-  (unit [@t json])
       ?:  |((is-owner p) (is-owner:nw p))  ~
-      =/  u  (row (lim-of p) (lim-of:nw p))
+      =/  u  (row (lim-of p) (lim-of:nw p) %.y)
       ?~(u ~ `[p u.u])
       :-  'ships'
       :-  %o
@@ -457,7 +484,7 @@
       %+  murn  ~(tap in (~(uni in ~(key by shares)) ~(key by shares:nw)))
       |=  s=ship
       ^-  (unit [@t json])
-      =/  u  (row (lim-to s) (lim-to:nw s))
+      =/  u  (row (lim-to s) (lim-to:nw s) %.n)
       ?~(u ~ `[(scot %p s) u.u])
   ==
 ::  the titles of a set and every title below them

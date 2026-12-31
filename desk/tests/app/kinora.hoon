@@ -1999,4 +1999,135 @@
     (ok %unshare-loses =(`json`a+~[s+'~fed:a1'] (need (at k ~['ships' '~pel' 'lose' 'refs']))))
     (ok %nothing-stored =(`13 age.limits:(~(got by shares:(sav w fed)) pel)))
   ==
+::  a friend's title in a folder. ~pel is the ship asked, and ~fed shares its
+::  film a1 with it, so ~pel has that title on its shelf of ~fed. Kid is a
+::  profile of ~pel that sees only what a folder gives.
+::
+++  fr-title  '~fed:ffffffff'
+++  fr-world
+  |=  grant=(set fid:sur)
+  ^-  world
+  =/  w  base
+  =^  l  w  (go w fed t0 [%items ~[(mk 'ffffffff' `'PG')] ~])
+  =^  l  w  (go w pel t0 [%folder fold-a 'Outer' ~])
+  =^  l  w  (go w pel t0 [%folder fold-b 'Inner' ~])
+  =^  l  w  (go w pel t0 [%profile 'kid' ['Kid' '#112233' %.n (folds grant)]])
+  w
+++  fr-limits
+  |=  fid=@t
+  ^-  @t
+  (rap 3 '{"libs":[],"items":[],"age":13,"unrated":false,"allow":[],"block":[],"downloads":true,"height":null,"streams":null,"until":null,"folders":["' fid '"]}' ~)
+++  fr-kid
+  |=  l=@t
+  ^-  @t
+  (rap 3 '{"profile":{"pid":"kid","profile":{"name":"Kid","color":"#112233","owner":false,"limits":' l '}}}' ~)
+++  fr-gain
+  |=  j=json
+  ^-  [n=(unit json) r=(unit json)]
+  [(at j ~['profiles' 'kid' 'gain' 'count']) (at j ~['profiles' 'kid' 'gain' 'refs'])]
+++  test-would-names-a-friends-title-filed-into-a-folder
+  =/  w  (fr-world (sy ~[fold-a]))
+  =/  put  '[{"folder-items":{"fid":"outerouterou","add":["~fed:ffffffff"],"del":[]}}]'
+  =/  j  (jsn w pel (would-path put))
+  ;:  weld
+    (ok %kid-gains-one =(one-gain n:(fr-gain j)))
+    (ok %names-it =((some `json`a+~[s+fr-title]) r:(fr-gain j)))
+    (ok %friend-gains-nothing =((some `json`[%o ~]) (at j ~['ships'])))
+  ==
+++  test-would-names-a-friends-title-in-a-folder-given-to-kid
+  =/  w  (fr-world ~)
+  =^  l  w  (go w pel t0 [%folder-items fold-a ~[[fed 'ffffffff']] ~])
+  =/  j  (jsn w pel (would-path (rap 3 '[' (fr-kid (fr-limits 'outerouterou')) ']' ~)))
+  ;:  weld
+    (ok %kid-gains-one =(one-gain n:(fr-gain j)))
+    (ok %names-it =((some `json`a+~[s+fr-title]) r:(fr-gain j)))
+  ==
+++  test-would-names-a-friends-title-given-by-a-group
+  =/  w  (fr-world ~)
+  =^  l  w  (go w pel t0 [%folder-items fold-a ~[[fed 'ffffffff']] ~])
+  =^  l  w  (go w pel t0 [%group 'groupgroupgr' ['Fam' (sy ~['kid']) ~ ~ ~ ~ %.n ~]])
+  =/  grant  '[{"group":{"gid":"groupgroupgr","group":{"name":"Fam","pids":["kid"],"ships":[],"libs":[],"folders":["outerouterou"],"age":null,"unrated":false,"block":[]}}}]'
+  =/  j  (jsn w pel (would-path grant))
+  ;:  weld
+    (ok %kid-gains-one =(one-gain n:(fr-gain j)))
+    (ok %names-it =((some `json`a+~[s+fr-title]) r:(fr-gain j)))
+  ==
+++  test-would-names-a-friends-title-when-a-folder-moves
+  =/  w  (fr-world (sy ~[fold-a]))
+  =^  l  w  (go w pel t0 [%folder-items fold-b ~[[fed 'ffffffff']] ~])
+  =/  into  '[{"folder":{"fid":"innerinnerin","name":"Inner","parent":"outerouterou"}}]'
+  =/  j  (jsn w pel (would-path into))
+  =^  l  w  (go w pel t0 [%folder fold-b 'Inner' `fold-a])
+  =/  out  '[{"folder":{"fid":"innerinnerin","name":"Inner","parent":null}}]'
+  =/  k  (jsn w pel (would-path out))
+  ;:  weld
+    (ok %moved-in-gains =((some `json`a+~[s+fr-title]) r:(fr-gain j)))
+    (ok %moved-out-loses =((some `json`a+~[s+fr-title]) (at k ~['profiles' 'kid' 'lose' 'refs'])))
+  ==
+::  the answer for a profile is the same as the difference of its view
+::  (/x/visible/<pid>) before and after, our titles and a friend's
+::
+++  refset
+  |=  u=(unit json)
+  ^-  (set @t)
+  ?.  ?=([~ %a *] u)  ~
+  (silt (murn p.u.u |=(j=json ?.(?=([%s *] j) ~ `p.j))))
+++  rl
+  |=  [age=(unit @ud) un=? fs=(set fid:sur)]
+  ^-  limits:sur
+  =/  l=limits:sur  no-limits:pol
+  l(age age, unrated un, folders fs)
+++  rl-json
+  |=  l=limits:sur
+  ^-  @t
+  %+  rap  3
+  :~  '{"libs":null,"items":[],"age":'  ?~(age.l 'null' (crip (a-co:co u.age.l)))
+      ',"unrated":'  ?:(unrated.l 'true' 'false')
+      ',"allow":[],"block":[],"downloads":true,"height":null,"streams":null,"until":null,"folders":['
+      ?:(=(~ folders.l) '' '"outerouterou"')  ']}'
+  ==
+++  test-would-agrees-with-the-view-of-a-profile
+  =/  w0  (fr-world ~)
+  =^  l  w0  (go w0 fed t0 [%share pel no-limits:pol %.n])
+  =^  l  w0  (go w0 fed t0 [%items ~[(mk 'c1' `'R') (mk 'd1' ~) (mk 'e1' `'G') (mk 'f1' `'PG-13')] ~])
+  =^  l  w0  (go w0 pel t0 [%folder-items fold-a ~[[fed 'ffffffff'] [fed 'c1'] [fed 'd1']] ~])
+  =/  starts=(list limits:sur)
+    ~[(rl ~ %.n ~) (rl `8 %.n ~) (rl `13 %.y (sy ~[fold-a])) (rl `0 %.n (sy ~[fold-a]))]
+  =/  goals=(list limits:sur)
+    %-  zing
+    %+  turn  `(list (unit @ud))`~[~ `0 `8 `13 `17]
+    |=  a=(unit @ud)
+    ^-  (list limits:sur)
+    :~  (rl a %.n ~)  (rl a %.y ~)  (rl a %.n (sy ~[fold-a]))  (rl a %.y (sy ~[fold-a]))
+    ==
+  %+  roll  starts
+  |=  [st=limits:sur acc=tang]
+  =^  l  w0  (go w0 pel t0 [%profile 'kid' ['Kid' '#112233' %.n st]])
+  =/  w1  w0
+  %+  weld  acc
+  %+  roll  goals
+  |=  [goal=limits:sur out=tang]
+  =/  was  (refset (at (jsn w1 pel /x/visible/kid) ~['refs']))
+  =/  j  (jsn w1 pel (would-path (rap 3 '[' (fr-kid (rl-json goal)) ']' ~)))
+  =/  w2  +:(go w1 pel t0 [%profile 'kid' ['Kid' '#112233' %.n goal]])
+  =/  now  (refset (at (jsn w2 pel /x/visible/kid) ~['refs']))
+  =/  gain  (refset (at j ~['profiles' 'kid' 'gain' 'refs']))
+  =/  lose  (refset (at j ~['profiles' 'kid' 'lose' 'refs']))
+  ;:  weld
+    out
+    (ok %gain-is-the-difference =(gain (~(dif in now) was)))
+    (ok %lose-is-the-difference =(lose (~(dif in was) now)))
+  ==
+++  test-would-names-a-single-title-given-directly
+  ::  a share and a profile can be given one title that no library gives
+  =/  w  (fr-world ~)
+  =^  x  w  (go w fed t0 [%items ~[(mk 'rrrrrrrr' `'R')] ~])
+  =/  l  '{"libs":[],"items":["~fed:rrrrrrrr"],"age":null,"unrated":true,"allow":[],"block":[],"downloads":true,"height":null,"streams":null,"until":null,"folders":[]}'
+  =/  j  (jsn w fed (would-path (rap 3 '[{"share":{"ship":"~pel","limits":' l ',"comet":false}}]' ~)))
+  =/  m  '{"libs":[],"items":["~fed:ffffffff"],"age":null,"unrated":true,"allow":[],"block":[],"downloads":true,"height":null,"streams":null,"until":null,"folders":[]}'
+  =/  k  (jsn w pel (would-path (rap 3 '[' (fr-kid m) ']' ~)))
+  ;:  weld
+    (ok %share-names-it =((some `json`a+~[s+'~fed:rrrrrrrr']) (at j ~['ships' '~pel' 'gain' 'refs'])))
+    (ok %profile-names-friends-title =((some `json`a+~[s+fr-title]) r:(fr-gain k)))
+  ==
 --

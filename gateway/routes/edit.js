@@ -2,6 +2,7 @@
 // so no scan and no search can overwrite it. A missing key keeps what is stored, and null undoes a field.
 import { sortKey } from '../scan.js';
 import { core, fail, guard, obj, poke } from './browse.js';
+import { planActions } from '../wouldplan.js';
 
 const IID = /^[a-z0-9]{8,32}$/;
 const JOBS = ['actor', 'director', 'writer', 'artist'];
@@ -70,10 +71,12 @@ export function parseEdit(b, it) {
 }
 
 // The agent names refs. The answer to the owner names the titles too. The mock shapes its answer the same way.
-export const wouldShape = (r, byRef) => {
-  const cut = (x) => ({ count: x.count, titles: x.refs.map((ref) => ({ ref, title: byRef.get(ref)?.it.title ?? ref })) });
+// A title of a friend carries the name of the friend, so two of the same name are told apart.
+export const wouldShape = (r, byRef, ship) => {
+  const name = (ref) => { const t = byRef.get(ref)?.it.title ?? ref; return ref.startsWith(ship + ':') ? t : `${t} (from ${ref.split(':')[0]})`; };
+  const cut = (x) => ({ count: x.count, titles: x.refs.map((ref) => ({ ref, title: name(ref) })) });
   const side = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { gain: cut(v.gain), lose: cut(v.lose) }]));
-  return { covers: 'ours', profiles: side(r.profiles), ships: side(r.ships) };
+  return { profiles: side(r.profiles), ships: side(r.ships) };
 };
 
 const CHUNK = 200;
@@ -181,8 +184,57 @@ export function edit(ctx) {
     for (const r of refs) { const t = top(r); (fam.get(t) ?? fam.set(t, []).get(t)).push(r.slice(self().length + 1)); }
     return [...fam.values()];
   };
-  const wouldBoth = async ({ body }) => {
+  // A path of the agent has room for so many characters. A list of changes that does not fit is asked in parts only when
+  // that is exact: a filing that only adds, in parts that never split a show from its seasons and episodes. What one
+  // title gains then does not depend on the others, so the counts add up. A part that fails fails the whole answer.
+  const fits = async (acts) => `/would/`.length + JSON.stringify(acts).length * 2 <= WOULD_PATH;
+  const PARTS = { most: 80, at_once: 3 };
+  const parted = async ({ fid, add, del }, byRef) => {
+    if (del.length || !add.length) throw fail(400, 'too-big', 'This change is too long to check.');
+    // a friend's title is asked too, since a profile can gain it. The agent judges it with the shelf of the friend.
+    const top = (r) => { const seen = new Set(); while (byRef.get(r)?.parent && !seen.has(r)) { seen.add(r); r = byRef.get(r).parent; } return r; };
+    const fam = new Map();
+    for (const r of add) (fam.get(top(r)) ?? fam.set(top(r), []).get(top(r))).push(r);
+    const room = Math.floor((WOULD_PATH - '/would/'.length) / 2) - JSON.stringify([{ 'folder-items': { fid, add: [], del: [] } }]).length - 8;
+    const parts = [];
+    let cur = [], size = 0;
+    for (const f of fam.values()) {
+      const n = f.reduce((x, r) => x + JSON.stringify(r).length + 1, 0);
+      if (n > room) throw fail(400, 'too-big', 'This change is too long to check.');
+      if (cur.length && size + n > room) { parts.push(cur); cur = []; size = 0; }
+      cur.push(...f); size += n;
+    }
+    if (cur.length) parts.push(cur);
+    if (parts.length > PARTS.most) throw fail(400, 'too-big', 'Too many titles to check.');
+    // a few at once, so the ship still answers others. The first part to fail stops the rest.
+    const got = [];
+    let next = 0, failed = null;
+    const work = async () => {
+      while (!failed && next < parts.length) {
+        const i = next++;
+        try { got[i] = await ask([{ 'folder-items': { fid, add: parts[i], del: [] } }]); } catch (e) { failed ??= e; }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(PARTS.at_once, parts.length) }, work));
+    if (failed) throw failed;
+    return sum(got);
+  };
+  // Folders, groups, profiles and shares: a list of changes, each checked as the route that does it checks it,
+  // and asked in order, because a grant of a folder that is not made yet is dropped. Only one long filing
+  // is asked in parts, since the parts do not depend on each other.
+  const would = async (who, list) => {
+    const acts = await planActions(ctx, who, list, ix);
+    const byRef = (await ix()).byRef;
+    const one = acts.length === 1 && acts[0]['folder-items'];
+    const whole = one && !(await fits(acts)) ? await parted(one, byRef) : await ask(acts);
+    return wouldShape(whole, byRef, self());
+  };
+  const wouldBoth = async ({ body, who }) => {
     const b = obj(body);
+    if (b.actions !== undefined) {
+      if (Object.keys(b).length > 1) throw bad('Send actions alone.');
+      return would(who, b.actions);
+    }
     const edit = b.edit === undefined ? null : { edit: { iid: b.iid, edit: parseEdit(obj(b.edit), await mine(b.iid)) } };
     const tag = b.tags === undefined ? null : await plan(b.tags);
     if (!edit && !tag) throw bad('Name a change.');
@@ -203,7 +255,7 @@ export function edit(ctx) {
     }
     const tagsOnly = async () => sum(await Promise.all(parts.map((p) => ask([p]))));
     const whole = !edit ? await tagsOnly() : sum(await Promise.all((parts.length ? parts : [null]).map((p) => ask(p ? [edit, p] : [edit]))));
-    const out = wouldShape(whole, byRef);
+    const out = wouldShape(whole, byRef, self());
     // Saving is one poke for the fields and one for the tags. The one that opens fewer titles goes first,
     // so a title is not open in between, nor left open if the second poke is refused.
     if (edit && tag) out.order = gains(await tagsOnly()) < gains(await ask([edit])) ? ['tags', 'edit'] : ['edit', 'tags'];

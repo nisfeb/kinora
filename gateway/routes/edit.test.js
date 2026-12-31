@@ -202,12 +202,19 @@ test('the question who sees more goes to the agent, with the same checks as the 
   const r = await would(routes, { iid: 'm0000001', edit: { rating: 'PG' } });
   assert.equal(r.need, 'owner');
   assert.deepEqual(asked(seen[0]), [{ edit: { iid: 'm0000001', edit: { rating: 'PG' } } }]);
-  assert.deepEqual(r.body, { covers: 'ours', ships: {}, profiles: { kid: { gain: { count: 1, titles: [{ ref: '~fed:m0000001', title: 'Mine' }] }, lose: { count: 0, titles: [] } } } });
+  assert.deepEqual(r.body, { ships: {}, profiles: { kid: { gain: { count: 1, titles: [{ ref: '~fed:m0000001', title: 'Mine' }] }, lose: { count: 0, titles: [] } } } });
   for (const body of [{ iid: 'm0000001', edit: { year: 10 } }, { iid: 'm0000009', edit: { year: 1999 } }, { iid: 'm0000001', edit: { aired: [''] } }, {}, { tags: { refs: ['~fed:m0000001'] } }]) {
     assert.ok([400, 404].includes((await would(routes, body)).status), JSON.stringify(body));
   }
   assert.equal(seen.length, 1, 'a request that is not valid is not asked');
   assert.equal(ctx.pokes.length, 0, 'asking changes nothing');
+});
+
+test('a title of a friend is named with the friend', async () => {
+  const { ctx, routes } = setup({ items: [item('m0000001', { title: 'Mine' }), item('m0000003', { ship: '~pel', title: 'Theirs' })] });
+  ctx.ship.scry = async () => answer({ count: 2, refs: ['~fed:m0000001', '~pel:m0000003'] });
+  const r = await would(routes, { iid: 'm0000001', edit: { rating: 'PG' } });
+  assert.deepEqual(r.body.profiles.kid.gain.titles.map((t) => t.title), ['Mine', 'Theirs (from ~pel)']);
 });
 
 test('the fields and the tags of one save reach the agent as one question, in order', async () => {
@@ -229,6 +236,21 @@ test('the part that opens fewer titles is saved first', async () => {
   // each alone opens nothing, or the edit alone opens one: the tags go first
   assert.deepEqual(await asks((a) => (a.length === 1 && a[0].edit ? 1 : 0)), ['tags', 'edit']);
   assert.deepEqual(await asks((a) => (a.length === 1 && a[0].tag ? 1 : 0)), ['edit', 'tags']);
+});
+
+test('a friend who gains is shown, and counts for which part goes first', async () => {
+  const { ctx, routes } = setup();
+  const side = (count) => ({ gain: { count, refs: count ? ['~fed:m0000001'] : [] }, lose: { count: 0, refs: [] } });
+  const asks = async (gainOf) => {
+    ctx.ship.scry = async (p) => { const a = asked(p); return { profiles: {}, ships: { '~pel': side(gainOf(a)) } }; };
+    return would(routes, { iid: 'm0000001', edit: { rating: 'PG' }, tags: { refs: ['~fed:m0000001'], del: ['adult'] } });
+  };
+  const r = await asks((a) => (a.length === 1 && a[0].edit ? 1 : 0));
+  assert.deepEqual(r.body.order, ['tags', 'edit'], 'only a friend gains from the edit, so the tags go first');
+  assert.equal((await asks((a) => (a.length === 1 && a[0].tag ? 1 : 0))).body.order[0], 'edit');
+  const both = await asks((a) => (a.length === 2 ? 1 : 0));
+  assert.deepEqual(both.body.ships['~pel'].gain.titles, [{ ref: '~fed:m0000001', title: 'Mine' }], 'the friend is named in the answer');
+  assert.deepEqual(both.body.profiles, {});
 });
 
 test('tags that cannot affect each other are asked in parts, and a family is never split', async () => {

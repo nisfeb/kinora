@@ -7,6 +7,10 @@ import { Dialog, Icon, toast } from '../ui'
 export const adm = <T,>(path: string, method = 'GET', body?: unknown) => api<T>('/api/admin' + path, { method, body })
 export const enc = encodeURIComponent
 
+// A form starts from the row as the ship has it now, not from the list on the page. That list is fetched
+// again after a save, and a form opened before the answer came would start from the old row and save it back.
+export const fresh = async <T,>(path: string, is: (x: T) => boolean, old: T): Promise<T> => (await adm<T[]>(path).catch(() => [])).find(is) ?? old
+
 export type Lib = { lid: string; name: string; kind: 'movie' | 'show' | 'music'; paths: string[] }
 export type Prof = { id: string; name: string; color: string; owner: boolean; pin: boolean; limits: import('./limits').Limits }
 
