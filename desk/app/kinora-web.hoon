@@ -203,6 +203,19 @@
   ?:  (lien ~(val by films) |=(f=film =(root root.f)))  hc
   ?:  (lien ~(val by plays) |=(p=play =(root root.p)))  hc
   (media /void %drop ['root' s+root]~)
+::  the same for many, looking at the films and players once
+::
+++  free-all
+  |=  roots=(list @t)
+  ^+  hc
+  =/  held=(set @t)
+    %-  silt
+    %+  weld  (turn ~(val by films) |=(f=film root.f))
+    (turn ~(val by plays) |=(p=play root.p))
+  =/  drops=(list @t)  ~(tap in (~(dif in (silt roots)) (~(put in held) '')))
+  %+  roll  drops
+  |=  [r=@t h=_hc]
+  (media:h /void %drop ['root' s+r]~)
 ::
 ::  answers to the browser
 ::
@@ -481,9 +494,7 @@
     =.  paths  (~(del by paths) lid)
     =.  films  (malt (skip ~(tap by films) |=([* f=film] =(lid lid.f))))
     =.  hc  (poke /act/[id] [%drop-library lid])
-    |-  ^+  hc
-    ?~  gone  hc
-    $(gone t.gone, hc (free root.f.i.gone))
+    (free-all (turn gone |=([* f=film] root.f)))
   ::
       [%'GET' %admin %scan ~]   (say id 200 scan-json)
       [%'POST' %admin %scan ~]
@@ -893,16 +904,7 @@
     |-  ^+  hc
     ?~  ids  hc
     $(ids (slag 200 `(list iid:sur)`ids), hc (poke /void [%items ~ (scag 200 `(list iid:sur)`ids)]))
-  ::  let go of each file once, if no film or player holds it
-  =/  held=(set @t)
-    %-  silt
-    %+  weld  (turn ~(val by films) |=(f=film root.f))
-    (turn ~(val by plays) |=(p=play root.p))
-  =/  drops=(list @t)
-    ~(tap in (~(dif in (silt (turn gone |=([* f=film] root.f)))) (~(put in held) '')))
-  %+  roll  drops
-  |=  [r=@t h=_hc]
-  (media:h /void %drop ['root' s+r]~)
+  (free-all (turn gone |=([* f=film] root.f)))
 ++  scan-got
   |=  [op=@t code=@ud j=json]
   ^+  hc
