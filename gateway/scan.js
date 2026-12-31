@@ -529,6 +529,7 @@ export class Scanner extends EventEmitter {
     if (!files.length && old.size) return this.#err(`${lid}: no files found but there were some, library kept as it was`);
 
     // 2. Probe what is new or changed.
+    delete this.#series.get(lid)?.dirs; // it does not list the files that come now, should this scan break off
     this.#st.seen = 0;
     this.#st.total = files.length;
     const ups = [];

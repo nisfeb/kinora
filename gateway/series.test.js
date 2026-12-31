@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { ageOf } from './ages.js';
 import { Scanner } from './scan.js';
 import { testDb } from './testdb.js';
+import { until } from './testing/fake-ship.js';
 
 const film = (title, year = '') => createHash('sha256').update(`l\0m|${title}|${year}`).digest('hex').slice(0, 16);
 const NFO = (tag, inner) => `<${tag}>${inner}</${tag}>`;
@@ -35,8 +36,8 @@ function setup(t) {
       show(i);
     }),
     lock: (rel, mode) => chmodSync(join(dir, rel), mode),
-    scanner: () => new Scanner({
-      db, soon: 20, keyframes: async () => [0],
+    scanner: (over) => new Scanner({
+      ...over, db, soon: 20, keyframes: async () => [0],
       probe: async () => ({ container: 'avi', duration: 90000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 640, height: 480 }, audio: [], subs: [], chapters: [] }),
       have: () => (s.up && s.blink-- !== 1 ? (iid) => items.get(iid) ?? null : null),
       push: async (a) => {
@@ -310,8 +311,7 @@ test('an edit of an episode reaches its show soon, once for several, and without
   sc.recheck();
   s.edit(b, { labels: ['gore'] });
   sc.recheck();
-  await pause(100);
-  s.lock('Lodgers', 0o755);
+  await until(() => ups().every((i) => i.labels.length)).finally(() => s.lock('Lodgers', 0o755));
   assert.deepEqual(ups().map((i) => [i.labels, poster(s, i)]), Array(2).fill([['gore'], undefined]));
   assert.equal(s.of('show')[0].title, 'The Lodgers');
   assert.equal(s.pushes.length, n + 1);
@@ -330,8 +330,7 @@ test('an edit before the first scan of this gateway leads to a scan', async (t) 
   s.edit(s.of('episode')[0].id, { labels: ['gore'] });
   s.edit(s.of('episode')[1].id, { labels: ['gore'] });
   sc.recheck();
-  await pause(150);
-  assert.deepEqual([s.of('show')[0].labels, runs.scans], [['gore'], 1]);
+  await until(() => s.of('show')[0].labels.includes('gore') && runs.scans === 1);
 });
 
 test('limits that could not be sent after an edit are sent at the next news of the agent', async (t) => {
@@ -344,8 +343,41 @@ test('limits that could not be sent after an edit are sent at the next news of t
   assert.deepEqual(s.of('show')[0].labels, []);
   s.nack = false;
   sc.recheck();
-  await pause(60);
-  assert.deepEqual(s.of('show')[0].labels, ['gore']);
+  await until(() => s.of('show')[0].labels.includes('gore'));
+});
+
+test('a film that a broken scan found is not sent without its NFO by an edit', async (t) => {
+  const { s } = await living(t), st = { broken: false };
+  const sc = s.scanner({ tmdb: { title: () => { if (st.broken) throw new Error('broken'); }, art: () => null, season: () => null, fill: async () => ({}) } });
+  t.after(() => sc.stop());
+  await s.scan(0, sc);
+  s.put('New (2020)/New (2020).mkv');
+  s.put('New (2020)/movie.nfo', NFO('movie', '<mpaa>R</mpaa>'));
+  st.broken = true;
+  await s.scan(1, sc);
+  st.broken = false;
+  s.edit(s.of('episode')[0].id, { labels: ['gore'] });
+  sc.recheck();
+  await until(() => s.items.has(film('new', 2020)));
+  for (const i of s.pushes.flatMap((p) => p.set ?? [])) if (i.id === film('new', 2020)) assert.equal(i.rating, 'R');
+});
+
+test('a show that cannot be made anew opens no episode that lost its limits', { skip: process.getuid?.() === 0 }, async (t) => {
+  for (const [all, one, who] of [[{ labels: ['a'] }, { labels: [] }, { allow: ['a'] }], [{ rating: 'R' }, null, { age: 18, unrated: false }]]) {
+    const s = setup(t);
+    for (const n of ['1/Lodgers S01E01', '1/Lodgers S01E02', '2/Lodgers S02E01']) s.put(`Lodgers/${n}.avi`);
+    await s.scan();
+    const ids = s.of('episode').map((e) => e.id);
+    for (const i of ids) s.edit(i, all);
+    await s.scan();
+    assert.equal(sees(s, who).size, 6);
+    s.edit(ids[0], one);
+    s.lock('Lodgers/2', 0);
+    await s.scan(1).finally(() => s.lock('Lodgers/2', 0o755));
+    assert.ok(!sees(s, who).has(ids[0]), JSON.stringify(who));
+    await s.scan();
+    assert.ok(!sees(s, who).has(ids[0]) && sees(s, who).has(ids[1]));
+  }
 });
 
 test('when the agent was away for a moment in a scan, the series is made anew soon', async (t) => {
@@ -355,8 +387,7 @@ test('when the agent was away for a moment in a scan, the series is made anew so
   s.blink = 2;
   await s.scan(0, sc);
   assert.deepEqual(s.of('show')[0].labels, []);
-  await pause(100); // nothing else tells of it
-  assert.deepEqual(s.of('show')[0].labels, ['gore']);
+  await until(() => s.of('show')[0].labels.includes('gore')); // nothing else tells of it
   // away for longer: as soon as it is back
   for (const e of s.of('episode')) s.edit(e.id, null);
   s.up = false;
@@ -365,8 +396,7 @@ test('when the agent was away for a moment in a scan, the series is made anew so
   assert.deepEqual(s.of('show')[0].labels, ['gore']);
   s.up = true;
   sc.recheck();
-  await pause(100);
-  assert.deepEqual(s.of('show')[0].labels, []);
+  await until(() => !s.of('show')[0].labels.length);
 });
 
 test('limits by the owner hold on every scan, and go when the edits go', async (t) => {

@@ -69,6 +69,8 @@ const covers = (i, lim) => {
   return lim.labels.every((l) => has.has(low(l))) && (!lim.rating || i.rating === lim.rating || (a !== null && b !== null && a >= b));
 };
 export const limitsKey = (i) => (i ? JSON.stringify([i.rating ?? null, i.labels ?? []]) : null);
+// whether an episode would be seen by more people below a show or a season with these limits
+const opens = (i, e) => (!e.rating && ageOf(i.rating ?? '') !== null) || !(i.labels ?? []).every((l) => (e.labels ?? []).some((m) => low(m) === low(l)));
 const limited = (i) => !!i && (!!i.rating || i.labels?.length > 0);
 
 // Gives the shows of a film library and their seasons the limits of their episodes. They are new items where there were
@@ -76,7 +78,8 @@ const limited = (i) => !!i && (!!i.rating || i.labels?.length > 0);
 // The limits come from what the agent has for the episodes (now), so with the owner's edits, and they go on the show and
 // the season alone. On an episode they would make an edit permanent. Until the agent has every episode as it is now, the
 // show stays as it was, what was a film stays one, and a new episode is hidden.
-// A show that has to stay as it was is hidden when that is too mild for its episodes by now.
+// A show that has to stay as it was is hidden when that is too mild for its episodes by now. The same goes for one that
+// cannot be read, when its limits would open an episode. ponytail: also when the owner put them on the show.
 // Changes items, art and kept, and gives the ids to wait for. bare: gets [iid, path] of the pictures that a show or a
 // season may not keep, since they are of an episode that has limits by now. seen: gets the limits that this went by, so
 // that a change of them can be told.
@@ -95,11 +98,12 @@ export function settle({ items, art, kept, prev, digest, now, down, bare, seen }
     const hidden = (i) => ({ ...i, parent: NOWHERE });
     const stale = eps.filter((e) => !now(e.id) || ![e, film.get(e), hidden(e)].some((i) => digest(i) === prev.get(e.id)));
     if (stale.length || kept.has(show.id)) {
+      const held = kept.has(show.id);
       for (const i of ups) kept.add(i.id);
       const fits = ups.every((i, n) => {
         const has = now(i.id), known = (n ? groups[n - 1] : eps).map((e) => now(e.id)).filter(Boolean);
         const lim = has && known.length ? limitsOf(known) : null;
-        return !has || (lim && covers(has, lim));
+        return !has || (lim && covers(has, lim) && !(held && known.some((e) => opens(has, e))));
       });
       if (!fits) {
         kept.delete(show.id);
