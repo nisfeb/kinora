@@ -57,6 +57,9 @@ export function Art({ c, kind, w }: { c: Card; kind: 'poster' | 'backdrop' | 'th
   const url = kind === 'wide' ? c.art.thumb || c.art.backdrop : c.art[kind] || (kind === 'poster' ? c.art.thumb : undefined) // an episode has only a still
   const [bad, setBad] = useState(false)
   useEffect(() => setBad(false), [url])
+  // A picture that left the page would go on loading, and hold one of the browser's six connections.
+  const pic = useRef<HTMLImageElement>(null)
+  useEffect(() => () => { const p = pic.current; if (p && !p.complete) { p.removeAttribute('srcset'); p.removeAttribute('src') } }, [])
   if (!url || bad) return (
     <div class="tc" style={{ '--h': hue(c.title) }} aria-hidden="true">
       <span class="tc-t">{c.title}</span>
@@ -66,7 +69,7 @@ export function Art({ c, kind, w }: { c: Card; kind: 'poster' | 'backdrop' | 'th
   // A poster is 72 px wide in one view and 350 in another. These are widths that the gateway keeps (gateway/art.js).
   // A browser without sizes="auto" goes by w.
   const set = kind === 'poster' ? { sizes: `auto, ${w}px`, srcset: [320, 480, 720].map(n => img(url, n) + ` ${n}w`).join(', ') } : {}
-  return <img loading="lazy" {...set} src={img(url, w)} alt="" decoding="async" draggable={false} onError={() => setBad(true)} />
+  return <img ref={pic} loading="lazy" {...set} src={img(url, w)} alt="" decoding="async" draggable={false} onError={() => setBad(true)} />
 }
 
 // `pick` makes the card a checkbox (select.tsx), and `on` says that it is checked.

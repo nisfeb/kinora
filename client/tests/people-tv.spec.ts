@@ -1,4 +1,4 @@
-import { expect, owner, test, tvMode } from './fixture'
+import { expect, owner, test, toButton, tvMode } from './fixture'
 
 const enc = encodeURIComponent
 const visible = (page: any) => page.evaluate(() => {
@@ -30,7 +30,7 @@ test('arrow keys alone: add to a new playlist, find it from the menu, reorder, r
   await page.goto('/#/i/' + enc('~fed:salt'))
   await expect(page.locator('.info h1')).toBeVisible()
   await expect.poll(() => visible(page)).toBe(true)
-  await reach(page, /Add to playlist/, ['ArrowDown'])
+  await toButton(page, 'Add to playlist')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog', { name: 'Add to playlist' })).toBeVisible()
   // the name starts empty
@@ -43,7 +43,7 @@ test('arrow keys alone: add to a new playlist, find it from the menu, reorder, r
   // a second title: the dialog lists the playlist and Escape leaves it alone
   await page.goto('/#/i/' + enc('~fed:lantern'))
   await expect(page.locator('a.btn.primary')).toBeFocused()
-  await reach(page, /Add to playlist/, ['ArrowDown'])
+  await toButton(page, 'Add to playlist')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog', { name: 'Add to playlist' })).toBeVisible()
   await expect(page.getByRole('dialog').locator(':focus')).toHaveCount(1)
