@@ -650,6 +650,18 @@ test('[F35] a profile name that starts with an emoji gives the whole emoji', asy
   await expect(page.locator('.who .avatar')).toHaveText('\u{1F3AC}')
 })
 
+test('[F35] a flag or a family is one whole avatar character', async ({ page }) => {
+  await owner(page)
+  const me = await (await page.request.get('/api/me')).json()
+  for (const c of ['\u{1F1FA}\u{1F1F8}', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}']) {
+    await page.route('**/api/me', r => json(r, { ...me, profiles: me.profiles.map((p: any) => ({ ...p, name: c + ' ' + p.name })) }))
+    await page.goto('/#/')
+    await page.reload()
+    await expect(page.locator('.who .avatar')).toHaveText(c)
+    await page.unroute('**/api/me')
+  }
+})
+
 test('[U19] a late invitation moves nothing on the page', async ({ page, mock }) => {
   await owner(page)
   await page.goto('/#/')
@@ -709,7 +721,7 @@ for (const [what, hash, sk, ready, box] of [['library', '/#/all', '.grid .sk-car
 
 test('[U21] an episode opened from a card keeps its layout when the show art arrives', async ({ page }) => {
   await owner(page)
-  await page.route('**/api/home', async r => {
+  await page.route('**/api/home*', async r => {
     const a = await r.fetch(), b = await a.json()
     await r.fulfill({ response: a, json: { rows: b.rows.map((row: any) => ({ ...row, items: row.items.map((c: any) => ({ ...c, art: { thumb: c.art?.thumb } })) })) } })
   })
@@ -718,9 +730,25 @@ test('[U21] an episode opened from a card keeps its layout when the show art arr
   await page.locator('.row:has(h2:text("Up next")) .card').first().click()
   const item = page.locator('section.item')
   await expect(item).toBeVisible()
-  await expect(item).not.toHaveClass(/plain/) // while it waits
+  // read at once: a negated expect would poll until the answer comes
+  expect(await item.getAttribute('class')).not.toMatch(/plain/)
   await expect(page.locator('.crumbs')).toBeVisible()
   await expect(item).not.toHaveClass(/plain/)
+})
+
+test('[U21] a season opened from a card keeps its layout when the show art arrives', async ({ page }) => {
+  await owner(page)
+  await page.route('**/api/items/*', async r => {
+    const a = await r.fetch(), b = await a.json()
+    if (b.kind === 'season') await new Promise(ok => setTimeout(ok, 1200))
+    await r.fulfill({ response: a, json: b.kind === 'show' ? { ...b, children: b.children.map((c: any) => ({ ...c, art: {} })) } : b })
+  })
+  await page.goto('/#/i/' + encodeURIComponent('~fed:harbor'))
+  await page.locator('.row:has(h2:text("Seasons")) .card').first().click()
+  const item = page.locator('section.item')
+  await expect(item).toBeVisible()
+  expect(await item.getAttribute('class')).not.toMatch(/plain/)
+  await expect(page.locator('.crumbs')).toBeVisible()
 })
 
 test('[U32] a page has its own title and a skip link', async ({ page }) => {

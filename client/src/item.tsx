@@ -5,7 +5,7 @@ import { PlayButtons, TrackList } from './musicui'
 import { AddToPlaylist, refsOf } from './playlists'
 import { href } from './route'
 import { WatchTogether } from './together'
-import { Art, CardView, hue, Icon, SkStrip, Strip, toast } from './ui'
+import { Art, CardView, first, hue, Icon, SkStrip, Strip, toast } from './ui'
 
 // A HEAD asks the same questions as the download, so a refusal is shown here and not as a failed file.
 async function download(e: MouseEvent) {
@@ -132,7 +132,7 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
         {d.kind === 'episode' && d.next && <Strip title="Up next"><CardView c={d.next} wide /></Strip>}
         {cast.length > 0 && (
           <section class="row"><h2>Cast</h2>
-            <div class="strip">{cast.map(p => <a key={p.name} class="person" href={href('p', p.name)} data-fk={'c' + p.name}><span class="avatar" style={{ '--c': `hsl(${hue(p.name)} 30% 28%)` }} aria-hidden="true">{Array.from(p.name)[0]}</span><b>{p.name}</b><small>{p.role}</small></a>)}</div>
+            <div class="strip">{cast.map(p => <a key={p.name} class="person" href={href('p', p.name)} data-fk={'c' + p.name}><span class="avatar" style={{ '--c': `hsl(${hue(p.name)} 30% 28%)` }} aria-hidden="true">{first(p.name)}</span><b>{p.name}</b><small>{p.role}</small></a>)}</div>
           </section>
         )}
         {d.related && d.related.length > 0 && <Strip title="More like this">{d.related.map(c => <CardView key={c.ref} c={c} />)}</Strip>}

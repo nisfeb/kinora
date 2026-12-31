@@ -89,8 +89,11 @@ export const SkStrip = ({ wide }: { wide?: boolean }) => (
   <section class="row" aria-busy="true"><h2 class="sk sk-h" /><div class="strip">{[0, 1, 2, 3, 4, 5, 6].map(i => <div key={i} class={'sk sk-card' + (wide ? ' wide' : '')} />)}</div></section>
 )
 
+// The first whole character: a flag or a family is more than one code point.
+export const first = (s: string) => new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)[Symbol.iterator]().next().value?.segment ?? ''
+
 export function Avatar({ name, color }: { name: string; color: string }) {
-  return <span class="avatar" style={{ '--c': color }} aria-hidden="true">{(Array.from(name)[0] ?? '').toUpperCase()}</span>
+  return <span class="avatar" style={{ '--c': color }} aria-hidden="true">{first(name).toUpperCase()}</span>
 }
 
 // A popup list of choices. Its items trap arrow focus until it closes.
