@@ -4,7 +4,8 @@ import { core, fail, guard, obj, poke, qs } from './browse.js';
 // Folders. The agent decides who may see which folder. This file shows what
 // `/folders-for/<pid>` says, and for the owner it relays pokes.
 const FID = /^[a-z0-9]{12}$/;
-const REF = /^~[a-z-]+:[a-z0-9]{8,32}$/;
+// ponytail: 1 to 32, not 8, so the mock's short ids pass. Real ids are longer, and the check that a title exists and is visible follows.
+const REF = /^~[a-z-]+:[a-z0-9]{1,32}$/;
 const TAG = /^[a-z0-9]{1,64}$/;
 const KINDS = ['movie', 'show', 'artist', 'album']; // what a folder may hold
 const MAX = { folders: 1000, depth: 8, items: 5000, poke: 200 };

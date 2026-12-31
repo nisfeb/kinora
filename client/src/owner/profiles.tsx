@@ -1,13 +1,18 @@
 import { useState } from 'preact/hooks'
 import { forget, useApi } from '../api'
 import { useRestore } from '../focus'
+import { SHIP } from '../api'
 import { Avatar } from '../ui'
 import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, Prof, useAct } from './common'
+import { groupNote, useGroups } from './groups'
+import { useOpens } from './foldertools'
+import { pkey } from './access'
 import { describe, everything, Limits, LimitsForm, useLibRefs } from './limits'
 
 const COLOURS = ['#c9733a', '#4f7cac', '#7a6a9c', '#4c9a78', '#b5546b', '#c2a13b', '#5f8f9e', '#8a8f98']
 
-function ProfileForm({ p, ship, libs, used, done, onClose }: { p: Prof | null; ship: string; libs: Lib[] | undefined; used: string[]; done: () => void; onClose: () => void }) {
+function ProfileForm({ p, ship, libs, used, note, done, onClose }: { p: Prof | null; ship: string; libs: Lib[] | undefined; used: string[]; note: string; done: () => void; onClose: () => void }) {
+  const opens = useOpens()
   const [name, setName] = useState(p?.name ?? '')
   const [color, setColor] = useState(p?.color ?? COLOURS.find(c => !used.includes(c)) ?? COLOURS[1])
   const [lim, setLim] = useState<Limits>(p?.limits ?? everything)
@@ -23,10 +28,13 @@ function ProfileForm({ p, ship, libs, used, done, onClose }: { p: Prof | null; s
     if (!owner) body.limits = lim
     if (pin === 'set') body.pin = pinText
     if (pin === 'clear') body.pin = null
-    run(async () => {
+    const go = async () => {
       if (p) await adm('/profiles/' + enc(p.id), 'PUT', body); else await adm('/profiles', 'POST', body)
       forget(); done()
-    }, 'Profile saved')
+    }
+    // A change of limits on a profile that exists can open titles to it. The gateway cannot say so without the agent, so a ship alone does not ask.
+    if (!p || owner || SHIP) return void run(go, 'Profile saved')
+    run(() => opens.guard(d => { d.people[pkey(p.id)].limits = lim }, async () => { await run(go, 'Profile saved') }, 'Save anyway'))
   }
   return (
     <Modal label={p ? 'Edit profile ' + p.name : 'Add a profile'} onClose={onClose} wide>
@@ -56,6 +64,7 @@ function ProfileForm({ p, ship, libs, used, done, onClose }: { p: Prof | null; s
         {owner ? <p class="help">The owner profile is not limited. It can use every owner tool.</p> : (
           <>
             <h3>What this profile may see and do</h3>
+            {note && <p class="help" id="in-groups">{note}</p>}
             <LimitsForm value={lim} onChange={setLim} libs={useLibRefs(ship, libs)} />
           </>
         )}
@@ -65,6 +74,7 @@ function ProfileForm({ p, ship, libs, used, done, onClose }: { p: Prof | null; s
           <button class="btn primary" disabled={busy || !name.trim() || pinBad}><Busy on={busy}>Save</Busy></button>
         </div>
       </form>
+      {opens.node}
     </Modal>
   )
 }
@@ -72,6 +82,7 @@ function ProfileForm({ p, ship, libs, used, done, onClose }: { p: Prof | null; s
 export function Profiles({ ship }: { ship: string }) {
   const { data, error, reload } = useApi<Prof[]>('/api/admin/profiles')
   const libs = useApi<Lib[]>('/api/admin/libraries').data
+  const groups = useGroups().data
   const [form, setForm] = useState<Prof | null | 'new'>(null)
   const [del, setDel] = useState<Prof | null>(null)
   const { busy, run } = useAct()
@@ -90,6 +101,7 @@ export function Profiles({ ship }: { ship: string }) {
             <div class="oc-main">
               <h3>{p.name} {p.owner && <small class="chip">Owner</small>} {p.pin && <small class="chip">PIN</small>}</h3>
               <p class="muted">{p.owner ? 'No limits' : describe(p.limits, names)}</p>
+              {!p.owner && groupNote(groups, 'pids', p.id) && <p class="muted">{groupNote(groups, 'pids', p.id)}</p>}
             </div>
             <div class="row-btns">
               <button class="btn" data-fk={'pe' + p.id} aria-label={'Edit ' + p.name} onClick={() => setForm(p)}>Edit</button>
@@ -98,9 +110,9 @@ export function Profiles({ ship }: { ship: string }) {
           </li>
         ))}
       </ul>
-      {form && <ProfileForm p={form === 'new' ? null : form} ship={ship} libs={libs} used={(data ?? []).map(x => x.color)} onClose={() => setForm(null)} done={() => { setForm(null); reload() }} />}
+      {form && <ProfileForm p={form === 'new' ? null : form} ship={ship} libs={libs} note={form && form !== 'new' ? groupNote(groups, 'pids', form.id) : ''} used={(data ?? []).map(x => x.color)} onClose={() => setForm(null)} done={() => { setForm(null); reload() }} />}
       {del && <Confirm title={'Delete ' + del.name + '?'} yes="Delete profile" busy={busy} onNo={() => setDel(null)}
-        text="Its watch history, watchlist and playlists are deleted, and devices can no longer use it. This cannot be undone."
+        text={'Its watch history, watchlist and playlists are deleted, and devices can no longer use it.' + ((groups ?? []).some(g => g.pids.includes(del.id)) ? ' It leaves its groups.' : '') + ' This cannot be undone.'}
         onYes={() => run(async () => { await adm('/profiles/' + enc(del.id), 'DELETE'); forget(); setDel(null); reload() }, 'Profile deleted')} />}
     </section>
   )

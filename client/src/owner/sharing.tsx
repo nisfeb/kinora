@@ -3,6 +3,9 @@ import { Card, forget, SHIP as ALONE, useApi } from '../api'
 import { useRestore } from '../focus'
 import { Art } from '../ui'
 import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, Switch, useAct, when } from './common'
+import { skey } from './access'
+import { useOpens } from './foldertools'
+import { groupNote, useGroups } from './groups'
 import { describe, Limits, LimitsForm, NO_LIMITS, useLibRefs } from './limits'
 
 type Share = { ship: string; limits: Limits; accepted: boolean; comet: boolean; since: number; cut?: number }
@@ -26,7 +29,8 @@ function Preview({ ship, onClose }: { ship: string; onClose: () => void }) {
   )
 }
 
-function ShareForm({ s, taken, ship, libs, done, onClose, onPreview }: { s: Share | null; taken: string[]; ship: string; libs: Lib[] | undefined; done: () => void; onClose: () => void; onPreview: (s: string) => void }) {
+function ShareForm({ s, taken, ship, libs, note, done, onClose, onPreview }: { s: Share | null; taken: string[]; ship: string; libs: Lib[] | undefined; note: string; done: () => void; onClose: () => void; onPreview: (s: string) => void }) {
+  const opens = useOpens()
   const [who, setWho] = useState(s?.ship ?? '')
   const [lim, setLim] = useState<Limits>(s?.limits ?? NO_LIMITS)
   const [comet, setComet] = useState(s?.comet ?? false)
@@ -34,12 +38,15 @@ function ShareForm({ s, taken, ship, libs, done, onClose, onPreview }: { s: Shar
   const name = who.trim()
   const has = !s && taken.includes(name) // saving would replace that share and its limits
   const refs = useLibRefs(ship, libs)
-  const chosen = lim.libs === null || !!lim.libs.length || !!lim.items.length // an empty share invites with nothing in it
+  const chosen = lim.libs === null || !!lim.libs.length || !!lim.items.length || !!lim.folders?.length // an empty share invites with nothing in it
   const named = SHIP.test(name) && name !== ship && !has
   const good = named && chosen
   const save = (e: Event) => {
     e.preventDefault()
-    run(async () => { await adm('/shares/' + enc(name), 'PUT', { limits: lim, comet }); forget(); done() }, 'Share saved')
+    const go = async () => { await adm('/shares/' + enc(name), 'PUT', { limits: lim, comet }); forget(); done() }
+    // Without the gateway there is no agent to ask, and no folders to open.
+    if (!s || ALONE) return void run(go, 'Share saved')
+    run(() => opens.guard(d => { d.people[skey(s.ship)].limits = lim }, async () => { await run(go, 'Share saved') }, 'Save anyway'))
   }
   return (
     <Modal label={s ? 'Edit share with ' + s.ship : 'Share with a ship'} onClose={onClose} wide>
@@ -50,6 +57,7 @@ function ShareForm({ s, taken, ship, libs, done, onClose, onPreview }: { s: Shar
         </Field>}
         {name && !named && <p class="err" role="alert">{name === ship ? 'That is your own ship.' : has ? 'You already share with this ship. Edit that share instead.' : 'That is not a ship name. It starts with ~ and has lowercase letters and dashes.'}</p>}
         <Switch label="They may be a comet" on={comet} onChange={setComet} help="A comet is a ship with no known owner. Off keeps strangers out. On gives a comet a ticket to watch." />
+        {note && <p class="help">{note}</p>}
         <LimitsForm share value={lim} onChange={setLim} libs={refs} />
         {!chosen && <p class="help">Choose at least one library or title.</p>}
         {chosen && <p class="help summary">This share: {describe(lim, Object.fromEntries(refs.map(l => [l.ref, l.name])))}.</p>}
@@ -61,6 +69,7 @@ function ShareForm({ s, taken, ship, libs, done, onClose, onPreview }: { s: Shar
         </div>
         {s && <p class="help">The preview shows the share as saved. Save first to see a change.</p>}
       </form>
+      {opens.node}
     </Modal>
   )
 }
@@ -70,6 +79,7 @@ export function Sharing({ ship }: { ship: string }) {
   const got = useApi<Friend[]>('/api/admin/friends')
   const libs = useApi<Lib[]>('/api/admin/libraries').data
   const wire = useApi<{ wire: string | null }>('/api/admin/status').data?.wire
+  const groups = useGroups().data
   const [form, setForm] = useState<Share | null | 'new'>(null)
   const [look, setLook] = useState<string | null>(null)
   const [del, setDel] = useState<Share | Friend | null>(null)
@@ -91,6 +101,7 @@ export function Sharing({ ship }: { ship: string }) {
               <div class="oc-main">
                 <h3>{s.ship} {s.comet && <small class="chip">Comets allowed</small>} <small class="chip">{s.accepted ? 'Accepted' : 'Invited'}</small></h3>
                 <p class="muted">{describe(s.limits, names)}</p>
+                {groupNote(groups, 'ships', s.ship) && <p class="muted">{groupNote(groups, 'ships', s.ship)}</p>}
                 {!!s.cut && <p class="err">{s.cut.toLocaleString()} titles do not fit in this share and are left out, songs first. Share fewer libraries to change what is left out.</p>}
               </div>
               <div class="row-btns">
@@ -122,10 +133,10 @@ export function Sharing({ ship }: { ship: string }) {
           ))}
         </ul>
       </section>
-      {form && <ShareForm s={form === 'new' ? null : form} taken={(given.data ?? []).map(x => x.ship)} ship={ship} libs={libs} onClose={() => setForm(null)} onPreview={setLook} done={() => { setForm(null); given.reload() }} />}
+      {form && <ShareForm s={form === 'new' ? null : form} taken={(given.data ?? []).map(x => x.ship)} ship={ship} libs={libs} note={form && form !== 'new' ? groupNote(groups, 'ships', form.ship) : ''} onClose={() => setForm(null)} onPreview={setLook} done={() => { setForm(null); given.reload() }} />}
       {look && <Preview ship={look} onClose={() => setLook(null)} />}
       {del && 'limits' in del && <Confirm title={'Revoke the share with ' + del.ship + '?'} yes="Revoke share" busy={busy} onNo={() => setDel(null)}
-        text="They lose access at once, and anything they are watching stops."
+        text={'They lose access at once, and anything they are watching stops.' + ((groups ?? []).some(g => g.ships.includes(del.ship)) ? ' They leave their groups.' : '')}
         onYes={() => run(async () => { await adm('/shares/' + enc(del.ship), 'DELETE'); forget(); setDel(null); given.reload() }, 'Share revoked')} />}
       {del && !('limits' in del) && <Confirm title={'Leave the share from ' + del.ship + '?'} yes="Leave share" busy={busy} onNo={() => setDel(null)}
         text="Their titles disappear from your Kinora. They can invite you again."

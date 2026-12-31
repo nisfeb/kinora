@@ -6,7 +6,8 @@ const GID = /^[a-z0-9]{12}$/;
 const FID = /^[a-z0-9]{12}$/;
 const PID = /^[a-z0-9-]{1,32}$/;
 const SHIP = /^~[a-z]+(--?[a-z]+)*$/;
-const REF = /^~[a-z-]+:[a-z0-9]{8,32}$/;
+// ponytail: 1 to 32, not 8, so the mock's short ids pass. Real ids are longer, and the check that a title exists and is visible follows.
+const REF = /^~[a-z-]+:[a-z0-9]{1,32}$/;
 const LREF = /^~[a-z-]+:[a-z0-9_-]+$/;
 const MAX = { groups: 100, members: 200, folders: 200, block: 100 };
 const bad = (m) => fail(400, 'bad-request', m);

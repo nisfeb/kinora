@@ -2,13 +2,15 @@ import { useEffect, useState } from 'preact/hooks'
 import { api, Card, SHIP } from '../api'
 import { Icon, Menu } from '../ui'
 import { Field, Lib, Switch, when } from './common'
+import { FolderPick } from './foldertools'
 
 // The limits of docs/API.md section 1. One form serves a profile and a share.
 export type Limits = {
   libs: string[] | null; items: string[]; age: number | null; unrated: boolean; allow: string[]; block: string[]
   downloads: boolean; height: number | null; streams: number | null; until: number | null
+  folders: string[] // granted folders, with the ones inside. Only the gateway keeps them.
 }
-export const NO_LIMITS: Limits = { libs: [], items: [], age: null, unrated: false, allow: [], block: [], downloads: false, height: null, streams: null, until: null }
+export const NO_LIMITS: Limits = { libs: [], items: [], age: null, unrated: false, allow: [], block: [], downloads: false, height: null, streams: null, until: null, folders: [] }
 export const everything: Limits = { ...NO_LIMITS, libs: null }
 
 const DAY = 86400000
@@ -73,6 +75,7 @@ export function LimitsForm({ value: v, onChange, libs, share }: { value: Limits;
           {!libs.length && <p class="help">There are no libraries yet.</p>}
         </div>
       )}
+      {!SHIP && <FolderPick value={v.folders ?? []} onChange={folders => set({ folders })} label="Folders they may see" />}
       {share && <Titles value={v.items} onChange={items => set({ items })} />}
       {share && SHIP ? <p class="help">Age ratings, labels and downloads need the Kinora gateway, so they are not offered here.</p> : (
         <>
@@ -116,6 +119,7 @@ export function useLibRefs(ship: string, libs: Lib[] | undefined) {
 // One plain line about what limits do, for lists.
 export function describe(l: Limits, libNames: Record<string, string>) {
   const out = [l.libs === null ? 'every library' : l.libs.length ? l.libs.map(r => libNames[r] || r).join(', ') : 'no libraries']
+  if (l.folders?.length) out.push(`${l.folders.length} folder${l.folders.length > 1 ? 's' : ''}`)
   if (l.items.length) out.push(`${l.items.length} single title${l.items.length > 1 ? 's' : ''}`)
   if (l.age !== null) out.push(`age ${l.age} and under${l.unrated ? ', unrated allowed' : ''}`)
   if (l.allow.length) out.push('only labels ' + l.allow.join(', '))
