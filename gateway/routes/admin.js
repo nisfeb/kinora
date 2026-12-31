@@ -4,7 +4,6 @@ import { execFile } from 'node:child_process';
 import { statfsSync } from 'node:fs';
 import { readdir, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { sortKey } from '../scan.js';
 import { core, fail, guard, int, obj, poke, qs } from './browse.js';
 
 const SHIP = /^~[a-z]+(--?[a-z]+)*$/; // a comet has a double hyphen
@@ -230,34 +229,6 @@ export function admin(ctx) {
     return ctx.scanner.status();
   };
 
-  const editItem = async ({ params, body }) => {
-    if (!IID.test(params.iid)) throw fail(404, 'missing', 'No such item.');
-    // Edits are for our own items only.
-    const it = (await ix()).byRef.get(`${self()}:${params.iid}`)?.it;
-    if (!it) throw fail(404, 'missing', 'No such item.');
-    const b = obj(body);
-    const has = (k) => b[k] !== undefined && b[k] !== null;
-    // The form sends back what the scan found, so nothing here may be tighter than nfo.js and scan.js.
-    const strs = (k, n, m) => (has(k) ? list(b[k], k, n, (s) => typeof s === 'string' && s.length > 0 && s.length <= m) : null);
-    const edit = {
-      title: has('title') ? str(b.title, 'title', 1, 300) : null,
-      sort: has('sort') ? str(b.sort, 'sort', 1, 300) : null,
-      year: has('year') ? span(b.year, 'year', 1800, 2200) : null,
-      rating: has('rating') ? str(b.rating, 'rating', 1, 24) : null,
-      labels: strs('labels', 200, 100),
-      summary: has('summary') ? str(b.summary, 'summary', 0, 10000) : null,
-      genres: strs('genres', 200, 300),
-      collections: strs('collections', 30, 300),
-    };
-    // The agent keeps what is left out here, and null undoes the edit of a field.
-    for (const k of Object.keys(edit)) if (b[k] === undefined && !(k === 'sort' && b.title !== undefined)) delete edit[k];
-    // A new title moves the item, unless its place was chosen by hand: "00002 old" becomes "00002 new".
-    const [sort, key] = [it.sort ?? '', sortKey(it.title)];
-    if (has('title') && !edit.sort && sort) edit.sort = key && sort.endsWith(key) ? sort.slice(0, -key.length) + sortKey(edit.title) : sort;
-    await poke(ctx, { edit: { iid: params.iid, edit } });
-    return { ok: true };
-  };
-
   const profiles = async () => (await ctx.mirror.profiles()) ?? {};
   const pins = () => new Set(db.prepare('SELECT pid FROM pins').all().map((r) => r.pid));
   const profOut = (id, p, withPin) => ({ id, ...p, pin: withPin.has(id) });
@@ -461,7 +432,6 @@ export function admin(ctx) {
     r('GET', '/folders', folders),
     r('POST', '/scan', startScan),
     r('GET', '/scan', () => ctx.scanner.status()),
-    r('PUT', '/items/:iid', editItem),
     r('GET', '/profiles', getProfiles),
     r('POST', '/profiles', addProfile),
     r('PUT', '/profiles/:pid', putProfile),
