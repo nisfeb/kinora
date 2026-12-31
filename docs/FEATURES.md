@@ -311,7 +311,10 @@ Where this differs from the plan above:
 - The owner profile must also be able to see the title.
 - The hash is never sent. The title page button does not change its look when a language is missing.
 - In the player the entry "Find online…" is in the subtitle menu even with no tracks. Remove has no confirmation.
-- Text that is not UTF-8 is read with the code page of the track's language.
+- Text that is not UTF-8 is read with the code page of the track's language. A language with no known page is refused unless windows-1252 covers it.
+- A failed answer, a bad answer or a failed file fetch pauses everything for 30 seconds, and the answer says when to try again.
+- A removal while a download of the same file runs in another tab can be undone by that download. This is known and not fixed.
+- Tracks from the internet carry their `file` in the play, and the player menu names them `EN · file 12`, as the panel does.
 
 ## 9. Related titles and actor pages
 

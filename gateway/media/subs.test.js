@@ -73,6 +73,7 @@ test('online tracks come last, in the order they came, and a running play keeps 
     await w.add('fr', 12, 'Second');
     const b = await w.open();
     assert.deepEqual(b.play.subs.map((s) => [s.n, s.lang]), [[0, 'en'], [1, 'fr']], 'the first keeps its number');
+    assert.deepEqual(b.play.subs.map((s) => s.file), [11, 12], 'a track from the internet says its file, so a page can find it again');
     assert.equal(a.play.subs.length, 1, 'the play that was running keeps its list');
     assert.notEqual(a.handle, b.handle, 'a different list is a different play');
     assert.equal((await w.open()).handle, b.handle, 'and the same list shares one');

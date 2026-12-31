@@ -6,13 +6,13 @@ import { Busy, enc, Fail, Field, Modal, useAct } from './common'
 type Hit = { file: number; lang: string; release: string; hi: boolean; downloads: number | null; have: boolean }
 type Have = { lang: string; file: number }
 type Got = { on: boolean; key: boolean; lang: string; have: Have[]; results: Hit[]; left: number | null; daily: { until: number } | null; problem?: { error: string; message: string } }
-export type Change = { had: number; removed?: number } // how many were kept before, and the place of the one that went
 
 // Find, keep and remove the subtitles of one film or episode. Only the owner reaches this, and the gateway checks it again.
-export function SubsPanel({ d, version, onClose, onChange }: { d: { ref: string; title: string }; version?: number | null; onClose: () => void; onChange?: (c: Change) => void }) {
+export function SubsPanel({ d, version, onClose, onChange }: { d: { ref: string; title: string }; version?: number | null; onClose: () => void; onChange?: () => void }) {
   const [q, setQ] = useState('en')
   const [got, setGot] = useState<Got | null>(null)
   const [err, setErr] = useState('')
+  const [looking, setLooking] = useState(true)
   const [file, setFile] = useState<number | null>(null)
   const { busy, run, err: aerr } = useAct()
   const url = '/api/subs/' + enc(d.ref)
@@ -28,21 +28,21 @@ export function SubsPanel({ d, version, onClose, onChange }: { d: { ref: string;
   }, [got, busy])
   const look = (lang: string) => {
     const n = ++live.current
-    setErr(''); setGot(null)
-    api<Got>(url + '?lang=' + enc(lang) + v).then(g => { if (n === live.current) setGot(g) }, e => { if (n === live.current) setErr(e.message) })
+    setErr(''); setLooking(true)
+    api<Got>(url + '?lang=' + enc(lang) + v).then(g => { if (n === live.current) { setGot(g); setLooking(false) } }, e => { if (n === live.current) { setErr(e.message); setLooking(false) } })
   }
   useEffect(() => look('en'), [])
   const add = (h: Hit) => { setFile(h.file); return run(async () => {
     const r = await api<{ have: Have[]; left: number | null }>(url, { method: 'POST', body: { lang: h.lang, file: h.file, ...(version == null ? {} : { version }) } })
     setGot(g => g && { ...g, have: r.have, left: r.left, results: g.results.map(x => ({ ...x, have: r.have.some(y => y.lang === x.lang && y.file === x.file) })) })
     next.current = 'k' + h.file
-    onChange?.({ had: got!.have.length })
+    onChange?.()
   }, 'Subtitle added') }
-  const drop = (h: Have, i: number) => { setFile(h.file); return run(async () => {
+  const drop = (h: Have) => { setFile(h.file); return run(async () => {
     const r = await api<{ have: Have[] }>(url + '?lang=' + enc(h.lang) + '&file=' + h.file + v, { method: 'DELETE' })
     setGot(g => g && { ...g, have: r.have, results: g.results.map(x => ({ ...x, have: r.have.some(y => y.lang === x.lang && y.file === x.file) })) })
     next.current = 's' + h.file
-    onChange?.({ had: got!.have.length, removed: i })
+    onChange?.()
   }, 'Subtitle removed') }
   const down = got?.daily && got.daily.until > Date.now()
   const at = got?.daily && new Date(got.daily.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -56,14 +56,14 @@ export function SubsPanel({ d, version, onClose, onChange }: { d: { ref: string;
             <button class="btn">Search</button>
           </form>
         )}
-        {!got && !err && <p class="muted" role="status"><span class="spin" /> Looking…</p>}
+        {looking && !err && <p class="muted" role="status"><span class="spin" /> Looking…</p>}
         <Fail err={err || aerr || (got?.problem?.message ?? '')} />
         {got && !got.key && <p class="help">No OpenSubtitles key is set in the config file, so nothing can be searched or downloaded. Ask whoever runs this server to add one.</p>}
         {got && got.key && !got.on && <p class="help">Subtitles from the internet are switched off. Switch them on in the owner area, under Settings.</p>}
         {got && got.on && down && <p class="help" role="status">The downloads of the day are used up. They come back at {at}. Searching still works.</p>}
         {got && got.on && !down && got.left != null && <p class="help">Downloads left today: {got.left}.</p>}
-        {got && got.on && !got.problem && !got.results.length && <p class="muted">Nothing found for this language. Try another code.</p>}
-        {got && got.results.length > 0 && (
+        {got && !looking && got.on && !got.problem && !got.results.length && <p class="muted">Nothing found for this language. Try another code.</p>}
+        {got && !looking && got.results.length > 0 && (
           <ul class="stack plain-list" aria-label="Subtitles found">
             {got.results.map(h => (
               <li key={h.file}>
@@ -79,10 +79,10 @@ export function SubsPanel({ d, version, onClose, onChange }: { d: { ref: string;
           <>
             <h3>Kept for this file</h3>
             <ul class="stack plain-list" aria-label="Subtitles kept">
-              {got.have.map((h, i) => (
+              {got.have.map(h => (
                 <li key={h.lang + h.file} class="row-btns" style={{ justifyContent: "space-between" }}>
                   <span>{h.lang.toUpperCase()} · file {h.file}</span>
-                  <button class="btn danger" disabled={busy} data-fk={'k' + h.file} aria-label={'Remove ' + h.lang.toUpperCase() + ' subtitle ' + h.file} onClick={() => drop(h, i)}><Busy on={busy && file === h.file}>Remove</Busy></button>
+                  <button class="btn danger" disabled={busy} data-fk={'k' + h.file} aria-label={'Remove ' + h.lang.toUpperCase() + ' subtitle ' + h.file} onClick={() => drop(h)}><Busy on={busy && file === h.file}>Remove</Busy></button>
                 </li>
               ))}
             </ul>

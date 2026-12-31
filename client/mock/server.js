@@ -593,7 +593,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
             video: { codec: 'avc1.64001e', width: 640, height: 360 },
             audio: [{ n: 0, lang: 'eng', title: 'Stereo', codec: 'aac', channels: 2 }, { n: 1, lang: 'fra', title: 'Francais', codec: 'aac', channels: 2 }],
             subs: [{ n: 2, lang: 'eng', title: 'English', forced: false, kind: 'text' }, { n: 3, lang: 'fra', title: 'Francais', forced: false, kind: 'text' }, { n: 4, lang: 'jpn', title: 'Japanese', forced: false, kind: 'image' },
-              ...(c.from ? [] : subsHave.get(c.ref) ?? []).map((h, i) => ({ n: 5 + i, lang: h.lang, title: 'Online', forced: false, kind: 'text' }))],
+              ...(c.from ? [] : subsHave.get(c.ref) ?? []).map((h, i) => ({ n: 5 + i, lang: h.lang, title: 'Online', forced: false, kind: 'text', file: h.file }))],
             versions: [{ n: 0, height: 1080, codec: 'h264', size: 1 }, { n: 1, height: 720, codec: 'h264', size: 1 }],
             chapters: [{ at: 0, title: 'Opening' }, { at: 12000, title: 'The harbor' }, { at: 27000, title: 'Storm' }, ...(c.kind === 'episode' ? [{ at: 34000, title: 'End credits' }] : [])],
             heights: [1080, 720, 480],

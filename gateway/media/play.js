@@ -454,7 +454,7 @@ export function openPlay({ path, info, keyframes, decision, dir, encoder = 'libx
     segs: lens,
     video: v ? { codec: out.codec, width: decision.video === 'transcode' && decision.height ? Math.round((v.width * decision.height) / v.height / 2) * 2 : v.width, height: out.height } : null,
     audio: info.audio.map((a, n) => ({ n, lang: a.lang, title: a.title, codec: a.codec, channels: a.channels })),
-    subs: info.subs.map((s, n) => ({ n, lang: s.lang, title: s.title, forced: s.forced, kind: s.kind })),
+    subs: info.subs.map((s, n) => ({ n, lang: s.lang, title: s.title, forced: s.forced, kind: s.kind, ...(s.file ? { file: s.file } : {}) })),
     versions: [],
     chapters: info.chapters,
     heights: v ? [v.height, ...LADDER.filter((h) => h < v.height)] : [],

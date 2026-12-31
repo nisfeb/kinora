@@ -62,3 +62,21 @@ test('a remote alone: the player menu opens the panel, and Back closes it and no
   await expect(panel).toHaveCount(0)
   await expect(page).toHaveURL(/#\/play\//)
 })
+
+test('a remote alone: a search sent with Enter keeps the focus in the form, and the arrows go on to the results', async ({ page, csp }) => {
+  await page.goto('/#/i/' + enc(REF))
+  await expect(page.locator('.info h1')).toBeVisible()
+  await toButton(page, 'Find subtitles online')
+  await page.keyboard.press('Enter')
+  const lang = page.getByLabel('Language')
+  await expect(lang).toBeFocused()
+  await lang.fill('fr')
+  await page.keyboard.press('Enter') // the search is sent from the field
+  await expect(page.getByRole('list', { name: 'Subtitles found' })).toBeVisible()
+  await expect(lang).toBeFocused()
+  await reach(page, /^Download Harbor.Lights.2001.1080p/, ['ArrowDown'])
+  expect(await visible(page)).toBe(true)
+  await page.keyboard.press('ArrowUp')
+  await expect.poll(() => visible(page)).toBe(true) // back in the form, not on the page behind
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[role=dialog]'))).toBe(true)
+})
