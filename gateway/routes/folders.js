@@ -120,7 +120,16 @@ export function folders(ctx) {
     const ops = [...del.map((r) => ['del', r]), ...add.map((r) => ['add', r])];
     for (let i = 0; i < ops.length; i += MAX.poke) {
       const part = ops.slice(i, i + MAX.poke);
-      await poke(ctx, { 'folder-items': { fid: params.fid, add: part.filter((o) => o[0] === 'add').map((o) => o[1]), del: part.filter((o) => o[0] === 'del').map((o) => o[1]) } });
+      try {
+        await poke(ctx, { 'folder-items': { fid: params.fid, add: part.filter((o) => o[0] === 'add').map((o) => o[1]), del: part.filter((o) => o[0] === 'del').map((o) => o[1]) } });
+      } catch (e) {
+        if (!i) throw e; // nothing was changed, the plain error is true
+        // The earlier pokes went in. Say which titles, so the owner can see it. A send of the same lists again is safe, an add or a take out of a title already done changes nothing.
+        const x = await ix().catch(() => null);
+        const say = (list) => { const t = list.map((o) => x?.byRef.get(o[1])?.it.title ?? o[1]); return (t.length > 5 ? [...t.slice(0, 5), `${t.length - 5} more`] : t).join(', '); };
+        const done = ops.slice(0, i), left = ops.slice(i);
+        throw fail(e.status ?? 409, 'partial', `Only part of this was done. Done: ${say(done)}. Not done: ${say(left)}. Send it again to finish, that is safe.`);
+      }
     }
     return { ok: true };
   };
