@@ -1463,3 +1463,10 @@ test('a show keeps the id of its first season folder when that folder goes', asy
   await s.scanner.scan('l');
   assert.deepEqual(ids(s, 'show'), [show]);
 });
+
+test('a season folder that fits two shows keeps its own name', async (t) => {
+  const s = await titles(t, 'show', {
+    'Doctor Who (2005)/Season 3/Doctor Who - S03E02.mkv': 44, 'Doctor Who S01 (2005)/Doctor Who S01E01.mkv': 44, 'Doctor Who (2010)/Doctor.Who.S01E01.mkv': 44,
+  });
+  assert.deepEqual(s.list('show').map((x) => x[0]).sort(), ['Doctor Who', 'Doctor Who', 'Doctor Who S01']);
+});

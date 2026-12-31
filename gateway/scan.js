@@ -315,7 +315,7 @@ export function sameShows(list) {
   }
   // "The Reach S01" goes by the plain title, so that its ids do not depend on which seasons are there. A folder that
   // stands alone needs a season number in its name for that, and two shows of one name keep the names of their folders.
-  const plain = (e) => `${nk(showTitle(e.title))}|${e.at ?? ''}`;
+  const plain = (e) => nk(showTitle(e.title)); // whatever the year: that of a season says little
   const many = new Map();
   for (const e of own) many.set(plain(e), (many.get(plain(e)) ?? 0) + 1);
   const joined = new Set(as.values());
