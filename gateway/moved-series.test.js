@@ -32,7 +32,8 @@ function setup(t) {
     // the items that a file belongs to
     at: (rel) => db.prepare("SELECT iid FROM file_items JOIN files ON id = file WHERE path = ? ORDER BY iid").all(join(dir, rel)).map((r) => r.iid),
     // the file is shown to someone who may not see 'adult'
-    shown: (rel) => s.at(rel).filter((i) => !eff(i)?.labels?.includes('adult')),
+    shown: (rel) => s.at(rel).filter((i) => { for (let x = eff(i); x; x = eff(x.parent)) if (x.labels?.includes('adult')) return false; return true; }),
+    parent: (rel) => eff(s.at(rel)[0]).parent,
     scanner: new Scanner({
       db, soon: 20, keyframes: async () => [0],
       probe: async () => ({ container: 'mkv', duration: 90000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 640, height: 480 }, audio: [], subs: [], chapters: [] }),
@@ -115,6 +116,9 @@ test('a film renamed in the scan that turns its old neighbours into episodes is 
   for (const m of s.moves) assert.ok(!s.raw.has(m.from) && s.eff(m.to).kind === 'movie', JSON.stringify(m));
   // the renamed film is one film item, and is not an episode
   assert.deepEqual(all('Lodgers Redux (2009).mkv').map((i) => s.eff(i).kind), ['movie']);
+  // who sees what: the hidden film does not become visible by its new name, and the episodes are not the film
+  assert.deepEqual(s.shown('Lodgers Redux (2009).mkv'), [], 'the hidden film is shown under its new name');
+  for (const n of [1, 2]) assert.equal(s.shown(`Lodgers (2008) - S01E0${n}.mkv`).length, 1, 'new files of the same name are new titles');
 });
 
 test('a ship that is down or loses an answer after the move, and a restart of the scanner, give the film its history once', async (t) => {
@@ -142,5 +146,47 @@ test('a ship that is down or loses an answer after the move, and a restart of th
     assert.deepEqual(s.shown('Harbor Redux (2002).mkv'), [], where);
     assert.ok(s.moves.length <= 2, where + ' ' + s.moves.length);
     assert.equal(s.of('movie').length, 2, where);
+  }
+});
+
+test('an episode of a hidden show or season that moves to another show, old or new, stays hidden', async (t) => {
+  for (const level of ['show', 'season']) for (const into of ['Tenants (2010)', 'Newcomers (2012)']) {
+    const s = setup(t);
+    for (const n of [1, 2, 3]) s.put(ep('Lodgers (2008)', n));
+    s.put(ep('Tenants (2010)', 1));
+    await twice(s);
+    const up = s.parent(ep('Lodgers (2008)', 2));
+    s.hide(level === 'show' ? s.eff(up).parent : up);
+    const tenant = s.shown(ep('Tenants (2010)', 1)).length;
+    s.move(ep('Lodgers (2008)', 2), ep(into, 2));
+    await twice(s);
+    assert.deepEqual(s.shown(ep(into, 2)), [], `${level} ${into}: the episode is shown`);
+    // and again while the ship is away
+    s.move(ep(into, 2), ep(into, 4));
+    s.down = () => { throw new Error('the ship does not answer'); };
+    await s.scanner.scan('l');
+    s.down = null;
+    await twice(s);
+    assert.deepEqual(s.shown(ep(into, 4)), [], `${level} ${into} after the ship was away: the episode is shown`);
+    assert.equal(s.shown(ep('Tenants (2010)', 1)).length, tenant, 'the other show is as it was');
+    assert.equal(s.shown(ep('Lodgers (2008)', 1)).length, 0, 'the rest of the hidden ' + level + ' stays hidden');
+  }
+});
+
+test('a hidden film renamed into an episode of a show, and a hidden episode renamed into a film, stay hidden', async (t) => {
+  for (const down of [false, true]) {
+    const s = setup(t);
+    s.put('Harbor Lights (2001).mkv');
+    for (const n of [1, 2]) s.put(ep('Lodgers (2008)', n));
+    await twice(s);
+    s.hide(s.at('Harbor Lights (2001).mkv')[0]);
+    s.hide(s.at(ep('Lodgers (2008)', 2))[0]);
+    s.move('Harbor Lights (2001).mkv', ep('Lodgers (2008)', 3));
+    s.move(ep('Lodgers (2008)', 2), 'Cellar (2005).mkv');
+    if (down) { s.down = () => { throw new Error('the ship does not answer'); }; await s.scanner.scan('l'); s.down = null; }
+    await twice(s);
+    assert.deepEqual(s.shown(ep('Lodgers (2008)', 3)), [], 'the film is an episode and is shown');
+    assert.deepEqual(s.shown('Cellar (2005).mkv'), [], 'the episode is a film and is shown');
+    assert.equal(s.shown(ep('Lodgers (2008)', 1)).length, 1);
   }
 });

@@ -147,7 +147,7 @@ function lostKeys(lid, known, files, gone) {
 // here: what the agent has now, as known also has the episodes that went (kept).
 function seriesKeys(lid, known, named, had, here, kept, away = new Map()) {
   const { idOf } = holder(lid, known);
-  const sent = (keys, f) => keys.map(idOf).find((x) => known.has(x) && (!away.has(x) || away.get(x) === f?.path));
+  const sent = (keys, f) => keys.map(idOf).find((x) => known.has(x) && (!f || !away.has(x) || away.get(x) === f.path));
   const keysOf = (f, e) => {
     const made = (names) => {
       const k = episodeKeys(e, '', names);
@@ -1053,7 +1053,7 @@ export class Scanner extends EventEmitter {
       for (const l of this.#db.prepare('SELECT file, iid FROM file_items JOIN files ON id = file WHERE lid = ?').all(lid)) (had.get(l.file) ?? had.set(l.file, []).get(l.file)).push(l.iid);
       eps = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`was.${lid}`)?.value ?? '{}');
       ever = new Map([...Object.entries(eps), ...known]); // an episode that comes back has its id again, and the limits on it
-      seriesKeys(lid, ever, named, had, known, eps, new Map(moves.map((m) => [m.from, m.path])));
+      seriesKeys(lid, ever, named, had, known, eps, new Map(moves.filter((m) => !this.#db.prepare('SELECT 1 FROM file_items WHERE iid = ?').get(m.from)).map((m) => [m.from, m.path])));
       bar = barOf(eps, named.filter((f) => f.p.type === 'movie'));
     }
     for (const { p } of named) lists.push(p.keys, ...(p.type === 'movie' ? [] : [p.seasonKeys, ...p.epKeys]));
