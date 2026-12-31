@@ -147,6 +147,29 @@
   ::  and with the header the same request is taken
   ;<  f=(list card)  bind:m  (http & 'POST' '/apps/kinora/api/admin/scan' '{}')
   (ex-equal !>(?=([%403 *] (codes f))) !>(|))
+::  music needs the gateway: a friend's music library is not a tab
+::
+++  test-no-music-tab
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  ~  bind:m
+    %-  set-scry-gate
+    |=  p=path
+    ?+  p  ~
+      [%gx @ %kinora @ %catalog *]  `!>((j '{"libs":{"f":{"name":"Films","kind":"movie"}},"items":[]}'))
+      [%gx @ %kinora @ %shelves *]
+        `!>((j '{"~pel":{"libs":{"m":{"name":"Songs","kind":"music"},"s":{"name":"Shows","kind":"show"}},"items":[]}}'))
+      [%gx @ %kinora @ %visible *]  `!>((j '{"refs":[]}'))
+      [%gx @ %kinora @ %lists *]    `!>((j '{"later":[]}'))
+      [%gx @ %kinora @ %watch *]    `!>((j '[]'))
+    ==
+  ;<  a=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/libraries' '')
+  =/  b=@t  (snag 0 (bodies a))
+  ;<  ~  bind:m  (ex-equal !>((has b 'Films')) !>(&))
+  ;<  ~  bind:m  (ex-equal !>((has b 'Shows')) !>(&))
+  (ex-equal !>((has b 'Songs')) !>(|))
 ::  the film of one scan, left in place when the folder lists empty
 ::
 ++  test-empty

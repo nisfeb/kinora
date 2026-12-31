@@ -643,7 +643,10 @@
   =/  rows
     |=  [who=@t from=json libs=json]
     ^-  (list json)
-    %+  turn  ?.(?=([%o *] libs) ~ ~(tap by p.libs))
+    ::  music needs the gateway, so it is not a tab here
+    %+  turn
+      %+  skim  ?.(?=([%o *] libs) ~ ~(tap by p.libs))
+      |=([* l=json] !=('music' (str:web (get:web l 'kind'))))
     |=  [k=@t l=json]
     =/  key  (rap 3 who ':' k ~)
     %-  pairs:ej
