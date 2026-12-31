@@ -35,7 +35,7 @@ export function titleYear(s, episode = false) {
   const tags = (x) => x.replace(/\[[^\]]*\]/g, ' ');
   s = s.replace(/\{edition-[^}]*\}/gi, ' ').trim();
   // a leading group is a title ("[REC]") when nothing but a year is left without it
-  const lead = /^\[[^\]]*\]/.exec(s)?.[0];
+  const lead = /^\[(?![\da-f]{8}\])[^\]]*\]/i.exec(s)?.[0]; // eight hex digits are a checksum
   const bare = tags(s);
   s = (lead && /\p{L}/u.test(lead) && !QUALITY.test(lead) && !/[\p{L}\p{Nd}]/u.test(bare.replace(/\(\s*\d{4}\s*\)/, '')) ? lead + tags(s.slice(lead.length)) : bare).trim();
   s = /\s/.test(s) ? s.replace(/_/g, ' ') : s.replace(/[._]/g, ' ');
