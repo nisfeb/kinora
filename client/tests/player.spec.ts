@@ -97,6 +97,17 @@ test('a revoked share shows an error with retry', async ({ page, request, mock }
 const refuse = (page: any, status: number, body: object) =>
   page.route('**/api/play', (r: any) => (r.request().method() === 'POST' ? r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }) : r.fallback()))
 
+test('a title that is gone from another ship says so and offers no retry, a server error does', async ({ page }) => {
+  await refuse(page, 404, { error: 'missing', message: 'There is no such title.' })
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect(page.getByRole('alert')).toHaveText('This is not shared with you any more.')
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+  await page.unroute('**/api/play')
+  await refuse(page, 500, { error: 'error', message: 'Something broke.' })
+  await page.goto(play('~fed:orchard', '?at=0'))
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+})
+
 test('a plain file whose first request fails ends in a dialog and not in a spinner', async ({ page }) => {
   await page.route('**/api/play/*/file', r => r.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"missing","message":"gone"}' }))
   await page.goto(play('~fed:orchard', '?at=0'))

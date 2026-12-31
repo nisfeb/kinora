@@ -111,6 +111,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   }
   // A refusal that asking again cannot change. A stopped stream or a full house is not one.
   const canRetry = (e: unknown) => !(e instanceof ApiError && (e.status === 404 || e.status === 501 || (e.status === 403 && e.code !== 'stopped' && e.code !== 'streams')))
+  const refuse = (e: unknown) => fail(ref0.startsWith('~') && (e as ApiError).status === 404 ? 'This is not shared with you any more.' : (e as Error).message, canRetry(e))
   // A plain file says nothing about why it broke, so ask before opening it again.
   const broken = () => { const { sid, gen } = m.current; report('paused').then(() => { if (sid && sid === m.current.sid && gen === m.current.gen && !m.current.opening) recover() }) }
   // A session that vanished (server restart, expiry) is reopened where we were, a few times.
@@ -197,7 +198,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
       catch (e) {
         if (gen !== mm.gen) return
         const wait = !(e instanceof ApiError) || e.status === 503 || e.status === 0
-        if (!wait || Date.now() > until) return fail(ref0.startsWith('~') && (e as ApiError).status === 404 ? 'This is not shared with you any more.' : (e as Error).message, canRetry(e))
+        if (!wait || Date.now() > until) return refuse(e)
         await new Promise(ok => setTimeout(ok, 1500))
         if (gen !== mm.gen) return
       }
@@ -222,7 +223,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     // In a room the place comes from the room, so there is nothing to resume.
     if (rm.on) { const gen = m.current.gen; started.current = true; return void rm.first().then(at => { if (gen !== m.current.gen) return /* left meanwhile */; if (at !== null) open(at); else { started.current = false; setAgain(n => n + 1) } }) }
     if (atParam !== null) { started.current = true; return void open(Number(atParam) || 0) }
-    if (cardError) { started.current = true; return fail(cardError.message) }
+    if (cardError) { started.current = true; return refuse(cardError) }
     if (!fresh) return
     started.current = true
     const w = fresh.watch
