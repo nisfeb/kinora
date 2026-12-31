@@ -290,6 +290,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     const el = video.current!, play = want ?? el.paused
     if (play === !el.paused || steerOff) return
     if (rm.on) rm.act(play ? 'play' : 'pause')
+    m.current.stay = !play // also while the picture still loads, when `open` cannot read it from the video
     if (play) el.play().catch(() => {}); else el.pause()
   }
   const seek = (secs: number) => {
