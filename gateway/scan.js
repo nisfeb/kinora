@@ -1009,7 +1009,7 @@ export class Scanner extends EventEmitter {
     if (kind === 'music') return buildMusic(lid, roots, rows, dirs, since, known);
     const recs = new Map();
     // the titles that moved and are not told yet: iid of the old one, and the file that went
-    const moves = this.#db.prepare('SELECT value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`).map((r) => JSON.parse(r.value));
+    const moves = this.#db.prepare('SELECT value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`).map((r) => JSON.parse(r.value)).filter((m) => !this.#db.prepare('SELECT 1 FROM file_items WHERE iid = ?').get(m.from)); // a title with a file is not gone: it did not move
     const get = (iid, init) => {
       let r = recs.get(iid);
       if (!r) recs.set(iid, (r = { iid, files: [], up: null, added: Infinity, art: {}, ...init }));
@@ -1053,7 +1053,7 @@ export class Scanner extends EventEmitter {
       for (const l of this.#db.prepare('SELECT file, iid FROM file_items JOIN files ON id = file WHERE lid = ?').all(lid)) (had.get(l.file) ?? had.set(l.file, []).get(l.file)).push(l.iid);
       eps = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`was.${lid}`)?.value ?? '{}');
       ever = new Map([...Object.entries(eps), ...known]); // an episode that comes back has its id again, and the limits on it
-      seriesKeys(lid, ever, named, had, known, eps, new Map(moves.filter((m) => !this.#db.prepare('SELECT 1 FROM file_items WHERE iid = ?').get(m.from)).map((m) => [m.from, m.path])));
+      seriesKeys(lid, ever, named, had, known, eps, new Map(moves.map((m) => [m.from, m.path])));
       bar = barOf(eps, named.filter((f) => f.p.type === 'movie'));
     }
     for (const { p } of named) lists.push(p.keys, ...(p.type === 'movie' ? [] : [p.seasonKeys, ...p.epKeys]));

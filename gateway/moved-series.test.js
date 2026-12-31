@@ -188,5 +188,6 @@ test('a hidden film renamed into an episode of a show, and a hidden episode rena
     assert.deepEqual(s.shown(ep('Lodgers (2008)', 3)), [], 'the film is an episode and is shown');
     assert.deepEqual(s.shown('Cellar (2005).mkv'), [], 'the episode is a film and is shown');
     assert.equal(s.shown(ep('Lodgers (2008)', 1)).length, 1);
+    assert.deepEqual(s.moves, [], 'no move is told between a film and an episode');
   }
 });

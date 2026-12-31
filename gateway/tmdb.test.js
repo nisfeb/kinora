@@ -501,6 +501,20 @@ test('a pick that the owner made goes with a moved film', async (t) => {
   assert.deepEqual(s.asked.filter((q) => q.startsWith('/3/search')), []);
 });
 
+test('a film renamed into a copy of another film does not take its pick or tell a move', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv', 'aaaa');
+  s.put('Other Film (2002).mkv', 'bb');
+  await s.scan();
+  const [a, b] = ['Harbor Lights', 'Other Film'].map((n) => [...s.items.values()].find((i) => i.title === n).id);
+  s.db.prepare('INSERT OR REPLACE INTO titles (iid, tmdb, picked) VALUES (?, 7, 1), (?, 9, 1)').run(a, b);
+  renameSync(join(s.root, 'Harbor Lights (2001).mkv'), join(s.root, 'Other Film (2002).mp4'));
+  s.pushes.length = 0;
+  await s.scan();
+  assert.deepEqual(moves(s), [], 'the other film is there already');
+  assert.deepEqual({ ...s.db.prepare('SELECT tmdb, picked FROM titles WHERE iid = ?').get(b) }, { tmdb: 9, picked: 1 });
+});
+
 test('a pick that lands while the scan looks the title up is not overwritten or deleted', async (t) => {
   const s = await setup(t);
   s.put('Harbor Lights (2001).mkv');
