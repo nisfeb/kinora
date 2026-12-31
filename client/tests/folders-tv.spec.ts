@@ -141,9 +141,7 @@ test('a title goes into a folder from its page with the keys only', async ({ pag
   await page.goto('/#/i/~fed:vesper')
   await expect(page.getByRole('heading', { name: /Vesper/ }).first()).toBeVisible()
   await page.keyboard.press('ArrowDown')
-  await reach(page, /^Add to playlist$/)
-  await page.keyboard.press('ArrowRight') // the buttons of a title lie in rows
-  await focused(page, 'Add to folder')
+  await reach(page, /^Add to folder$/) // the buttons of a title lie in rows, and where a row breaks depends on the width
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog')).toBeVisible()
   await enter(page, /^Cozy$/)
