@@ -45,6 +45,7 @@ async function rig(t, extraRoutes = [], cfg = {}) {
     ['GET', '/api/down', 'none', () => { throw new Unavailable(); }],
     ['GET', '/api/boom', 'none', () => { throw new Error('secret detail'); }],
     ['GET', '/api/teapot', 'none', () => { throw new HttpError(409, 'conflict', 'no'); }],
+    ['GET', '/api/gone', 'none', () => { throw Object.assign(new HttpError(404, 'missing', 'no'), { refs: ['~fed:x'] }); }],
     ['GET', '/api/file', 'none', ({ req, res }) => sendFile(req, res, file, 'application/octet-stream')],
     ['GET', '/api/big', 'none', ({ req, res }) => sendFile(req, res, join(root, 'big.bin'), 'video/mp4')],
     ['GET', '/api/empty', 'none', ({ req, res }) => sendFile(req, res, join(root, 'empty.bin'), 'text/plain')],
@@ -116,6 +117,8 @@ test('routing, params, auth levels and errors', async (t) => {
   assert.equal((await call('/api/own')).status, 401);
   assert.equal((await call('/api/down')).status, 503);
   assert.equal((await call('/api/teapot')).status, 409);
+  assert.deepEqual(j(await call('/api/teapot')), { error: 'conflict', message: 'no' });
+  assert.deepEqual(j(await call('/api/gone')).refs, ['~fed:x']);
   const boom = await call('/api/boom');
   assert.equal(boom.status, 500);
   assert.ok(!boom.body.toString().includes('secret detail'));

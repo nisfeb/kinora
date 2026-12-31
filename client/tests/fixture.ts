@@ -31,6 +31,17 @@ export async function owner(page: Page, profile: string | null = 'owner') {
 }
 export const tvMode = (page: Page) => page.addInitScript(() => localStorage.setItem('kinora.layout', 'tv'))
 
+// Rows whose posters and captions are all inside the window, under the header.
+export const fullRows = (page: Page) => page.evaluate(() => {
+  const top = document.querySelector('.top')!.getBoundingClientRect().bottom, rows = new Map<number, boolean>()
+  for (const c of document.querySelectorAll('.grid .card')) {
+    const f = c.querySelector('.frame')!.getBoundingClientRect(), t = c.querySelector('.cap')!.getBoundingClientRect()
+    const b = c.querySelector('.cap b')!.getBoundingClientRect(), y = Math.round(f.top)
+    rows.set(y, (rows.get(y) ?? true) && f.top >= top && t.bottom <= innerHeight && b.height > 10 && b.bottom <= t.bottom + 1)
+  }
+  return [...rows.values()].filter(Boolean).length
+})
+
 // To a button of a title page with the arrows alone. The buttons lie in rows, and where a row breaks depends on how many there are.
 export async function toButton(page: any, label: string) {
   await expect(page.locator('.actions').getByRole('button', { name: label, exact: true })).toBeVisible()

@@ -167,7 +167,7 @@ function fail(ctx, res, e) {
   if (res.headersSent) return res.destroy();
   if (e.close) res.setHeader('connection', 'close');
   // Route modules throw plain errors that carry a status and a reason.
-  if (Number.isInteger(e.status) && typeof e.error === 'string') return json(res, e.status, { error: e.error, message: e.message });
+  if (Number.isInteger(e.status) && typeof e.error === 'string') return json(res, e.status, { error: e.error, message: e.message, refs: e.refs });
   if (e instanceof Unavailable) return json(res, 503, { error: 'unavailable', message: 'The ship is not reachable right now.' });
   if (e.code === 'ECONNRESET' && res.req.destroyed) return res.destroy(); // the visitor hung up in the middle of a request
   ctx.log('request failed', e);
