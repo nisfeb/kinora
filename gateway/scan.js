@@ -1230,6 +1230,7 @@ export class Scanner extends EventEmitter {
       const i = now(from), e = own?.[from] ?? {};
       return { from: null, sure, soft, rating: e.rating === undefined ? i?.rating ?? null : null, labels: e.labels === undefined ? (i?.labels ?? []).filter((x) => !e.tags?.includes(x)) : [] };
     };
+    const all = Object.keys(likes).length || named.some((f) => f.p.like) ? own ?? (await this.#edits()) : {};
     const likeOf = (r) => {
       const got = new Map();
       const put = (l) => {
@@ -1245,7 +1246,13 @@ export class Scanner extends EventEmitter {
       const shared = (likes[r.iid] ?? []).filter((l) => l.twin); // see below
       const mine = [...got.values()].map((l) => {
         const i = l.from && now(l.from);
-        return i ? { ...l, rating: i.rating ?? null, labels: i.labels ?? [], soft: l.soft && l.rating === i.rating } : l;
+        if (!i) return l;
+        // at: what the owner had set there when this item left it. It holds until that edit is cleared. Another value is
+        // about that item only, and opens no other one.
+        const is = { rating: i.rating ?? null, labels: i.labels ?? [] }, was = l.at ?? is, e = all && (all[l.from] ?? {});
+        const at = { rating: !e || e.rating !== undefined ? was.rating : null, labels: !e || e.labels !== undefined || e.tags?.length ? was.labels : [] };
+        const both = strictest([is, at]);
+        return { ...l, rating: both.rating || null, labels: both.labels, at, soft: l.soft && l.rating === both.rating };
       });
       likes[r.iid] = [...mine, ...shared];
       return mine;

@@ -1413,21 +1413,21 @@ test('the limits of a film that went hold for what was a copy of it, and the own
   await twice(s);
   s.edit(id, { labels: ['a'] });
   await twice(s);
-  assert.deepEqual(said(2), [null, ['a']]);
+  assert.deepEqual(said(2), [null, ['a', 'gore']]); // the other label is about the first one only
   s.remove(lodger(1));
   await twice(s);
-  assert.deepEqual(said(2), [null, ['a']]);
+  assert.deepEqual(said(2), [null, ['a', 'gore']]);
   // a disk that was away: the item goes and comes back
   s.remove(lodger(3));
   await twice(s);
   s.put(lodger(3));
   await twice(s);
-  assert.deepEqual(said(3), [null, ['a']]);
+  assert.deepEqual(said(3), [null, ['a', 'gore']]);
   // a film that comes later under that id lifts nothing
   s.edit(id, null);
   s.put('B/Lodgers (2008).mkv');
   await twice(s);
-  assert.deepEqual([said(2), said(3)], Array(2).fill([null, ['a']]));
+  assert.deepEqual([said(2), said(3)], Array(2).fill([null, ['a', 'gore']]));
 });
 
 test('a film never comes in with the edits of an episode that had its id, at once or much later', async (t) => {
@@ -1721,6 +1721,73 @@ test('an episode that leaves a film follows the edits of the owner on it, and ke
   s.edit(id, null);
   await twice(s);
   assert.deepEqual(other(), [null, []]);
+});
+
+// A film of an older gateway that is three episodes by now. The first one has its id, and with that the edit of the owner.
+const splitFilm = async (t, edit) => {
+  const s = setup(t), id = film('lodgers', 1984), files = [1, 2, 3].map((n) => `Lodgers (1984)/Lodgers - S01E0${n}.avi`);
+  for (const f of files) { s.had(f, id); s.put(f.replace('.avi', '.nfo'), NFO('episodedetails', '<title>x</title><mpaa>G</mpaa>')); }
+  s.edit(id, edit);
+  await twice(s);
+  assert.equal(s.items.get(id).index, 1);
+  return { s, id, files, said: () => files.map((f) => [itemAt(s, f).rating, itemAt(s, f).labels.join()]) };
+};
+
+test('another limit on the episode that has the id of the old film opens no other one, and taking it back opens all', async (t) => {
+  for (const [first, then, one, others] of [
+    [{ rating: 'R' }, { rating: 'PG' }, ['PG', ''], ['R', '']],
+    [{ labels: ['adult'] }, { labels: ['new'] }, ['G', 'new'], ['G', 'new,adult']],
+    [{ labels: ['adult'] }, { labels: [] }, ['G', ''], ['G', 'adult']],
+    [{ tags: ['adult'] }, { tags: ['new'] }, ['G', 'new'], ['G', 'new,adult']],
+    [{ rating: 'R', labels: ['adult'] }, { rating: 'PG', labels: [] }, ['PG', ''], ['R', 'adult']],
+    [{ rating: 'R', labels: ['adult'] }, { labels: ['adult'] }, ['G', 'adult'], ['G', 'adult']], // only the rating is taken back
+  ]) {
+    const { s, id, files, said } = await splitFilm(t, first), what = JSON.stringify([first, then]);
+    s.edit(id, then);
+    await twice(s);
+    assert.deepEqual(said(), [one, others, others], what);
+    // the owner opens one of them by itself, and then takes the edit on the old id back
+    s.edit(at(s, files[1])[0], { rating: 'G', labels: [] });
+    await twice(s);
+    assert.deepEqual(said(), [one, ['G', ''], others], what);
+    s.edit(id, null);
+    await twice(s);
+    assert.deepEqual(said(), Array(3).fill(['G', '']), what);
+  }
+});
+
+test('a hide after the split holds for the others until it is taken back or changed', async (t) => {
+  for (const undo of [null, { rating: 'PG', labels: [] }]) {
+    const { s, id, said } = await splitFilm(t, null);
+    s.edit(id, { rating: 'R', labels: ['adult'] });
+    await twice(s);
+    assert.deepEqual(said(), Array(3).fill(['R', 'adult']));
+    s.edit(id, undo);
+    await twice(s);
+    assert.deepEqual(said(), Array(3).fill(undo ? ['PG', ''] : ['G', '']));
+  }
+});
+
+test('what the old film had is remembered over a failed send, a folder that cannot be read and edits that are not known', { skip: process.getuid?.() === 0 }, async (t) => {
+  const { s, id, files, said } = await splitFilm(t, { rating: 'R', labels: ['adult'] });
+  s.edit(id, { rating: 'PG', labels: [] });
+  const sc = s.scanner({ soon: 60_000 });
+  s.nack = true;
+  await sc.scan('l');
+  await sc.stop();
+  s.nack = false;
+  s.blind = true;
+  await s.scan().catch(() => {});
+  s.blind = false;
+  s.lock('Lodgers (1984)', 0);
+  await s.scan(1).catch(() => {});
+  s.lock('Lodgers (1984)', 0o755);
+  await twice(s); // each scan is by a new scanner, as after a restart
+  assert.deepEqual(said(), [['PG', ''], ['R', 'adult'], ['R', 'adult']]);
+  s.move(files[2], 'Lodgers (1984)/Season 1/Lodgers - S01E03.avi');
+  files[2] = 'Lodgers (1984)/Season 1/Lodgers - S01E03.avi';
+  await twice(s);
+  assert.deepEqual(said()[2], ['R', 'adult']);
 });
 
 test('an id of an older gateway stays with its title when the file is another copy or has moved', async (t) => {
