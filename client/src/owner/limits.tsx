@@ -26,6 +26,13 @@ export function Labels({ label, help, value, onChange }: { label: string; help: 
   return <Field label={label} help={help}><input value={t} maxLength={10000} placeholder="for example: horror, gore" autocomplete="off" onInput={e => { setT(e.currentTarget.value); onChange(words(e.currentTarget.value)) }} /></Field>
 }
 
+// What is typed stays in the field. A number that is not allowed is not taken over, and the form refuses it.
+function Num({ value, onChange, ...at }: { value: number | null; onChange: (n: number | null) => void; min: number; max: number; required?: boolean; placeholder?: string }) {
+  const [t, setT] = useState(value == null ? '' : String(value))
+  return <input type="number" step={1} inputMode="numeric" {...at} value={t}
+    onInput={e => { const i = e.currentTarget; setT(i.value); if (i.validity.valid) onChange(i.value ? i.valueAsNumber : null) }} />
+}
+
 // Single titles are picked by searching the owner's catalog.
 function Titles({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const [q, setQ] = useState('')
@@ -78,7 +85,7 @@ export function LimitsForm({ value: v, onChange, libs, share }: { value: Limits;
         <>
       <Switch label="Limit by age rating" on={v.age !== null} onChange={on => set({ age: on ? 12 : null })}
         help="Titles rated for older viewers than the age below are hidden. With an age limit, titles that have no rating are hidden as well, unless you allow them." />
-      {v.age !== null && <Field label="Highest age that may be shown"><input type="number" required min={0} max={99} step={1} inputMode="numeric" value={v.age} onInput={e => { const n = e.currentTarget.valueAsNumber; if (Number.isInteger(n) && n >= 0 && n <= 99) set({ age: n }) }} /></Field>}
+      {v.age !== null && <Field label="Highest age that may be shown"><Num required min={0} max={99} value={v.age} onChange={age => set({ age })} /></Field>}
       <Switch label="Allow titles with no rating" on={v.unrated} disabled={v.age === null} onChange={on => set({ unrated: on })}
         help={v.age === null ? 'Needs an age limit. With no age limit, titles with no rating are shown.' : 'On: titles without a rating are shown. Off: they are hidden because an age limit is set.'} />
       <Labels label="Allowed labels" help="Leave empty to allow every title. If you list labels, a title must have at least one of them to be shown. Separate with commas." value={v.allow} onChange={allow => set({ allow })} />
@@ -95,9 +102,7 @@ export function LimitsForm({ value: v, onChange, libs, share }: { value: Limits;
             <span class="help">{SHIP ? 'Films taller than this are refused. Without the gateway, nothing is scaled down.' : 'Caps the picture size of what they stream. Lower is easier on your upload.'}</span>
           </div>
           <Field label="Streams at once" help="How many things they may watch at the same time. Empty means no limit.">
-            <input type="number" min={1} max={100} step={1} inputMode="numeric" value={v.streams ?? ''} placeholder="No limit"
-              // a number that is not allowed stays in the field, where the form refuses it
-              onInput={e => { if (e.currentTarget.validity.valid) set({ streams: e.currentTarget.value ? e.currentTarget.valueAsNumber : null }) }} />
+            <Num min={1} max={100} value={v.streams} placeholder="No limit" onChange={streams => set({ streams })} />
           </Field>
           <div class="field">
             <span class="lab">Share ends</span>

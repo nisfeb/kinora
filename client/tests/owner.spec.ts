@@ -199,6 +199,9 @@ test.describe('sharing', () => {
     await dlg.getByRole('switch', { name: 'Allow downloads' }).click()
     await dlg.getByLabel('Streams at once').pressSequentially('150') // too many: it stays, and is refused
     await expect(dlg.getByLabel('Streams at once')).toHaveValue('150')
+    await dlg.getByRole('switch', { name: 'Allow downloads' }).click() // the form is drawn again
+    await dlg.getByRole('switch', { name: 'Allow downloads' }).click()
+    await expect(dlg.getByLabel('Streams at once')).toHaveValue('150')
     expect(await dlg.getByLabel('Streams at once').evaluate((e: HTMLInputElement) => e.validity.valid)).toBe(false)
     await dlg.getByLabel('Streams at once').fill('2')
     await dlg.getByRole('button', { name: 'Highest video quality' }).click()
