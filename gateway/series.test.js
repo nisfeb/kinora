@@ -2395,3 +2395,23 @@ for (const kind of ['movie', 'show']) test(`a ${kind} library that is removed wh
   assert.equal(later, 0); // it ends there
   assert.deepEqual(s.db.prepare("SELECT key FROM settings WHERE key LIKE '%.l%'").all(), []);
 });
+
+test('a scan of many episodes does not hold the gateway for long at a time', async (t) => {
+  const s = setup(t);
+  for (let i = 0; i < 2000; i++) s.put(`Show ${i % 40} (2001)/Season 1/Show ${i % 40} S01E${String(Math.floor(i / 40) + 1).padStart(2, '0')}.avi`);
+  // the longest time that nothing else ran, as a page or a part of a video that waits
+  let last = performance.now(), longest = 0, on = true;
+  const from = last;
+  (function tick() {
+    const at = performance.now();
+    longest = Math.max(longest, at - last);
+    last = at;
+    if (on) setImmediate(tick);
+  })();
+  await s.scan();
+  await new Promise(setImmediate);
+  on = false;
+  assert.equal(s.of('episode').length, 2000);
+  // A part of the same run, so a slow machine does not matter. It was 0.8 before there were rests, and is 0.15 with them.
+  assert.ok(longest < (last - from) / 2, `${Math.round(longest)} of ${Math.round(last - from)} ms`);
+});
