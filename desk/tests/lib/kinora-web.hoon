@@ -69,6 +69,20 @@
     (expect-eq !>(51) !>(h264:(caps-of (need (de:json:html '{"h264":5.1,"aac":true}')))))
     (expect-eq !>(0) !>(h264:(caps-of (need (de:json:html '{"h264":false}')))))
   ==
+::  equal keys keep their order, and neither they nor sorted ones take long
+::
+++  test-order
+  =/  up  |=([a=[@ud *] b=[@ud *]] (lth -.a -.b))
+  =/  same=(list [@ud @ud])  (turn (gulf 1 20.000) |=(n=@ud [7 n]))
+  =/  tidy=(list [@ud @ud])  (turn (gulf 1 20.000) |=(n=@ud [n n]))
+  ;:  weld
+    %+  expect-eq
+      !>(`(list [@ud @t])`~[[1 'x'] [2 'b'] [2 'a'] [3 'c']])
+    !>((order `(list [@ud @t])`~[[3 'c'] [2 'b'] [1 'x'] [2 'a']] up))
+    (expect-eq !>(`(list @)`~) !>((order `(list @)`~ lth)))
+    (expect-eq !>(same) !>((order same up)))
+    (expect-eq !>(tidy) !>((order (flop tidy) up)))
+  ==
 ++  test-names
   ;:  weld
     (expect-eq !>(['Quiet Storm' `2.022]) !>((title-of 'Quiet Storm (2022).mp4')))

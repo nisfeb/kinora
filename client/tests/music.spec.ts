@@ -62,6 +62,22 @@ test('a track that has to be converted plays through hls', async ({ page, csp })
   expect(await page.evaluate(() => document.querySelector('audio')!.currentSrc)).toMatch(/^blob:/)
 })
 
+test('a converted track whose sound is damaged is skipped', async ({ page }) => {
+  // hls.js opens a media source that closed again by itself each time, and only tells about it
+  await page.route('**/assets/hls.light-*.js', r => r.fulfill({ contentType: 'text/javascript', body: `export default class H {
+    static isSupported() { return true }
+    static Events = { ERROR: 'e' }
+    static ErrorTypes = { NETWORK_ERROR: 'n', MEDIA_ERROR: 'm' }
+    constructor() { this.h = {}; window.__hls = this }
+    on(e, f) { this.h[e] = f } loadSource() {} attachMedia() {} startLoad() {} destroy() {} recoverMediaError() {}
+  }` }))
+  await open(page, TIDES)
+  await page.getByRole('button', { name: 'Play Last Ferry' }).click()
+  await page.waitForFunction(() => (window as any).__hls)
+  for (let i = 0; i < 3; i++) await page.evaluate(() => (window as any).__hls.h.e(null, { type: 'm', fatal: false, details: 'mediaSourceRequiresReset' }))
+  await toast(page, /Could not play .Last Ferry/)
+})
+
 test('the queue moves on by itself, and stops at its end', async ({ page, csp }) => {
   await play(page, '~fed:vale_lanterns_2021')
   await expect(now(page)).toHaveText('Moon Song')

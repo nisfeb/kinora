@@ -35,7 +35,7 @@ export function titleYear(s, episode = false) {
   const tags = (x) => x.replace(/\[[^\]]*\]/g, ' ');
   s = s.replace(/\{edition-[^}]*\}/gi, ' ').trim();
   // a leading group is a title ("[REC]") when nothing but a year is left without it
-  const lead = /^\[[^\]]*\]/.exec(s)?.[0];
+  const lead = /^\[(?![\da-f]{8}\])[^\]]*\]/i.exec(s)?.[0]; // eight hex digits are a checksum
   const bare = tags(s);
   s = (lead && /\p{L}/u.test(lead) && !QUALITY.test(lead) && !/[\p{L}\p{Nd}]/u.test(bare.replace(/\(\s*\d{4}\s*\)/, '')) ? lead + tags(s.slice(lead.length)) : bare).trim();
   s = /\s/.test(s) ? s.replace(/_/g, ' ') : s.replace(/[._]/g, ' ');
@@ -125,7 +125,14 @@ export function parseName(relPath, kind, many = false) {
 
   let season = null;
   for (const d of dirs) season = seasonOf(d) ?? season;
-  const top = dirs.length && seasonOf(dirs[0]) === null ? dirs[0] : null;
+  let deep = 0; // the folder of the show. "Kids/Bluey/Season 1/Bluey - S01E01" is an episode of Bluey.
+  const lead = [SXE, NXM, DATE, DASH, EP].map((re) => re.exec(base)?.index ?? 0).find((i) => i > 0);
+  if (lead && dirs.length > 1) {
+    const plain = (x) => looseTitle(showTitle(titleYear(x).title));
+    const says = plain(base.slice(0, lead));
+    if (plain(dirs[0]) !== says) deep = Math.max(0, dirs.findIndex((d, i) => i && seasonOf(d) === null && plain(d) === says));
+  }
+  const top = dirs.length && seasonOf(dirs[0]) === null ? dirs[deep] : null;
   let eps = [];
   let aired = '';
   let at = -1;
@@ -175,7 +182,12 @@ export function parseName(relPath, kind, many = false) {
   // "S01E02 720p" has no title. Without a number the title is all that tells files apart, so the text after a year stays.
   const title = at >= 0 && QUALITY.exec(rest)?.index === 0 ? titleYear(between).title : titleYear(between || (at < 0 ? noYear(rest) : rest), true).title;
   const named = at > 0 ? showTitle(titleYear(base.slice(0, at)).title) : ''; // the show that the file itself names
-  return { type: 'episode', named, show: show.title || 'Unknown', year: show.year, top, season, eps, aired, title };
+  const p = { type: 'episode', named, show: show.title || 'Unknown', year: show.year, top: top && dirs.slice(0, deep + 1).join('/'), season, eps, aired, title };
+  // what the names gave before they were read as they are now, for the ids that were made with them
+  const before = at < 0 ? titleYear(rest).title : title;
+  if (before !== title) p.wasTitle = before;
+  if (top && deep) p.wasShow = { show: titleYear(dirs[0]).title || 'Unknown', year: titleYear(dirs[0]).year };
+  return p;
 }
 
 // "Artist/Album (Year)/CD1/03 - Title" gives the artist, album, year, disc, track and title that the path says.

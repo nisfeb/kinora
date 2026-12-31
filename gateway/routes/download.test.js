@@ -249,9 +249,10 @@ test('the owner stopping it, or the permission ending, cuts the file off in the 
   Object.assign(tune, { watchMs: 40, mayMs: 0 });
   for (const how of ['revoked', 'stopped']) {
     const { ctx, port } = await local(big());
-    const r = get(port, `/api/download/${REF}`, { pause: 1500 });
-    await wait(() => slots(ctx) === 1);
-    await new Promise((res) => setTimeout(res, 300));
+    const out = {};
+    const r = get(port, `/api/download/${REF}`, { pause: 1500, out });
+    await wait(() => out.res); // the file has begun
+    assert.equal(slots(ctx), 1);
     if (how === 'stopped') ctx.plays.stop(ctx.plays.list()[0].id);
     else ctx.state.may = { ok: false, reason: 'revoked' };
     const o = await r;

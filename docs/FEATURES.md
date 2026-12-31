@@ -357,7 +357,7 @@ Encodes and reads the new fields. When `folders` is missing it is read as empty,
 
 ### `gateway/db.js`
 
-One new step, version 7. Everything else is in the agent or in files.
+One new step, version 8. Everything else is in the agent or in files.
 
 ```sql
 CREATE TABLE titles (iid TEXT PRIMARY KEY, tmdb INTEGER, picked INTEGER NOT NULL DEFAULT 0);
@@ -421,7 +421,7 @@ It touches files that every other lane reads, so nothing else starts on them unt
 
 1. `docs/API.md`, in a commit of its own, from sections 3 to 10.
 2. `desk/sur/kinora.hoon`, `desk/lib/kinora-policy.hoon`, `desk/lib/kinora-json.hoon`, `desk/app/kinora.hoon` and their tests.
-3. `gateway/db.js` step 7, `limits()` in `gateway/routes/admin.js`, and `gateway/mirror.js` for `access` and `/folders-for`.
+3. `gateway/db.js` step 8, `limits()` in `gateway/routes/admin.js`, and `gateway/mirror.js` for `access` and `/folders-for`.
 4. A review of the policy by somebody who did not write it, before anything builds on it.
 
 ### Then, in parallel

@@ -9,7 +9,7 @@ export function testDb() {
     CREATE TABLE files (id INTEGER PRIMARY KEY, lid TEXT, path TEXT UNIQUE, size INTEGER, mtime INTEGER,
       info TEXT, keyframes TEXT, subs TEXT, error TEXT, seen INTEGER);
     CREATE TABLE file_items (file INTEGER, iid TEXT, PRIMARY KEY (file, iid));
-    CREATE TABLE pushed (iid TEXT PRIMARY KEY, lid TEXT, hash TEXT);
+    CREATE TABLE pushed (iid TEXT PRIMARY KEY, lid TEXT, hash TEXT, key TEXT);
     CREATE TABLE art (iid TEXT, kind TEXT, tag TEXT, path TEXT, PRIMARY KEY (iid, kind));
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE added (iid TEXT PRIMARY KEY, lid TEXT, at INTEGER, gone INTEGER);

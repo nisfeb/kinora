@@ -249,3 +249,42 @@ test('a wrong PIN keeps the focus on the pad and Back still closes it (U24)', as
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Juniper/ })).toBeFocused() // U51
 })
+
+test('an arrow pressed right after OK moves in the menu that opens', async ({ page }) => {
+  await tvMode(page)
+  await owner(page)
+  await page.goto('/#/play/' + encodeURIComponent('~fed:orchard') + '?at=14000')
+  await expect.poll(() => page.evaluate(() => (window as any).__player?.currentTime ?? -1)).toBeGreaterThan(0.5)
+  await page.keyboard.press('ArrowUp')
+  await page.waitForTimeout(150)
+  await page.getByRole('button', { name: 'Quality', exact: true }).focus()
+  // both keys before the next picture, as on a slow TV
+  await page.evaluate(async () => {
+    const k = (key: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    ;(document.activeElement as HTMLElement).click()
+    await new Promise(ok => setTimeout(ok)); k('ArrowUp')
+  })
+  await page.waitForTimeout(300)
+  await expect(page.getByRole('menu', { name: 'Quality' })).toBeVisible()
+  await expect(page.getByRole('menu', { name: 'Quality' }).locator(':focus')).toHaveCount(1)
+})
+
+test('the focus stays on the menu whose choice opens the stream again', async ({ page }) => {
+  await tvMode(page)
+  await owner(page)
+  await page.goto('/#/play/' + encodeURIComponent('~fed:vesper') + '?at=0')
+  const time = () => page.evaluate(() => (window as any).__player?.currentTime ?? -1)
+  await expect.poll(time).toBeGreaterThan(0.5)
+  await page.keyboard.press('ArrowUp')
+  const quality = page.getByRole('button', { name: 'Quality', exact: true })
+  await page.waitForTimeout(150)
+  await quality.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('ArrowDown')
+  const opened = page.waitForResponse(r => r.url().endsWith('/api/play') && r.request().method() === 'POST')
+  await page.keyboard.press('Enter')
+  await opened
+  await expect(quality).toBeFocused()
+  await expect(page.locator('.controls')).not.toHaveAttribute('inert')
+  await expect(quality).toBeFocused()
+})

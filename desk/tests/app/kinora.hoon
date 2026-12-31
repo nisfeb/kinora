@@ -491,6 +491,30 @@
     (ok %friend-has-the-name =(`['Films' %movie] (~(get by libs.s) 'movies')))
     (ok %friend-keeps-the-film (~(has by items.s) 'a1'))
   ==
+::  a rating on an album opens it, and its tracks, for a friend who had nothing
+::
+++  test-edit-opens-what-is-below
+  =/  w  base
+  =/  al  (mk 'al' ~)
+  =/  tr  (mk 't1' ~)
+  =^  l  w  (go w fed t0 [%library 'music' ['Music' %music]])
+  =^  l  w
+    %^  go  w  fed
+    [t0 %items ~[al(lid 'music', kind %album) tr(lid 'music', kind %track, parent `'al')] ~]
+  =/  s0  (~(got by shelves:(sav w pel)) fed)
+  =/  e=edit:sur  *edit:sur
+  =^  l  w  (go w fed t0 [%edit 'al' e(rating `'G') (sy ~['rating'])])
+  =/  s1  (~(got by shelves:(sav w pel)) fed)
+  =/  told
+    %+  lien  (ups l pel)
+    |=(u=update:sur &(?=(%shelf-part -.u) =(2 (lent set.u)) (~(has by libs.u) 'music')))
+  ;:  weld
+    (ok %hidden !(~(has by items.s0) 'al'))
+    (ok %album (~(has by items.s1) 'al'))
+    (ok %track (~(has by items.s1) 't1'))
+    (ok %lib (~(has by libs.s1) 'music'))
+    (ok %gateway-told told)
+  ==
 ++  test-edit-outlives-a-disk-that-was-away
   =/  w  base
   =^  l  w  (go w fed t0 [%edit 'a1' to-r (sy ~['rating'])])

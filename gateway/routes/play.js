@@ -42,7 +42,7 @@ const guard = (fn) => async (a) => {
 
 export default function play(ctx) {
   const sessions = new Map();
-  const opening = new Set(); // downloads that are not sessions yet
+  const opening = new Set(); // what is not a session yet
   ctx.local ??= local(ctx);
 
   const send = async (req, res, file, type) => (ctx.sendFile ?? (await import('../http.js')).sendFile)(req, res, file, type);
@@ -114,10 +114,31 @@ export default function play(ctx) {
       if (!s.ac) for (const r of s.out ?? []) r.destroy(); // a download is let go by its own watch, which tells why
       return true;
     },
+    // a device that was removed gives its places back at once, also the one on a friend's ship
+    drop: (device) => {
+      for (const t of opening) if (t.device === device) t.gone = true;
+      for (const s of [...sessions.values()]) if (s.device === device) release(s);
+    },
     close: () => { clearInterval(sweep); for (const s of [...sessions.values()]) release(s); },
   };
 
   const dev = (who) => who.device?.id;
+
+  // A start can take seconds, and the device may be removed meanwhile.
+  async function during(who, f) {
+    const t = { device: dev(who), ac: false, gone: false };
+    opening.add(t);
+    try { return await f(t); } finally { opening.delete(t); }
+  }
+
+  async function opened(t, open) {
+    try {
+      const o = await open();
+      if (!t.gone) return o;
+      o.release();
+      throw missing();
+    } finally { opening.delete(t); }
+  }
 
   // What the viewer is told. Only the owner learns why an item is hidden.
   async function deny(who, reason) {
@@ -200,12 +221,12 @@ export default function play(ctx) {
   const starting = new Map();
   function start({ who, body }) {
     const d = dev(who);
-    const p = begin(who, body, starting.get(d)).finally(() => { if (starting.get(d) === p) starting.delete(d); });
+    const p = during(who, (t) => begin(who, body, starting.get(d), t)).finally(() => { if (starting.get(d) === p) starting.delete(d); });
     starting.set(d, p);
     return p;
   }
 
-  async function begin(who, body, before) {
+  async function begin(who, body, before, t) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, 'bad-request', 'The body must be an object.');
     const { ref } = body;
     const m = typeof ref === 'string' && REF.exec(ref);
@@ -221,9 +242,9 @@ export default function play(ctx) {
     const watch = (await ctx.mirror.watch(who.pid).catch(() => null))?.get(ref);
     w.at ??= watch && !watch.done ? Math.round(watch.pos) : 0;
     const far = () => ctx.remote.open({ ship: m[1], iid: m[2], pid: who.pid, w, maxHeight: may.height });
-    const o = m[1] === ctx.ship.name
-      ? await ctx.local.open(m[2], w, { maxHeight: may.height })
-      : await far().catch(async (e) => {
+    const o = await opened(t, () => m[1] === ctx.ship.name
+      ? ctx.local.open(m[2], w, { maxHeight: may.height })
+      : far().catch(async (e) => {
         // a browser that crashed or changes the quality still holds a slot of this friend: the new stream takes it over
         // It may still be opening, after a quick reload.
         if (e.error === 'streams') await before?.catch(() => {});
@@ -231,7 +252,7 @@ export default function play(ctx) {
         if (!old) throw e;
         await oust(old);
         return far();
-      });
+      }));
 
     const id = randomBytes(16).toString('hex');
     const now = Date.now();
@@ -336,7 +357,9 @@ export default function play(ctx) {
     await recheck(who, s);
   }
 
-  async function download({ req, res, params, query, who }) {
+  const download = (a) => during(a.who, (t) => save(a, t));
+
+  async function save({ req, res, params, query, who }, t) {
     const { ref } = params;
     const m = REF.exec(ref);
     if (!m) throw missing();
@@ -355,16 +378,10 @@ export default function play(ctx) {
       head(res, name, song ? '' : '.mp4');
       return res.end();
     }
-    const slot = { device: dev(who), ac: true }; // several asked for at once count too
-    opening.add(slot);
-    let o;
-    try {
-      o = m[1] === ctx.ship.name
-        ? await ctx.local.open(m[2], w, { maxHeight: may.height })
-        : await ctx.remote.open({ ship: m[1], iid: m[2], pid: who.pid, w, maxHeight: may.height, what: 'load' });
-    } finally {
-      opening.delete(slot);
-    }
+    t.ac = true; // from here on it counts as a download
+    const o = await opened(t, () => m[1] === ctx.ship.name
+      ? ctx.local.open(m[2], w, { maxHeight: may.height })
+      : ctx.remote.open({ ship: m[1], iid: m[2], pid: who.pid, w, maxHeight: may.height, what: 'load' }));
 
     const id = randomBytes(16).toString('hex');
     const now = Date.now();

@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readdirSync, truncateSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { HttpError, sendFile, serve } from './http.js';
 import { Unavailable } from './ship.js';
 
@@ -266,4 +267,45 @@ test('a client that leaves in the middle of a large file frees the file', async 
   for (let i = 0; i < 100 && fds() > before + 1; i++) await new Promise((r) => setTimeout(r, 20));
   assert.ok(fds() <= before + 1, `${fds()} open, ${before} before`);
   assert.equal((await call('/api/big', { headers: { range: 'bytes=0-9' } })).status, 206);
+});
+
+test('text goes out compressed to a client that asks for it, and nothing else does', async (t) => {
+  const list = { items: Array.from({ length: 300 }, (_, i) => ({ title: `Film é ${i}` })) };
+  const { call, dist } = await rig(t, [['GET', '/api/list', 'none', () => list]]);
+  const script = 'console.log("a line of the app")\n'.repeat(200);
+  writeFileSync(join(dist, 'assets', 'big-1.js'), script);
+  const gz = { 'accept-encoding': 'gzip, deflate, br' };
+
+  let r = await call('/api/list', { headers: gz });
+  assert.equal(r.headers['content-encoding'], 'gzip');
+  assert.equal(Number(r.headers['content-length']), r.body.length);
+  assert.ok(r.body.length < JSON.stringify(list).length / 3);
+  assert.deepEqual(JSON.parse(gunzipSync(r.body)), list);
+
+  r = await call('/assets/big-1.js', { headers: gz });
+  assert.equal(r.headers['content-encoding'], 'gzip');
+  assert.match(r.headers['cache-control'], /immutable/);
+  assert.equal(r.headers['accept-ranges'], undefined);
+  assert.equal(gunzipSync(r.body).toString(), script);
+  // the tag of the compressed file still answers a second visit
+  const again = await call('/assets/big-1.js', { headers: { ...gz, 'if-none-match': r.headers.etag } });
+  assert.equal(again.status, 304);
+  assert.equal(again.body.length, 0);
+
+  // a cache between must keep the two forms apart
+  for (const p of ['/api/list', '/assets/big-1.js']) for (const headers of [{}, gz]) {
+    assert.match((await call(p, { headers })).headers.vary ?? '', /accept-encoding/i, p);
+  }
+  // no wish, a refusal, a short answer, a part of a file, and a film: all as they are
+  for (const [p, headers] of [
+    ['/api/list', {}], ['/api/list', { 'accept-encoding': 'br, gzip;q=0' }], ['/api/list', { 'accept-encoding': 'gzip; q=0.0, br' }],
+    ['/api/echo/x', gz], ['/assets/big-1.js', { ...gz, range: 'bytes=0-9' }], ['/api/file', gz], ['/api/empty', gz],
+  ]) {
+    r = await call(p, { headers });
+    assert.equal(r.headers['content-encoding'], undefined, p + JSON.stringify(headers));
+    assert.equal(Number(r.headers['content-length']), r.body.length, p);
+  }
+  const head = await call('/assets/big-1.js', { method: 'HEAD', headers: gz });
+  assert.equal(head.status, 200);
+  assert.equal(head.body.length, 0);
 });

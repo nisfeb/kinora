@@ -21,6 +21,9 @@ type Pick = { height: number | null; audio: number | null; sub: number | null; v
 type Thumbs = { interval: number }
 
 const VOL = 'kinora.volume'
+// Seconds shown since the source was attached, which a recovery does again. A damaged part is loaded and buffered
+// again each time, so only playing on says that the last recovery worked.
+const playedFor = (el: HTMLVideoElement) => { let t = 0; for (let i = 0; i < el.played.length; i++) t += el.played.end(i) - el.played.start(i); return t }
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2]
 const KEYS: [string, string][] = [
   ['Space or K', 'Play and pause'], ['Left, Right or J, L', 'Back and forward 10 seconds'], ['Up, Down', 'Volume'], ['M', 'Mute'],
@@ -35,7 +38,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   // Everything that must outlive a render and that callbacks read.
   const m = useRef({
     sid: '', hls: null as any, pos: 0, held: false, stay: false, opening: false, dur: 0, hide: 0, ticker: 0, seekT: 0, reopens: [] as number[], gen: 0,
-    pick: { height: null, audio: null, sub: null, version: null } as Pick, subSel: null as number | null, thumbs: null as Thumbs | null,
+    pick: { height: null, audio: null, sub: null, version: null } as Pick, subSel: null as number | null, thumbs: null as Thumbs | null, menu: null as HTMLElement | null,
   })
   const { data: card, error: cardError } = useApi<Detail>('/api/items/' + ref0)
   // What the cache held at the start may be old. The place to resume is read from the answer that came after it.
@@ -108,6 +111,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   }
   // A refusal that asking again cannot change. A stopped stream or a full house is not one.
   const canRetry = (e: unknown) => !(e instanceof ApiError && (e.status === 404 || e.status === 501 || (e.status === 403 && e.code !== 'stopped' && e.code !== 'streams')))
+  const refuse = (e: unknown) => fail(ref0.startsWith('~') && (e as ApiError).status === 404 ? 'This is not shared with you any more.' : (e as Error).message, canRetry(e))
   // A plain file says nothing about why it broke, so ask before opening it again.
   const broken = () => { const { sid, gen } = m.current; report('paused').then(() => { if (sid && sid === m.current.sid && gen === m.current.gen && !m.current.opening) recover() }) }
   // A session that vanished (server restart, expiry) is reopened where we were, a few times.
@@ -142,18 +146,18 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
         mm.hls = h
         let net = 0, media = 0
         h.on(Hls.Events.FRAG_LOADED, () => { net = 0 })
-        h.on(Hls.Events.FRAG_BUFFERED, () => { media = 0 })
         h.on(Hls.Events.ERROR, (_e: unknown, d: any) => {
           if (gen !== mm.gen) return
           const code = d.response?.code
           // hls.js retries these for a long time, so answer at once without waiting for a fatal error.
           if (d.type === Hls.ErrorTypes.NETWORK_ERROR && (code === 404 || code === 410)) return recover()
           if (d.type === Hls.ErrorTypes.NETWORK_ERROR && (code === 401 || code === 403)) return fail('This stream was stopped, or the video is no longer shared.')
-          if (!d.fatal) return
+          // hls.js puts back a media source that closed by itself, without end, and calls that not fatal. So count those too.
+          if (!d.fatal && d.details !== 'mediaSourceRequiresReset') return
           if (d.type === Hls.ErrorTypes.NETWORK_ERROR) {
             if (net++ < 2) h.startLoad()
             else fail('The video stopped loading. Check the connection and try again.')
-          } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && media++ < 2) h.recoverMediaError()
+          } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && (media = playedFor(el) > 10 ? 1 : media + 1) <= 2) { if (d.fatal) h.recoverMediaError() }
           else fail('This video cannot be played in this browser.')
         })
         h.loadSource(r.url)
@@ -188,6 +192,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     if (!mm.sid) mm.stay = false
     else if (!mm.held) mm.stay = video.current!.paused
     mm.opening = true
+    mm.menu = document.activeElement?.closest('.menuwrap')?.querySelector<HTMLElement>('.trigger') || mm.menu
     setErr(''); setPhase('wait'); setUi(u => ({ ...u, busy: true }))
     let r: Session
     for (;;) {
@@ -195,7 +200,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
       catch (e) {
         if (gen !== mm.gen) return
         const wait = !(e instanceof ApiError) || e.status === 503 || e.status === 0
-        if (!wait || Date.now() > until) return fail(ref0.startsWith('~') && (e as ApiError).status === 404 ? 'This is not shared with you any more.' : (e as Error).message, canRetry(e))
+        if (!wait || Date.now() > until) return refuse(e)
         await new Promise(ok => setTimeout(ok, 1500))
         if (gen !== mm.gen) return
       }
@@ -209,8 +214,17 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     setS(r); setCount(null)
     // `at` was for this opening. After a reload the place comes from the server, or the film would start over.
     if (atParam !== null) history.replaceState(history.state, '', location.hash.replace(/([?&])at=[^&]*&?/, '$1').replace(/[?&]$/, ''))
-    await attach(r, change.sub == null ? mm.subSel : null, gen)
+    // Another copy numbers its subtitles in its own way, so the one that was on is found by its language.
+    const on = change.sub == null ? mm.subSel : null, lang = change.version != null && s?.play.subs.find(t => t.n === on)?.lang
+    await attach(r, change.version == null ? on : (lang && r.play.subs.find(t => t.kind === 'text' && t.lang === lang)?.n) || null, gen)
   }
+
+  // The controls are inert while a stream opens, which takes the focus from the menu that asked for it.
+  useEffect(() => {
+    if (phase !== 'ok') return
+    if (document.activeElement === document.body) m.current.menu?.focus()
+    m.current.menu = null
+  }, [phase])
 
   // First open: ask about resuming when there is something to resume.
   const started = useRef(false)
@@ -220,7 +234,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     // In a room the place comes from the room, so there is nothing to resume.
     if (rm.on) { const gen = m.current.gen; started.current = true; return void rm.first().then(at => { if (gen !== m.current.gen) return /* left meanwhile */; if (at !== null) open(at); else { started.current = false; setAgain(n => n + 1) } }) }
     if (atParam !== null) { started.current = true; return void open(Number(atParam) || 0) }
-    if (cardError) { started.current = true; return fail(cardError.message) }
+    if (cardError) { started.current = true; return refuse(cardError) }
     if (!fresh) return
     started.current = true
     const w = fresh.watch
@@ -305,6 +319,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     if (!t.length) return
     const i = t.findIndex(x => x.n === m.current.subSel)
     select(i + 1 < t.length ? t[i + 1].n : i === -1 ? t[0].n : null)
+    if (m.current.pick.sub !== null) open(m.current.pos * 1000, { sub: null }) // the one in the picture goes
   }
 
   // Credits that nothing follows lead to the Up next card, so without a next title there is nothing to offer.
@@ -331,7 +346,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     const inControls = !!t.closest('.controls')
     const inBar = !!t.closest('.controls, .topbar') // the arrows move focus there
     const onButton = t instanceof HTMLButtonElement || t instanceof HTMLAnchorElement
-    switch (mediaKey(e)) {
+    switch (mediaKey(e).length === 1 ? e.key.toLowerCase() : mediaKey(e)) { // with Caps Lock too
       case 'MediaPlayPause': toggle(); return
       case 'MediaPlay': toggle(true); return
       case 'MediaPause': toggle(false); return

@@ -27,6 +27,27 @@
 ::
 +$  plan  (each @t [height=(unit @ud) audio=@ud])
 ::
+::  +order: a stable merge sort. The time of +sort grows with the square of the
+::  length when many keys are equal or in order already, and the titles of a
+::  friend can be both. So a list that can be long goes through this one.
+::
+++  order
+  |*  [l=(list) cmp=$-(^ ?)]
+  =>  .(l (homo l))
+  =/  n  (lent l)
+  |-  ^+  l
+  ?:  (lth n 2)  l
+  =/  h  (div n 2)
+  =/  a=_l  $(n h, l (scag h l))
+  =/  b=_l  $(n (sub n h), l (slag h l))
+  =/  out=_l  ~
+  |-  ^+  l
+  ?~  a  (weld (flop out) b)
+  ?~  b  (weld (flop out) a)
+  ?:  &((cmp i.b i.a) !(cmp i.a i.b))
+    $(b t.b, out [i.b out])
+  $(a t.a, out [i.a out])
+::
 ::  json, read without crashing
 ::
 ++  get
