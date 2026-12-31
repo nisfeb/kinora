@@ -4,10 +4,11 @@ The state of the bug hunt on the branch `fix/swarm`, started 2026-12-30, so that
 
 | Phase | State |
 |---|---|
-| 1. Find | 45 agents done, 85 claims. Permissions, library, playback, two modes and tests still gave new claims in round 5, so more rounds are running there |
+| 1. Find | 63 agents done. Tests round 5 is running. In every area but tests the last two rounds gave nothing new above low |
 | 2. UI and speed | done, 69 findings (U1 to U69) after merging. U1 is S5 |
-| 3. Verify | F1 to F85, all claims so far are checked: F1 to F85, G1 to G25, S1, S2, S5 and U1 to U69 |
-| 4. Fix | 12 lanes running, each in its own clone. S5 is fixed in the Vere branch `fix/swarm` |
+| 3. Verify | done for F1 to F85, G1 to G40, S1 to S5 and U1 to U69 |
+| 4. Fix | 12 lanes done, reviewed and merged. `hoon-serve` and three lanes for the leftovers (`left-client`, `left-hoon`, `left-gateway`) still run. The main branch with its new theme (`16a4190`) is merged in. Vere: 10 commits on its own `fix/swarm` |
+| 5. Check | to do: all tests, gates m1 to m10, the measurements again, two more rounds of finding |
 
 ## Speed before any fix
 
@@ -183,6 +184,21 @@ From the second hunt, in the areas that still gave new claims:
 | G23 | confirmed | low | library | Sidecar subtitles named with a full language name or a region code get no language and show as 'Track N' |
 | G24 | by design | low | library | An album with one 'feat.' track and no album-artist tag is filed under 'Various Artists' |
 | G25 | confirmed | low | library | A title that starts with a bracket loses it: '[REC]²' becomes '²' and '[REC] (2007)' keeps its year in the title |
+| G26 | confirmed | medium | tests | No-gateway app: the guard against cross-site POSTs (X-Kinora header) can be removed and the Hoon suite stays green |
+| G27 | confirmed | medium | tests | No-gateway host side: height cap for a friend, the 'whole' check and revoke-of-one-friend are unguarded |
+| G28 | confirmed | medium | tests | Mirror: dropping the cached playlists/Watch later on a `lists` fact is unguarded |
+| G29 | confirmed | low | tests | Ship.poke: 'never send a poke again when the PUT may have arrived' is unguarded |
+| G30 | confirmed | low | tests | Client player: the pagehide handler (last place and stream stop when the tab is closed) has no test |
+| G31 | confirmed | low | tests | Agent: forgetting unanswered asks (ask-ttl) is unguarded, so `asking` can grow without limit |
+| G32 | confirmed | medium | tests | Scan: a library with two folders deletes the films of a folder that vanished (unmounted drive); only the one-folder case is tested |
+| G33 | confirmed | medium | tests | Pairing codes never expire: the 10-minute limit (PAIR_MS) is unguarded |
+| G34 | confirmed | medium | tests | Host: the sweep that frees a friend's streams after 3 idle minutes is unguarded |
+| G35 | confirmed | low | tests | Hostile friend data and caps: several size and range limits have no test |
+| G36 | confirmed | medium | tests | Hidden show leaks into 'Recently added' if the show check is dropped, suite stays green |
+| G37 | confirmed | medium | tests | Room events to profiles that may not see the film are unguarded |
+| G38 | confirmed | medium | tests | Event stream limits and clean-up have no test: stream count, 64 cap, listener removal, removed device |
+| G39 | confirmed | low | tests | Browse home and detail: continue-watching limits, related items and people limit unguarded |
+| G40 | confirmed | low | tests | Art cache prune and the cool-down of a failed thumbnail are unguarded |
 
 ## Findings from using the app
 
@@ -259,3 +275,10 @@ Five people at three screen sizes, in both modes, and audits of the states, the 
 | U67 | confirmed | low | One save refetches the app twice (libraries, rooms, item, home) |
 | U68 | confirmed | low | Avatar menu offers 'Switch profile' and 'Scan all now' in SHIP mode where they do nothing useful |
 | U69 | by design | low | No hint why a title cannot be edited or two files stay two cards in SHIP mode |
+
+## Found while merging
+
+- **Menus of the player on a phone, medium, fixed in `d7d52a4`.** The theme and this branch each had a fix for the same fault, and together they moved the menus off the screen.
+- **Messages over buttons, low, fixed in `87d0398`.**
+- **Titles that differ only by a combining mark, medium, fixed in the merge `f0f251c`.** The search for duplicate titles that came with main dropped every such mark, so different Japanese or Thai titles of one year became one.
+- G36, G37, G38 and G40 were already covered by tests written before the claim. G39 has its test in the commit that guards the limits of the home and related rows.
