@@ -28,6 +28,9 @@ const steps = [`
 `, `
   CREATE INDEX IF NOT EXISTS art_tag ON art (tag);
   CREATE INDEX IF NOT EXISTS file_items_iid ON file_items (iid);
+`, `
+  CREATE TABLE titles (iid TEXT PRIMARY KEY, tmdb INTEGER, picked INTEGER NOT NULL DEFAULT 0);
+  CREATE INDEX titles_tmdb ON titles (tmdb);
 `];
 
 export function openDb(dir) {

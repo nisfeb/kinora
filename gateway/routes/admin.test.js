@@ -188,7 +188,7 @@ test('profiles: create, change, pin, remove', async () => {
   assert.deepEqual(ctx.calls[0], ['dropProfile', 'little-one']); // nothing is left of an older one
   assert.deepEqual(ctx.pokes.at(-1), { profile: { pid: 'little-one', profile: {
     name: 'Little One', color: '#aabbcc', owner: false,
-    limits: { libs: ['~fed:movies'], items: [], age: 7, unrated: false, allow: [], block: ['horror'], downloads: false, height: null, streams: null, until: null } } } });
+    limits: { libs: ['~fed:movies'], items: [], age: 7, unrated: false, allow: [], block: ['horror'], downloads: false, height: null, streams: null, until: null, folders: [] } } } });
   assert.deepEqual(ctx.calls.at(-1), ['setPin', 'little-one', '1234']);
 
   // A new profile is closed: no libraries.
@@ -201,6 +201,9 @@ test('profiles: create, change, pin, remove', async () => {
   assert.equal(put.body.name, 'Kid 2');
   assert.equal(ctx.pokes.at(-1).profile.profile.color, '#aabbcc');
   assert.equal(ctx.pokes.at(-1).profile.profile.limits.age, 10);
+  // folders too, so a page that does not know them takes none away
+  await call(routes, 'PUT', '/api/admin/profiles/kid', { body: { limits: { folders: ['aaaaaaaaaaa1', 'aaaaaaaaaaa1'] } } });
+  assert.deepEqual(ctx.pokes.at(-1).profile.profile.limits.folders, ['aaaaaaaaaaa1']);
   assert.equal(ctx.calls.length, n);
   await call(routes, 'PUT', '/api/admin/profiles/kid', { body: { pin: null } });
   assert.deepEqual(ctx.calls.at(-1), ['setPin', 'kid', null]);
@@ -227,6 +230,8 @@ test('profile fields are validated before anything happens', async () => {
     { ...ok, limits: { libs: 'all' } }, { ...ok, limits: { items: ['~fed:x'] } }, { ...ok, limits: { unrated: 1 } }, { ...ok, limits: { allow: [''] } },
     { ...ok, limits: { block: [5] } }, { ...ok, limits: { downloads: 'no' } }, { ...ok, limits: { height: -5 } }, { ...ok, limits: { streams: 101 } },
     { ...ok, limits: { until: 'soon' } },
+    { ...ok, limits: { folders: null } }, { ...ok, limits: { folders: ['aaaaaaaaaaa'] } }, { ...ok, limits: { folders: ['aaaaaaaaaaa1/'] } }, { ...ok, limits: { folders: [5] } },
+    { ...ok, limits: { folders: Array(201).fill('aaaaaaaaaaa1') } },
   ]) assert.equal((await call(routes, 'POST', '/api/admin/profiles', { body })).status, 400, JSON.stringify(body));
   assert.equal(ctx.pokes.length, n);
   assert.equal(ctx.calls.length, 0);
@@ -241,7 +246,7 @@ test('profile list shows who has a pin', async () => {
 });
 
 test('shares: set, change, preview and remove', async () => {
-  const lim = { libs: ['~fed:movies'], items: [], age: 13, unrated: false, allow: [], block: [], downloads: false, height: 720, streams: 2, until: null };
+  const lim = { libs: ['~fed:movies'], items: [], age: 13, unrated: false, allow: [], block: [], downloads: false, height: 720, streams: 2, until: null, folders: ['aaaaaaaaaaa1'] };
   const { ctx, routes } = setup({ shares: { '~pel': { limits: lim, accepted: true, comet: false, since: 5 } } });
   assert.equal((await call(routes, 'GET', '/api/admin/shares')).body[0].ship, '~pel');
   await call(routes, 'PUT', '/api/admin/shares/~pel', { body: { limits: { age: 16 } } });

@@ -42,6 +42,7 @@ export class FakeShip {
     shares: {},
     watch: {},
     lists: {}, // pid -> { later, playlists } as /lists answers it
+    folders: {}, // pid -> rows as /folders-for answers them
     rooms: {},
   };
   #server;
@@ -260,6 +261,7 @@ export class FakeShip {
       case 'profiles': return send(d.profiles);
       case 'shares': return send(d.shares);
       case 'visible': { const refs = this.#visible(seg[1]); return refs ? send({ rev: d.rev, refs }) : miss(); }
+      case 'folders-for': return d.profiles[seg[1]] ? send(d.folders[seg[1]] ?? []) : miss();
       case 'may': {
         const refs = this.#visible(seg[1]);
         const ok = refs?.includes(`${seg[2]}:${seg[3]}`);

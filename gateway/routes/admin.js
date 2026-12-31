@@ -12,6 +12,7 @@ const LREF = /^~[a-z-]+:[a-z0-9_-]+$/;
 const REF = /^~[a-z-]+:[a-z0-9]{8,32}$/;
 const IID = /^[a-z0-9]{8,32}$/;
 const ID = /^[a-z0-9-]{1,32}$/;
+const FID = /^[a-z0-9]{12}$/;
 const DEVICE = /^[A-Za-z0-9_-]{1,64}$/;
 const CODE = /^[A-Za-z0-9]{6}$/;
 const ENCODERS = ['auto', 'nvenc', 'vaapi', 'libx264'];
@@ -36,7 +37,7 @@ const own = (o, k) => Object.hasOwn(o, k);
 
 const NOTHING = {
   libs: [], items: [], age: null, unrated: false, allow: [], block: [],
-  downloads: false, height: null, streams: null, until: null,
+  downloads: false, height: null, streams: null, until: null, folders: [],
 };
 
 // Fields that are present replace those of base. Nothing else is kept.
@@ -53,6 +54,7 @@ export function limits(v, base = NOTHING) {
   if ('height' in b) o.height = orNull(b.height, (x) => nat(x, 'height', 8640));
   if ('streams' in b) o.streams = orNull(b.streams, (x) => nat(x, 'streams', 100));
   if ('until' in b) o.until = orNull(b.until, (x) => nat(x, 'until', 1e14));
+  if ('folders' in b) o.folders = list(b.folders, 'folders', 200, (s) => typeof s === 'string' && FID.test(s));
   return o;
 }
 const flag = (v, what) => {
