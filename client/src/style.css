@@ -25,7 +25,7 @@ html[data-tv] { font-size: clamp(20px, 1.25vw, 40px); --cw: clamp(10rem, 12vw, 1
 * { box-sizing: border-box; }
 body { margin: 0; font: 1rem/1.5 var(--sans); color: var(--text); background: radial-gradient(ellipse 72% 40rem at 50% 0, rgba(240, 163, 90, .09), transparent 65%), var(--bg); min-height: 100vh; -webkit-tap-highlight-color: transparent; overflow-x: hidden; }
 a { color: inherit; text-decoration: none; }
-h1, h2, h3 { font-weight: 700; margin: 0; letter-spacing: -.025em; }
+h1, h2, h3 { font-weight: 700; margin: 0; letter-spacing: -.025em; overflow-wrap: anywhere; min-width: 0; }
 h1 { font-size: clamp(1.8rem, 4vw, 3rem); line-height: 1.1; }
 h2 { font-size: 1.3rem; }
 p { margin: 0; }
@@ -169,7 +169,7 @@ main { min-height: 70vh; padding-bottom: calc(3rem + var(--bar) + var(--inv)); }
 .thumb img { width: 100%; height: 100%; object-fit: cover; }
 .playmark { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .35); opacity: 0; }
 .thumb:hover .playmark, .thumb:focus-visible .playmark, html[data-tv] .thumb:focus .playmark { opacity: 1; }
-.eptext { display: flex; flex-direction: column; gap: .15rem; min-width: 0; border-radius: .5rem; }
+.eptext { display: flex; flex-direction: column; gap: .15rem; min-width: 0; overflow-wrap: anywhere; border-radius: .5rem; }
 .eptext b { font-weight: 600; }
 .num { color: var(--accent); font-variant-numeric: tabular-nums; margin-right: .7rem; }
 .sum { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

@@ -907,3 +907,15 @@ test('invitations do not cover the last row of a page', async ({ page, mock }) =
     expect(last.y + last.height).toBeLessThanOrEqual(top)
   }).toPass({ timeout: 8000 })
 })
+
+test('a title without a space does not make a page wider than the screen', async ({ page }) => {
+  await owner(page)
+  const name = 'x'.repeat(120)
+  await page.route('**/api/history*', async r => { const res = await r.fetch(), b = await res.json(); b.forEach((c: any) => { c.item.title = name; if (c.item.show) c.item.show = name }); return r.fulfill({ response: res, json: b }) })
+  await page.route('**/api/home', async r => { const res = await r.fetch(), b = await res.json(); b.rows.forEach((x: any) => { x.title = name }); return r.fulfill({ response: res, json: b }) })
+  for (const at of ['/#/', '/#/history']) {
+    await page.goto(at)
+    await expect(page.getByText(name).first()).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), at).toBeLessThanOrEqual(page.viewportSize()!.width)
+  }
+})
