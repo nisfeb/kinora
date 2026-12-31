@@ -338,6 +338,43 @@
     (ok %nec-has-no-a1 !(has-atom (jsn w pel /x/visible-to/'~nec') '~pel:a1'))
     (ok %nobody-is-told =(~ out))
   ==
+::  a friend's film that only a group of ours hides: it is not asked for, and
+::  the child does not learn why.
+::
+++  test-a-group-on-what-we-ask-a-friend
+  =/  w  base
+  =^  l  w  (go w fed t0 [%share pel =/(l=limits:sur wide l(downloads %.n)) %.n])
+  =^  l  w  (go w pel t0 (kid wide))
+  =/  ask  |=([id=@t p=@t i=@t what=?(%play %load)] `action:sur`[%ask id p fed [%open 's1' i what '{}']])
+  =/  of  |=([w=world a=action:sur] ^-((list card) -:(need (act-at w pel t0 a))))
+  =/  b1  (ask 'q1' 'kid' 'b1' %play)
+  =/  before  (of w b1)
+  =^  l  w  (go w pel t0 [%group g1 =/(g=group:sur (grp ~['kid'] ~) g(age `13))])
+  =/  after  (of w b1)
+  ;:  weld
+    (ok %asked ?=([[@ %0 %ask *] ~] (peers before)))
+    (ok %not-asked =(~ (peers after)))
+    (ok %not-told-why =(~[[%answer 'q1' |+%missing]] (ups-c after)))
+    (ok %still-asks ?=([[@ %0 %ask *] ~] (peers (of w (ask 'q2' 'kid' 'a1' %play)))))
+    (ok %public-reason =(~[[%answer 'q3' |+(public:pol %downloads)]] (ups-c (of w (ask 'q3' 'kid' 'a1' %load)))))
+  ==
+::  the cap counts what a group opens, not what the share itself allows
+::
+++  test-the-cap-counts-what-a-group-opens
+  =/  st  music-host
+  =.  shares.st  (~(put by shares.st) pel [(old-lim shut) %.y %.n t0])
+  =/  w  (load music-world !>(st))
+  =/  w  (do w [%group g1 =/(g=group:sur (grp ~ ~[pel]) g(libs (sy ~[[fed 'music']])))])
+  =/  r  (need (run w fed pel t0 (do-watch /shelf/'~pel')))
+  =/  f  (fact-of (cards +.r [%items ~[(music-item 'tnew' %track `'al1')] ~]))
+  =/  j  (jsn w fed /x/shares)
+  ?>  ?=([%o *] j)
+  =/  one  (~(got by p.j) '~pel')
+  ?>  ?=([%o *] one)
+  ;:  weld
+    (ok %cut =(`n+'301' (~(get by p.one) 'cut')))
+    (ok %sent-whole ?=([[%0 %full *] ~] f))
+  ==
 ++  test-drop-folder-leaves-nothing
   =/  in-group=group:sur  (grp ~['kid'] ~[pel])
   =/  w
@@ -659,6 +696,7 @@
     (no %long w (tag ~[(crip (reap 101 'a'))] ~))
     (no %unknown-title w [%tag ~['a1' 'zz'] (sy ~['a']) ~])
     (no %many-titles w [%tag (reap 201 'a1') (sy ~['a']) ~])
+    (yes %the-most-titles w [%tag (reap 200 'a1') (sy ~['a']) ~])
     (ok %nothing =(~ (cards w [%tag ~ (sy ~['a']) ~])))
   ==
 ::  a tag may be what keeps a child out: for what is below a title too, and
@@ -806,9 +844,36 @@
     (ok %once-in-a-list =(~[(fr 'z1')] items:(~(got by (~(got by lists.s) 'owner')) 'p1')))
     (no %bad-id w1 [%moved 'a1' '../x'])
   ==
+::  each profile whose list or whose later changed is told, and no other. A
+::  list with nothing else in it moves as well.
+::
+++  test-moved-tells-whose-list-changed
+  =/  w
+    %+  dos  base
+    ^-  (list action:sur)
+    :~  (kid wide)  [%profile 'two' ['Two' '#112233' %.n wide]]
+        [%later 'kid' (fr 'a1') %.y]
+        [%playlist 'two' 'p1' ['P' ~[(fr 'a1')] t0]]
+        [%later 'owner' (fr 'b1') %.y]
+    ==
+  =/  us  (ups-c (cards w [%moved 'a1' 'z1']))
+  =/  s  (sav (do w [%moved 'a1' 'z1']) fed)
+  ;:  weld
+    (ok %kid ?=(^ (find ~[`update:sur`[%lists 'kid']] us)))
+    (ok %two ?=(^ (find ~[`update:sur`[%lists 'two']] us)))
+    (ok %not-owner ?=(~ (find ~[`update:sur`[%lists 'owner']] us)))
+    (ok %later =(~[(fr 'z1')] (~(got by later.s) 'kid')))
+    (ok %list =(~[(fr 'z1')] items:(~(got by (~(got by lists.s) 'two')) 'p1')))
+  ==
 ::
 ::  scries
 ::
+++  test-may-of-nobody
+  =/  w  (do base (kid wide))
+  ;:  weld
+    (ok %kid ?=(^ (peek w fed fed /x/may/kid/'~fed'/a1/play)))
+    (ok %nobody ?=(~ (peek w fed fed /x/may/nobody/'~fed'/a1/play)))
+  ==
 ++  test-access-scry
   =/  g=group:sur  (grp ~['kid'] ~[pel])
   =/  w
