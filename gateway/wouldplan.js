@@ -1,7 +1,7 @@
-import { fail, obj } from './browse.js';
-import { profileOf, shareOf, shipOf } from './admin.js';
-import { filing, folderAction } from './folders.js';
-import { groupId, known, newGroup, shape } from './groups.js';
+import { fail, obj } from './routes/browse.js';
+import { profileOf, shareOf, shipOf } from './routes/admin.js';
+import { filing, folderAction } from './routes/folders.js';
+import { groupId, known, newGroup, shape } from './routes/groups.js';
 
 const bad = (m) => fail(400, 'bad-request', m);
 const MAX_ACTIONS = 20;

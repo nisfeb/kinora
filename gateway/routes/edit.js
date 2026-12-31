@@ -2,7 +2,7 @@
 // so no scan and no search can overwrite it. A missing key keeps what is stored, and null undoes a field.
 import { sortKey } from '../scan.js';
 import { core, fail, guard, obj, poke } from './browse.js';
-import { planActions } from './wouldplan.js';
+import { planActions } from '../wouldplan.js';
 
 const IID = /^[a-z0-9]{8,32}$/;
 const JOBS = ['actor', 'director', 'writer', 'artist'];

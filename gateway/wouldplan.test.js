@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { call, item, makeCtx } from '../routes-testkit.js';
-import edit from './edit.js';
+import { call, item, makeCtx } from './routes-testkit.js';
+import edit from './routes/edit.js';
 
 const F = (n) => 'f'.repeat(11) + n;
 const G = (n) => 'g'.repeat(11) + n;
