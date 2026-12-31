@@ -167,6 +167,12 @@ test.describe('profiles', () => {
     expect(await unnamed(page)).toEqual([])
   })
 
+  // They shared one list, which grew with each mock until the gateway refused it, so a late test failed.
+  test('each mock gateway starts with its own folders for a profile', async ({ page }) => {
+    const all = await (await page.request.get('/api/admin/profiles')).json()
+    expect(all.map((p: any) => p.limits.folders)).toEqual([[], ['cozyfolder01'], ['cozyfolder01']])
+  })
+
   test('a tap answers within 400 ms even when the gateway is slow', async ({ page }) => {
     await page.route('**/api/admin/profiles/guest', async r => { if (r.request().method() === 'PUT') await new Promise(f => setTimeout(f, 1500)); await r.continue() })
     await go(page, 'profiles')
