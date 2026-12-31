@@ -864,11 +864,12 @@ export class Scanner extends EventEmitter {
       down ||= get === null;
       return (get && get(iid)) || null;
     };
-    // An item that never came to the ship is as new as one just made, since nobody saw it. So is one without its parent.
+    // An item that never came to the ship is as new as one just made, since nobody saw it. So is one with a parent, or a
+    // parent of that, which is not there: settle hides a show so while its seasons and episodes are there.
     const fresh = (iid) => {
       if (!known.has(iid) || this.#have(lid) === null) return !prev.get(iid);
-      const i = now(iid);
-      return !i || (i.parent != null && !now(i.parent));
+      for (let i = now(iid); i; i = now(i.parent)) if (i.parent == null) return false;
+      return true;
     };
     const { items, art, links, wants, likes = {}, eps = {}, gone, ids: byKey, blind, shared = {} } = await this.#build(lid, lib.kind, roots, rows, dirs, since, known, now, fresh);
     down ||= blind; // what the owner set is not known, so all episodes stay as they are

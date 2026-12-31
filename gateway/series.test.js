@@ -990,6 +990,24 @@ test('a hidden file that joins an episode which still waits for its show stays h
   assert.deepEqual(s.items.get(at(s, to)[0]).labels, ['adult']);
 });
 
+test('a hidden file that joins an episode of a show that nobody sees for now stays hidden', async (t) => {
+  const s = setup(t), was = 'Amber Harbor (2008) - S01E02.mkv', first = 'Hollow Crown (2008) - S01E01.mkv', to = 'Hollow Crown (2008)/Hollow Crown - S01E01.mkv';
+  s.put(was);
+  s.put(first);
+  await twice(s);
+  s.edit(at(s, was)[0], { labels: ['adult'] });
+  // its season is there, but the show was sent below a parent that is not, as settle does while the limits change
+  const show = s.of('show').find((i) => i.title === 'Hollow Crown').id;
+  s.raw.set(show, { ...s.raw.get(show), parent: '0'.repeat(16) });
+  s.edit(show);
+  s.db.prepare("UPDATE pushed SET hash = '' WHERE iid = ?").run(show);
+  s.move(was, to);
+  await twice(s);
+  assert.deepEqual(at(s, to), at(s, first));
+  assert.equal(s.items.get(show).parent, null);
+  assert.deepEqual(s.items.get(at(s, to)[0]).labels, ['adult']);
+});
+
 test('a start reads the disk only when the owner changed a limit meanwhile, and what two items share needs no disk', async (t) => {
   for (const disk of ['there', 'away']) for (const how of ['start', 'scan']) {
     const { s, main, second } = await other(t), [a, b] = [main, second].map((f) => at(s, f)[0]);
