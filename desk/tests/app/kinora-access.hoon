@@ -656,6 +656,13 @@
   =/  w  (dos base ~[[%share pel (lims ~ `end) %.n] [%group g1 (grp ~ ~[pel])]])
   =^  l  w  (fan fed (add t0 ~h2) (run w fed fed (add t0 ~h2) (do-arvo /until/'~pel' [%behn %wake ~])))
   (ok %out =(~ ships:(~(got by groups:(sav w fed)) g1)))
+::  the owner takes a share back after its end, before the timer has fired
+::
+++  test-unshare-after-the-end
+  =/  past  (sub t0 ~h1)
+  =/  w  (dos base ~[[%share pel (lims ~ `past) %.n] [%group g1 (grp ~ ~[pel])]])
+  =/  s  (sav (do w [%unshare pel]) fed)
+  (ok %out &(=(~ shares.s) =(~ ships:(~(got by groups.s) g1))))
 ++  test-drop-library-leaves-no-old-id
   =/  g=group:sur  (grp ~['kid'] ~)
   =/  w

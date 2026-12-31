@@ -334,7 +334,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
       const pid = dev.profile
       if (/^\/api\/(folders(\/|$)|admin\/(groups|access)(\/|$))/.test(p) || (p === '/api/admin/would' && body?.actions !== undefined)) {
         const owner = dev.owner && !!profiles.find(x => x.id === pid)?.owner
-        return access.call(method, p, q, body, { pid, owner }).then(r => r === undefined ? fail(res, 404, 'missing', 'Not found.') : send(res, 200, r), e => { if (!e.status) throw e; fail(res, e.status, e.error, e.message) })
+        return access.call(method, p, q, body, { pid, owner }).then(r => r === undefined ? fail(res, 404, 'missing', 'Not found.') : send(res, 200, r), e => { if (!e.status) throw e; send(res, e.status, { error: e.error, message: e.message, refs: e.refs }) })
       }
       if (p.startsWith('/api/admin/')) {
         if (!dev.owner || !profiles.find(x => x.id === pid)?.owner) return fail(res, 403, 'forbidden', 'Only the owner can do that.')

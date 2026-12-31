@@ -101,8 +101,8 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
       <Invites rooms={rooms} owner={isOwner} ship={me.ship} reload={reloadRooms} />
       <main id="main" tabIndex={-1} key={r.key.split('?')[0]}>
         {top === '' ? <Home rooms={rooms} owner={isOwner} /> :
-          top === 'lib' ? <LibraryPage key={r.path[1]} ref0={r.path[1]} q={r.q} /> :
-          top === 'all' ? <LibraryPage key="all" ref0="" q={r.q} /> :
+          top === 'lib' ? <LibraryPage key={r.path[1]} ref0={r.path[1]} q={r.q} owner={isOwner} /> :
+          top === 'all' ? <LibraryPage key="all" ref0="" q={r.q} owner={isOwner} /> :
           top === 'later' ? <LaterPage /> :
           top === 'history' ? <HistoryPage /> :
           top === 'playlists' ? <PlaylistsPage /> :
@@ -110,7 +110,7 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
           top === 'i' ? <ItemPage key={r.path[1]} ref0={r.path[1]} owner={isOwner} /> :
           top === 'folders' ? <FoldersPage key={r.path[1] ?? ''} fid={r.path[1]} q={r.q} owner={isOwner && !SHIP} /> :
           top === 'owner' && isOwner ? <OwnerRoute me={me} /> :
-          top === 'search' ? <Search q={r.q} /> :
+          top === 'search' ? <Search q={r.q} owner={isOwner} /> :
           top === 'p' ? <Person name={r.path[1]} /> :
           <section class="gate"><h1>Nothing here</h1><a class="btn primary" href="#/">Go home</a></section>}
       </main>

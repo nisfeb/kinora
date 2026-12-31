@@ -163,3 +163,11 @@ test('a show is never split from its episodes, a part that fails fails the whole
   return;
   void ctx; void routes; void seen;
 });
+
+test('a title that is gone is named in the refusal, so the caller can leave it out and ask again', async () => {
+  const { routes, seen, ref } = setup();
+  const r = await would(routes, [{ 'folder-items': { fid: F('a'), add: [ref(0), '~fed:gonegone1', '~fed:gonegone2'], del: [] } }]);
+  assert.equal(r.status, 404);
+  assert.deepEqual(r.refs, ['~fed:gonegone1', '~fed:gonegone2']);
+  assert.equal(seen.length, 0, 'nothing was asked of the ship');
+});

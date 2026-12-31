@@ -63,7 +63,8 @@ export const filing = async (b, fs, fid, vis, ix) => {
   if (add.length) {
     const x = await ix();
     // a title that does not exist and one that may not be filed look the same
-    for (const r of add) if (!vis.has(r) || !x.byRef.has(r)) throw fail(404, 'missing', 'A title is not here.');
+    const gone = add.filter((r) => !vis.has(r) || !x.byRef.has(r));
+    if (gone.length) throw Object.assign(fail(404, 'missing', 'A title is not here.'), { refs: gone });
     if (add.some((r) => !KINDS.includes(x.byRef.get(r).kind))) throw bad('Only films, shows, artists and albums go in a folder.');
     const have = new Set(fs[fid].items);
     if (have.size + add.filter((r) => !have.has(r)).length - del.filter((r) => have.has(r) && !add.includes(r)).length > MAX.items) throw fail(409, 'full', 'A folder holds 5,000 titles at most.');

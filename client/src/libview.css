@@ -1,22 +1,28 @@
 /* Poster sizes for every grid, and the list view of a library (libview.tsx).
    "html" is there to win over style.css, which is loaded later. */
-:root { --gw: var(--cw); --gcap: 2.5rem; --ggap: .7rem; }
+:root { --gw: var(--cw); --gcap: 2.5rem; --ggap: .7rem; --gmin: 4.5rem; }
+/* A TV is seen from across the room, so the title keeps its size and gets one line. */
+html[data-tv] { --gcap: 1.8rem; --ggap: .6rem; --gmin: 4rem; }
 /* Small: a third of the screen under the header, the title and the tools, less the caption and the gap.
    --libtop is the measured height of the title and the tools, which may wrap (useBarHeight). The 5.5rem are the
    header and the space around. A change of those needs a change here, and tests/libview.spec.ts tells.
-   Under 4.5rem a poster says nothing, so a very low window gets fewer rows. */
-html:not([data-tv]):is([data-view="small"], [data-view="list"]) .grid {
-  --gw: clamp(4.5rem, ((100vh - var(--libtop, 2.75rem) - 5.5rem - 2 * var(--ggap)) / 3 - var(--gcap)) * 2 / 3, 11rem);
+   Under --gmin a poster says nothing, so a very low window gets fewer rows. */
+html:is([data-view="small"], [data-view="list"]) .grid {
+  --gw: clamp(var(--gmin), ((100vh - var(--libtop, 2.75rem) - 5.5rem - 2 * var(--ggap)) / 3 - var(--gcap)) * 2 / 3, 11rem);
 }
 html[data-view="large"] { --gw: calc(var(--cw) * 1.35); }
-/* A TV is seen from across the room: the captions keep their size, so two rows fit and not three. */
-html[data-tv][data-view="small"], html[data-tv][data-view="list"] { --gw: 8.2rem; }
 html .grid { grid-template-columns: repeat(auto-fill, minmax(var(--gw), 1fr)); }
 /* no stretching here: a wider poster is also a taller one */
 html:is([data-view="small"], [data-view="list"]) .grid { grid-template-columns: repeat(auto-fill, var(--gw)); justify-content: space-between; }
-html:not([data-tv]):is([data-view="small"], [data-view="list"]) .grid { gap: var(--ggap); padding-top: .2rem; }
-html:not([data-tv]):is([data-view="small"], [data-view="list"]) .grid .cap { height: var(--gcap); padding-top: .3rem; font-size: .82rem; line-height: 1.3; }
-html:not([data-tv]):is([data-view="small"], [data-view="list"]) .grid .cap small { font-size: .75rem; }
+html:is([data-view="small"], [data-view="list"]) .grid { gap: var(--ggap); padding-top: .2rem; }
+html:is([data-view="small"], [data-view="list"]) .grid .cap { height: var(--gcap); padding-top: .3rem; font-size: .82rem; line-height: 1.3; }
+html:is([data-view="small"], [data-view="list"]) .grid .cap small { font-size: .75rem; }
+/* On a TV the card with the focus shows the whole title and the year. They grow up over its own poster, so nothing moves. */
+html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .card { position: relative; padding-bottom: var(--gcap); }
+html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .cap { position: absolute; inset: auto 0 0; height: auto; min-height: var(--gcap); padding-bottom: .1rem; font-size: 1rem; }
+html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .card:not(:focus) .cap small { display: none; }
+html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .card:focus .cap { background: var(--bg); font-size: .92rem; }
+html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .card:focus .cap b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; white-space: normal; overflow-wrap: anywhere; }
 html:is([data-view="small"], [data-view="list"]) .grid .tc { padding: 10%; }
 html:is([data-view="small"], [data-view="list"]) .grid .tc-t { font-size: .85rem; overflow: hidden; }
 html:is([data-view="small"], [data-view="list"]) .grid .tc-y { font-size: .7rem; }
@@ -27,6 +33,13 @@ html:is([data-view="small"], [data-view="list"]) .grid .tc-y { font-size: .7rem;
 .library .head { margin: 0; }
 .library .head h1 { font-size: 1.7rem; }
 .library .bar-tools { margin: 0; gap: .5rem; }
+
+/* A TV of 720 lines has type that is large for its width, so its tools are made to fit on the line of the title. */
+@media (max-width: 1600px) {
+  html[data-tv] .libtop { column-gap: .8rem; }
+  html[data-tv] .library .bar-tools { gap: .3rem; }
+  html[data-tv] .library .bar-tools .btn { min-height: 2.4rem; padding: .3rem .6rem; font-size: .9rem; }
+}
 
 @media (max-width: 700px) {
   html:not([data-tv]):is([data-view="small"], [data-view="list"]) .grid { --gw: calc((100% - 2 * var(--ggap)) / 3); }

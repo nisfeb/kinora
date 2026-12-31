@@ -1,8 +1,8 @@
 import '../folders.css'
 import './owner.css'
 import { useEffect, useState } from 'preact/hooks'
-import { api, Card, forget } from '../api'
-import { Folder, tree, useFolders } from '../folders'
+import { api, ApiError, Card, forget } from '../api'
+import { Folder, OnFiled, tree, useFolders } from '../folders'
 import { Icon, Menu, toast } from '../ui'
 import { Act, Answer, lines, loadNames, loadView } from './would'
 import { lifted, View } from './lifted'
@@ -34,11 +34,19 @@ const LATE = 120000
 // Null when the ship cannot say, whatever the reason, and never an empty list for that.
 export async function whoOpens(acts: Act[]): Promise<string[] | null> {
   const slow = new Promise<null>(r => setTimeout(() => r(null), LATE))
+  const ask = (a: Act[]) => adm<Answer>('/would', 'POST', { actions: a }).catch(async (e) => {
+    // A title that has gone is named by the ship and left out, and the owner is asked about the rest. Any other failure cannot be told.
+    const bad = new Set(e instanceof ApiError && e.code === 'missing' ? e.refs : [])
+    if (!bad.size) throw e
+    const rest = acts.map(x => 'folder-items' in x ? { 'folder-items': { ...x['folder-items'], add: x['folder-items'].add.filter(r => !bad.has(r)) } } : x)
+      .filter(x => !('folder-items' in x) || x['folder-items'].add.length || x['folder-items'].del.length)
+    return rest.length ? adm<Answer>('/would', 'POST', { actions: rest }) : null
+  })
   try {
-    const got = await Promise.race([Promise.all([adm<Answer>('/would', 'POST', { actions: acts }), loadNames(), loadView()]), slow])
+    const got = await Promise.race([Promise.all([ask(acts), loadNames(), loadView()]), slow])
     if (!got) return null
     const [answer, names, view] = got
-    return [...lines(answer, names, 'gain'), ...lifted(view, acts)]
+    return [...(answer ? lines(answer, names, 'gain') : []), ...lifted(view, acts)]
   } catch { return null }
 }
 
@@ -54,23 +62,25 @@ function Checking({ since }: { since: number }) {
 export function useOpens() {
   const [p, set] = useState<{ lines: string[] | null; go: () => void; no: () => void; yes: string } | null>(null)
   const [since, setSince] = useState<number | null>(null)
+  const [err, setErr] = useState('') // a failure after yes, which the caller's own form does not hear of
   return {
     async guard(acts: Act[], go: () => Promise<unknown>, yes: string) {
+      setErr('')
       // The button that asked goes disabled while the question is on its way, which drops focus. The question hands it back when it closes.
       const from = document.activeElement as HTMLElement | null
       const back = () => { set(null); setTimeout(() => { if (from?.isConnected) { from.focus({ preventScroll: true }); from.scrollIntoView({ block: 'nearest' }) } }) }
-      const fail = (e: Error) => toast(e?.message || 'Could not do that. Try again.')
+      const fail = (e: Error) => { const m = e?.message || 'Could not do that. Try again.'; toast(m); setErr(m) }
       // After the owner says yes the question is asked again. If it now opens more than was shown, or cannot be answered, the owner is asked again, so a change made elsewhere in between does not go through unseen.
       // An owner who already said yes to "cannot tell" is not asked twice for that.
       const ask = (shown: string[] | null) => set({
         lines: shown, yes, no: back,
-        go: () => { set(null); setSince(Date.now()); (shown === null ? Promise.resolve(shown) : whoOpens(acts)).finally(() => setSince(null)).then(now => (shown === null || (now && now.every(l => shown.includes(l)))) ? (back(), go()) : ask(now)).then(undefined, fail) },
+        go: () => { set(null); setErr(''); setSince(Date.now()); (shown === null ? Promise.resolve(shown) : whoOpens(acts)).finally(() => setSince(null)).then(now => (shown === null || (now && now.every(l => shown.includes(l)))) ? (back(), go()) : ask(now)).then(undefined, fail) },
       })
       setSince(Date.now())
       const first = await whoOpens(acts).finally(() => setSince(null))
       if (first === null || first.length) ask(first); else await go()
     },
-    node: <>{since !== null && <Checking since={since} />}{p && <Opens lines={p.lines} yes={p.yes} onYes={p.go} onNo={p.no} />}</>,
+    node: <><Fail err={err} />{since !== null && <Checking since={since} />}{p && <Opens lines={p.lines} yes={p.yes} onYes={p.go} onNo={p.no} />}</>,
   }
 }
 
@@ -165,7 +175,22 @@ export function DeleteFolder({ list, folder, onClose, done }: { list: Folder[]; 
 }
 
 // Files or takes out titles. A partial answer means some went in, so lists are stale, and the message names the titles.
-const file = (fid: string, body: { add?: string[]; del?: string[] }) => api(`/api/folders/${fid}/items`, { method: 'POST', body }).catch(e => { if (e?.code === 'partial') forget(); throw e })
+// Titles that have gone since they were chosen must not stop the others, so those are sent again without them. Gives the refs that were left out, and a failure has them too.
+async function file(fid: string, body: { add?: string[]; del?: string[] }) {
+  const gone: string[] = []
+  for (;;) {
+    try { await api(`/api/folders/${fid}/items`, { method: 'POST', body }); return gone }
+    catch (e) {
+      if (!(e instanceof ApiError)) throw e
+      if (e.code === 'partial') forget()
+      const bad = new Set(e.refs), had = body.add ?? [], add = had.filter(r => !bad.has(r))
+      gone.push(...had.filter(r => bad.has(r)))
+      if (!add.length || add.length === had.length) { e.refs = gone; throw e }
+      body = { ...body, add }
+    }
+  }
+}
+const left = (n: number) => n ? ` ${n} ${n === 1 ? 'title is' : 'titles are'} gone and left out.` : ''
 
 const KINDS = ['movie', 'show', 'artist', 'album']
 
@@ -186,7 +211,7 @@ export function AddTitles({ folder, onClose }: { folder: Folder; onClose: () => 
   const flip = (c: Card) => setChosen(on(c) ? chosen.filter(x => x.ref !== c.ref) : [...chosen, c])
   const refs = chosen.map(c => c.ref)
   const add = () => run(async () => {
-    const go = async () => { await file(folder.fid, { add: refs }); forget(); toast(`Added ${refs.length} title${refs.length === 1 ? '' : 's'} to ${folder.name}.`); onClose() }
+    const go = async () => { const gone = (await file(folder.fid, { add: refs })).length, n = refs.length - gone; forget(); toast(`Added ${n} title${n === 1 ? '' : 's'} to ${folder.name}.` + left(gone)); onClose() }
     await opens.guard([{ 'folder-items': { fid: folder.fid, add: refs, del: [] } }], go, 'Add them anyway')
   })
   return (
@@ -212,15 +237,16 @@ export function AddTitles({ folder, onClose }: { folder: Folder; onClose: () => 
 }
 
 // One title, or a selection, into any folder. For one title each folder is a switch, so it can come out again too.
-export function AddToFolderDialog({ refs, onClose }: { refs: string[]; onClose: () => void }) {
+export function AddToFolderDialog({ refs, onResult, onClose }: { refs: string[]; onResult?: OnFiled; onClose: () => void }) {
   const one = refs.length === 1
   const { data, error, reload } = useFolders(one ? refs[0] : undefined)
   const { busy, run, err } = useAct()
   const opens = useOpens()
   const [name, setName] = useState('')
   const [made, setMade] = useState<{ name: string; fid: string } | null>(null) // a folder made before a failed filing is used again, not made twice
+  const send = (f: { fid: string; name: string }, body: { add?: string[]; del?: string[] }) => file(f.fid, body).then(gone => { onResult?.(f, '', gone); return left(gone.length) }, e => { onResult?.(f, e.message, e.refs); throw e })
   const put = (f: Folder, add: boolean) => { const el = document.activeElement as HTMLElement | null; return run(async () => {
-    const go = async () => { await file(f.fid, add ? { add: refs } : { del: refs }); forget(); reload(); toast(add ? `Added to ${f.name}.` : `Taken out of ${f.name}.`) }
+    const go = async () => { const out = await send(f, add ? { add: refs } : { del: refs }); forget(); reload(); toast(add ? `Added to ${f.name}.${out}` : `Taken out of ${f.name}.`) }
     if (!add) return go()
     await opens.guard([{ 'folder-items': { fid: f.fid, add: refs, del: [] } }], go, 'Add it anyway')
   }).then(() => { reload(); setTimeout(() => { if (el?.isConnected && el !== document.activeElement) el.focus({ preventScroll: true }) }, 50) }) } // the switch is off while it works, which drops the focus
@@ -230,8 +256,8 @@ export function AddToFolderDialog({ refs, onClose }: { refs: string[]; onClose: 
       const n = name.trim()
       let fid = made?.name === n ? made.fid : ''
       if (!fid) { fid = (await api<{ fid: string }>('/api/folders', { method: 'POST', body: { name: n, parent: null } })).fid; setMade({ name: n, fid }); forget(); reload() }
-      await file(fid, { add: refs })
-      forget(); reload(); setName(''); setMade(null); toast(`Made ${n} and added to it.`)
+      const out = await send({ fid, name: n }, { add: refs })
+      forget(); reload(); setName(''); setMade(null); toast(`Made ${n} and added to it.${out}`)
     })
   }
   const rows = tree(data ?? [])
