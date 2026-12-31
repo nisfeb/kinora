@@ -4,11 +4,20 @@ The state of the bug hunt on the branch `fix/swarm`, started 2026-12-30, so that
 
 | Phase | State |
 |---|---|
-| 1. Find | 63 agents done. Tests round 5 is running. In every area but tests the last two rounds gave nothing new above low |
+| 1. Find | done. 63 agents, then 33 more over the merged fixes (H1 to H24), then a last run over the newest commits (`.git/swarm/find4.js`) |
 | 2. UI and speed | done, 69 findings (U1 to U69) after merging. U1 is S5 |
-| 3. Verify | done for F1 to F85, G1 to G40, S1 to S5 and U1 to U69 |
-| 4. Fix | 12 lanes done, reviewed and merged. `hoon-serve` and three lanes for the leftovers (`left-client`, `left-hoon`, `left-gateway`) still run. The main branch with its new theme (`16a4190`) is merged in. Vere: 10 commits on its own `fix/swarm` |
-| 5. Check | to do: all tests, gates m1 to m10, the measurements again, two more rounds of finding |
+| 3. Verify | done |
+| 4. Fix | done but for what the last run finds. Every confirmed finding has a commit, except those under "Still open". Vere: 11 commits on its own `fix/swarm` |
+| 5. Check | gates, all tests and the measurements on the final head |
+
+## Still open
+
+- **F24, low.** An encoder outlives a Vere that was killed, and writes on until the film ends. The driver would have to find its old children at the start.
+- **F34, low.** A friend who opens a film of a ship with no films and no gateway waits for the timeout.
+- **F40, medium.** Without the gateway an MKV is converted in full. The media driver would have to learn to copy streams. It is in KNOWN.md.
+- **F9.** Changing between the two modes starts the library over. It is in KNOWN.md.
+- **F52, withdrawn.** The fix shut out guests (gate m10), so it was taken back. A later round showed that the open watch could hear the answers for the owner (K1). Now such an answer is held back, and only one watch of a stranger stays.
+- **U14, U45, U54.** New features, listed for the owner and not built.
 
 ## Speed before any fix
 
@@ -62,7 +71,7 @@ Without the gateway, on a real test ship with a few titles, measured by hand on 
 
 ## Claims from the finders
 
-Each claim was checked by an agent that did not make it, and the ones marked high by three. The severity is the checker's. Still to fix unless a commit names the id.
+Each claim was checked by an agent that did not make it, and the ones marked high by three. The severity is the checker's.
 
 | Id | Verdict | Severity | Area | Claim |
 |---|---|---|---|---|
@@ -128,7 +137,7 @@ Each claim was checked by an agent that did not make it, and the ones marked hig
 | F47 | confirmed | low | media-driver | Files and folders with names that are not valid UTF-8 are dropped from folder listings without a word |
 | F48 | confirmed | low | media-driver | A folder with more than 2000 entries is cut at a random subset, and the cap counts posters and subtitles |
 | F49 | confirmed | low | two-modes | A gateway host starts a real encode for a no-gateway friend's play, which the friend then throws away |
-| F52 | confirmed | low | hoon-agents | Any ship can open subscriptions on kinora-web at no cost |
+| F52 | withdrawn | low | hoon-agents | Any ship can open subscriptions on kinora-web at no cost |
 | F53 | confirmed | low | hoon-agents | Scan error blames the media driver when a Vere restart or driver failure cancelled the request |
 | F55 | confirmed | low | playback | A direct play whose first file request fails shows a spinner for ever and no error |
 | F57 | confirmed | low | media-driver | Two failed ffmpeg runs make a conversion token return 502 for every piece that is not on disk, for the rest of its life |
@@ -282,3 +291,34 @@ Five people at three screen sizes, in both modes, and audits of the states, the 
 - **Messages over buttons, low, fixed in `87d0398`.**
 - **Titles that differ only by a combining mark, medium, fixed in the merge `f0f251c`.** The search for duplicate titles that came with main dropped every such mark, so different Japanese or Thai titles of one year became one.
 - G36, G37, G38 and G40 were already covered by tests written before the claim. G39 has its test in the commit that guards the limits of the home and related rows.
+
+## Found in the last rounds, over the merged fixes
+
+Finders read and ran the merged fixes together. Those marked `low` without a verdict were read and fixed by hand.
+
+| Id | Verdict | Severity | Area | Claim |
+|---|---|---|---|---|
+| H1 | confirmed | low | agents | A Vere without the media driver now says 'the driver did not answer, try again', so the no-media explanation never shows |
+| H2 | refuted | low | driver | Re-link now does realpath/stat of old target and media folders while holding pin.lock, so a hung mount can freeze the ship |
+| H3 | confirmed | medium | gateway | Copy that falls back to transcode (no keyframes, or GOP over 20 s) is encoded at full source size, ignoring the screen height |
+| H4 |  | low | driver | A kept link is judged by file size alone, so a changed old file keeps a broken link in place of a good copy |
+| H5 | confirmed | low | pages | Fixed invitation banners cover the foot of every page, and a non-owner profile cannot hide them |
+| H6 | confirmed | medium | player | Changing the version keeps the old file's text-subtitle number, so another language can show |
+| H7 |  | low | player | A film that is gone shows 'Try again' as the primary button in the player's error dialog |
+| H8 | confirmed | low | scan | Subtitle matching in subsFor is quadratic per folder and about 3.4 times slower than before |
+| H9 |  | low | scan | Artists (and albums) that the id-keeping fix should separate stay merged after the upgrade, and the name flips |
+| H10 |  | low | scan | Upgrade changes the ids of unnumbered episodes whose file name has a bare year |
+| H11 |  | low | scan | Merged duplicate films keep the arbitrary alphabetical winner, so 'The Matrix' with two files is replaced by 'Matrix' from a scene name |
+| H12 |  | low | gateway | Removing a device does not release its open HLS sessions or their transcode and friend-stream slots until the idle sweep |
+| H13 | confirmed | medium | agents | Search ranking re-sorts an already sorted list, so a common query on a large catalog freezes the ship |
+| H14 |  | low | pages | Share form: typing a stream limit above 100 (or 0) empties the field |
+| H15 |  | low | pages | Shelf titles on Home have no wrap rule, so a long unbroken title widens the whole page on a phone |
+| H16 | confirmed | high | player | A damaged video segment makes the player retry for ever (about 50 requests a second) and never show an error |
+| H17 |  | low | player | Hotkeys do nothing with Caps Lock or Shift held (K, M, F, C, N, S, J, L, P) |
+| H18 |  | low | player | The C key turns on a text subtitle while a burned-in image subtitle is on, so two subtitles show at once |
+| H19 | confirmed | medium | scan | Merged season-folder shows keep a season name as title and take their id from the surviving season folder |
+| H20 |  | low | scan | Sidecar subtitle language is lost for films whose name has a capital dotted I (Turkish names) |
+| H21 |  | low | player | A short error on the first room beat drops the viewer out of the room for good |
+| H22 | confirmed | medium | scan | A show library with a grouping folder (Kids/Bluey/Season 1/...) makes one show named after the grouping folder |
+| H23 | confirmed | low | agents | Deleting a library is quadratic: one free per film, each scanning every remaining film (left behind when scan-end was fixed) |
+| H24 | confirmed | low | agents | One unreadable folder or one non-text file name stops all pruning in the library, so deleted and renamed films stay for ever |

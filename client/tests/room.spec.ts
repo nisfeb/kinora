@@ -462,6 +462,17 @@ pageTest.describe('watching together', () => {
     pageExpect(await page.getByText('The room has ended').count()).toBe(0)
   })
 
+  pageTest('a short error while joining does not put us out of the room', async ({ page }) => {
+    const id = await mkRoom(page)
+    let n = 0
+    await page.route('**/api/rooms/**/beat', r => r.request().postDataJSON().act === 'leave' || n++ > 1 ? r.continue() : r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable","message":"Not now."}' }))
+    await page.goto('/#/')
+    await page.goto(join('~fed', id, '~fed:vesper'))
+    await pageExpect.poll(() => n).toBeGreaterThan(2)
+    await pageExpect.poll(() => time(page)).toBeGreaterThan(0.5)
+    await pageExpect(page).toHaveURL(/room=/)
+  })
+
   pageTest('a room that ends under us lets the film go on', async ({ page, mock }) => {
     const id = await mkRoom(page)
     await lone(page)
