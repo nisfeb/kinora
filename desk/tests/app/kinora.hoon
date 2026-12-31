@@ -2289,11 +2289,21 @@
   =/  f  |=([s=ship x=@t] (turn (g-shape x) |=([id=@t *] [s id])))
   (weld (f fed 'f') (f pel 'p'))
 ++  g-ref  |=([sd=@ k=@] (pick sd k g-refs))
+::  only a movie or a show can be filed
+::
+++  g-frefs
+  ^-  (list ref:sur)
+  =/  f
+    |=  [s=ship x=@t]
+    ^-  (list ref:sur)
+    (murn (g-shape x) |=([id=@t par=(unit @t) kind=kind:sur] ?.(?=(?(%show %movie) kind) ~ `[s id])))
+  (weld (f fed 'f') (f pel 'p'))
+++  g-fref  |=([sd=@ k=@] (pick sd k g-frefs))
 ++  g-fids  ^-  (list @t)  ~[fold-a fold-b fold-c]
 ++  g-rt
   |=  [sd=@ k=@]
   ^-  @t
-  =/  r=ref:sur  (g-ref sd k)
+  =/  r=ref:sur  (g-fref sd k)
   (rap 3 (scot %p ship.r) ':' iid.r ~)
 ++  g-id
   |=  [sd=@ k=@]
@@ -2313,7 +2323,7 @@
   =/  l=limits:sur  no-limits:pol
   %=  l
     libs     ?:  (lth (pk sd k 10) 6)  ~
-             `(sy ~[[fed 'movies'] [pel 'tv'] [fed 'tv']])
+             (pick sd (add k 8) `(list (unit (set lref:sur)))`~[`(sy ~[[fed 'movies'] [pel 'movies']]) `(sy ~[[fed 'tv']]) `(sy ~[[pel 'tv']]) `~])
     items    (silt (turn `(list @)`~[0 1] |=(n=@ ?:(=(0 (pk sd (add k n) 3)) (g-ref sd (add k n)) (g-ref sd (add k 9))))))
     age      (pick sd (add k 2) `(list (unit @ud))`~[~ `0 `8 `13 `17])
     unrated  =(0 (pk sd (add k 3) 2))
@@ -2372,7 +2382,7 @@
       ^-  world
       %^  try-all  w  who
       %+  turn  (scag n `(list @)`~[0 1 2 3 4 5 6 7])
-      |=(j=@ [%folder-items f ~[(g-ref sd (add k (add (mul j 7) (mug f))))] ~])
+      |=(j=@ [%folder-items f ~[(g-fref sd (add k (add (mul j 7) (mug f))))] ~])
     =.  w  (file w fold-a 5)
     =.  w  (file w fold-b 6)
     (file w fold-c 3)
@@ -2464,6 +2474,10 @@
       %9
     (rap 3 '{"drop-library":{"lid":"' (pick sd (add k 18) `(list @t)`~['tv' 'movies']) '"}}' ~)
   ::
+      %11
+    =/  of  |=(m=@ ^-(@t (rap 3 '"' (scot %p other) ':' id:(snag (pk sd (add k m) 2) (g-shape ?:(=(other fed) 'f' 'p'))) '"' ~)))
+    (rap 3 '{"folder-items":{"fid":"' (g-fid sd k) '","add":[' (of 1) ',' (of 2) '],"del":[' (of 3) ']}}' ~)
+  ::
       %10
     (rap 3 '{"unshare":{"ship":"' (scot %p other) '"}}' ~)
   ==
@@ -2475,9 +2489,9 @@
   ^-  @t
   =/  n  +((pk sd k 3))
   =/  kinds=(list @ud)
-    ?:  =(0 style)  ~[0 1 0 3 0 2]
+    ?:  =(0 style)  ~[0 11 1 11 0 3 11 2]
     ?:  =(1 style)  ~[1 2 3]
-    ~[0 1 2 3 4 5 6 7 8 9 10 0 4 5]
+    ~[0 1 2 3 4 5 6 7 8 9 10 0 4 5 11 11]
   =/  one
     |=  j=@
     (g-act sd (add (mul k 977) (mul j 13)) who other (pick sd (add k j) kinds))
