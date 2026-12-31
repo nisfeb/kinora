@@ -841,6 +841,13 @@ test.describe('[U53] the layout item', () => {
       await expect(page.getByRole('menuitem', { name: 'Watchlist' })).toBeVisible()
       await expect(page.getByRole('menuitem', { name: /^TV layout/ })).toHaveCount(0)
     })
+    test('is in the menu when the layout was saved as normal', async ({ page }) => {
+      await owner(page)
+      await page.addInitScript(() => localStorage.setItem('kinora.layout', 'normal'))
+      await page.goto('/#/')
+      await page.locator('.who .trigger').click()
+      await expect(page.getByRole('menuitem', { name: /^TV layout/ })).toBeVisible()
+    })
   })
 })
 

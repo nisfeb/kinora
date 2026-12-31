@@ -84,7 +84,7 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
             { value: '#/all', label: 'All titles' },
             ...(SHIP ? [] : [{ value: 'switch', label: 'Switch profile' }]),
             ...(isOwner ? [{ value: 'owner', label: 'Owner area' }] : []),
-            ...(tvAgent() ? [] : [{ value: 'layout', label: 'TV layout: ' + LAYOUT_NAME[layout] }]), // a TV keeps its layout
+            ...(tvAgent() && layout !== 'normal' ? [] : [{ value: 'layout', label: 'TV layout: ' + LAYOUT_NAME[layout] }]), // a TV keeps its layout
             ...(SHIP ? [] : [{ value: 'out', label: 'Sign out' }]),
           ] as { value: string | null; label: string }[]}
           onPick={v => {
