@@ -57,17 +57,26 @@ const nk = (s) => norm(s) || s.toLowerCase(); // "!!!" must not be the same name
 const nkOld = (s) => normOld(s) || s.toLowerCase();
 // The ids of the items, by key. Each list has the key of an item and the older ones that one of its files gives. An item
 // that was sent under an older key keeps that id, and with it the history, edits and shares. No two items get one id.
+// `known` has the key that each id was sent for, so it stays with that item when another one gives the same older key.
 function idsOf(lid, known, lists) {
   const older = new Map();
   for (const [key, ...old] of lists) {
     const o = older.get(key) ?? older.set(key, new Set()).get(key);
     if (known.size) for (const k of old) o.add(k);
   }
-  const ids = new Map([...older.keys()].map((k) => [k, makeId(lid, k)]));
+  const held = new Map([...known].filter(([, key]) => key != null).map(([id, key]) => [key, id]));
+  const idOf = (k) => held.get(k) ?? makeId(lid, k);
+  const ids = new Map([...older.keys()].filter((k) => held.has(k)).map((k) => [k, held.get(k)]));
   const taken = new Set(ids.values());
+  for (const k of older.keys()) {
+    if (ids.has(k)) continue;
+    const id = makeId(lid, k);
+    ids.set(k, taken.has(id) ? makeId(lid, `${k}\0again`) : id); // another item was sent with this id
+    taken.add(ids.get(k));
+  }
   for (const [key, id] of ids) {
     if (known.has(id)) continue;
-    const o = [...older.get(key)].map((k) => makeId(lid, k)).find((x) => known.has(x) && !taken.has(x));
+    const o = [...older.get(key)].map(idOf).find((x) => known.has(x) && !taken.has(x));
     if (!o) continue;
     taken.add(o);
     ids.set(key, o);
@@ -619,7 +628,9 @@ export class Scanner extends EventEmitter {
     const dates = new Map(db.prepare('SELECT iid, at FROM added WHERE lid = ?').all(lid).map((r) => [r.iid, r.at]));
     const since = (iid, at) => Math.min(at, dates.get(iid) ?? at);
     const prev = new Map(db.prepare('SELECT iid, hash FROM pushed WHERE lid = ?').all(lid).map((r) => [r.iid, r.hash]));
-    const { items, art, links, wants } = await this.#build(lid, lib.kind, roots, rows, dirs, since, prev);
+    const known = new Map(db.prepare('SELECT iid, key FROM pushed WHERE lid = ?').all(lid).map((r) => [r.iid, r.key]));
+    const { items, art, links, wants, ids: byKey } = await this.#build(lid, lib.kind, roots, rows, dirs, since, known);
+    const keys = new Map([...byKey].map(([key, id]) => [id, key]));
     this.#still(lid);
     // What lies in a folder that could not be read stays as it was, and so do its season and
     // show: made now, it would have no NFO, so no rating.
@@ -639,6 +650,8 @@ export class Scanner extends EventEmitter {
       links.forEach((l) => il.run(...l));
       const day = db.prepare('INSERT INTO added (iid, lid, at) VALUES (?, ?, ?) ON CONFLICT(iid) DO UPDATE SET at = excluded.at, gone = NULL');
       for (const i of items) if (LEAFS.has(i.kind)) day.run(i.id, lid, i.added);
+      const sk = db.prepare('UPDATE pushed SET key = ? WHERE iid = ?');
+      for (const [iid, key] of keys) if (known.has(iid) && known.get(iid) !== key) sk.run(key, iid);
       const ids = new Set(items.map((i) => i.id));
       const went = db.prepare('UPDATE added SET gone = ? WHERE iid = ? AND gone IS NULL');
       for (const iid of prev.keys()) if (!ids.has(iid)) went.run(Date.now(), iid);
@@ -655,8 +668,8 @@ export class Scanner extends EventEmitter {
         await this.#push({ set: chunk, del: [] });
         this.#still(lid);
         this.#tx(() => {
-          const s = db.prepare('INSERT OR REPLACE INTO pushed (iid, lid, hash) VALUES (?, ?, ?)');
-          chunk.forEach((i) => s.run(i.id, lid, hash.get(i.id)));
+          const s = db.prepare('INSERT OR REPLACE INTO pushed (iid, lid, hash, key) VALUES (?, ?, ?, ?)');
+          chunk.forEach((i) => s.run(i.id, lid, hash.get(i.id), keys.get(i.id) ?? null));
         });
       }
       for (let i = 0; i < del.length; i += CHUNK) {
@@ -837,7 +850,7 @@ export class Scanner extends EventEmitter {
         items.push(finish(r));
       } else items.push(finish(r, ...r.meta));
     }
-    return { items, art, links, wants };
+    return { items, art, links, wants, ids };
   }
 }
 
@@ -1006,7 +1019,7 @@ async function buildMusic(lid, roots, rows, dirs, since, known) {
     }
   }
   items.sort((x, y) => RANK[x.kind] - RANK[y.kind]);
-  return { items, art, links };
+  return { items, art, links, ids };
 }
 
 // at most CHUNK items and CHUNK_BYTES a poke, in the order given (parents first)

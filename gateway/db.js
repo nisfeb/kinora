@@ -28,6 +28,8 @@ const steps = [`
 `, `
   CREATE INDEX IF NOT EXISTS art_tag ON art (tag);
   CREATE INDEX IF NOT EXISTS file_items_iid ON file_items (iid);
+`, `
+  ALTER TABLE pushed ADD COLUMN key TEXT;
 `];
 
 export function openDb(dir) {

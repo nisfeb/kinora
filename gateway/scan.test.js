@@ -1430,3 +1430,36 @@ test('two artists whose names once had one key stay two', async (t) => {
   assert.equal(s.of('artist').length, 2);
   assert.ok(s.of('artist').some((a) => a.id === id && a.title === 'かさ'));
 });
+
+test('an older id stays with the show that got it when another show could claim it too', async (t) => {
+  const s = setup('show');
+  t.after(s.done);
+  s.put('Kids/Bluey/Season 1/Bluey - S01E01.mkv');
+  s.put('Kids/Peppa/Season 1/Peppa - S01E01.mkv');
+  const [old] = sent(s, 's|kids|');
+  await s.scanner.scan('l');
+  assert.equal(s.byTitle('Bluey').id, old);
+  const peppa = s.byTitle('Peppa').id;
+  s.put('Kids/Alpha/Season 1/Alpha - S01E01.mkv');
+  s.put('Kids/Season 1/Kids - S01E01.mkv'); // a show whose own id that would be
+  await s.scanner.scan('l');
+  assert.equal(s.byTitle('Bluey').id, old);
+  assert.equal(s.byTitle('Peppa').id, peppa);
+  assert.equal(new Set(ids(s, 'show')).size, 4);
+  const all = ids(s, 'show');
+  await s.scanner.scan('l');
+  assert.deepEqual(ids(s, 'show'), all);
+});
+
+test('a show keeps the id of its first season folder when that folder goes', async (t) => {
+  const s = setup('show');
+  t.after(s.done);
+  s.put('The.Reach.S01.1080p.BluRay/The.Reach.S01E01.mkv');
+  s.put('The.Reach.S02.1080p.BluRay/The.Reach.S02E01.mkv');
+  const [show] = sent(s, 's|the reach s01|');
+  await s.scanner.scan('l');
+  assert.deepEqual(ids(s, 'show'), [show]);
+  rmSync(join(s.root, 'The.Reach.S01.1080p.BluRay'), { recursive: true });
+  await s.scanner.scan('l');
+  assert.deepEqual(ids(s, 'show'), [show]);
+});
