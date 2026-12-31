@@ -16,6 +16,9 @@ const BOX = { poster: [2000, 3000], backdrop: [3840, 2160], thumb: [3840, 2160] 
 const GRACE = 10 * 60_000; // a file this young may belong to a poke that has not come back yet
 const TMP_OLD = 3_600_000;
 const TMDB_REFRESH = 90 * 86_400_000;
+// A picture with clear parts is laid on a plain dark slate. Left alone, the clear parts show whatever colour
+// the file keeps under them, often black, and a dark logo then cannot be seen. A picture without them is not changed.
+const FLAT = 'split[a][b];[a]drawbox=x=0:y=0:w=iw:h=ih:color=0x2a2f3dff:t=fill[c];[c][b]overlay=format=auto';
 const SIZE = { poster: 'w780', backdrop: 'w1280', thumb: 'w300' };
 
 const err = (status, error, message) => Object.assign(new Error(message), { status, error });
@@ -130,7 +133,7 @@ export class Custom {
       const [w, h] = BOX[kind];
       try {
         await this.#ff(['-protocol_whitelist', 'file', '-f', DEMUX[head.type], '-i', raw, '-frames:v', '1', '-an', '-sn', '-dn', '-map_metadata', '-1',
-          '-vf', `scale='min(${w},iw)':'min(${h},ih)':force_original_aspect_ratio=decrease`, '-pix_fmt', 'yuvj420p', '-c:v', 'mjpeg', '-q:v', '3',
+          '-vf', `scale='min(${w},iw)':'min(${h},ih)':force_original_aspect_ratio=decrease,${FLAT}`, '-pix_fmt', 'yuvj420p', '-c:v', 'mjpeg', '-q:v', '3',
           '-fflags', '+bitexact', '-flags:v', '+bitexact', '-f', 'image2', '-update', '1', out]);
       } catch {
         throw err(400, 'bad-picture', 'That picture cannot be read.');

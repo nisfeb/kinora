@@ -102,6 +102,21 @@ test('a phone picture with an EXIF turn comes out upright and the location is go
   assert.equal(readFileSync(join(w.data, 'custom', 'art', r.body.tag + '.jpg')).includes('Exif'), false);
 });
 
+test('the clear parts of a PNG are laid on a plain dark colour and the rest is kept', async () => {
+  const w = world();
+  ff('-f', 'lavfi', '-i', 'color=c=white:s=300x450,format=rgba,drawbox=x=50:y=100:w=200:h=250:color=red:t=fill', '-vf',
+    "geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(between(X,50,250)*between(Y,100,350),255,0)'", '-frames:v', '1', join(dir, 'clear.png'));
+  const tag = (await w.up('poster', readFileSync(join(dir, 'clear.png')))).body.tag;
+  const out = join(w.data, 'custom', 'art', tag + '.jpg');
+  const px = (x, y) => [...ff('-i', out, '-vf', `crop=2:2:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-')].slice(0, 3);
+  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 8);
+  assert.ok(near(px(10, 10), [42, 47, 61]), 'clear corner ' + px(10, 10)); // not white, and not black
+  assert.ok(near(px(150, 225), [255, 0, 0]), 'solid part ' + px(150, 225));
+  // a picture without clear parts keeps its colours
+  const plain = (await w.up('poster', pics.png)).body.tag;
+  assert.notEqual(plain, tag);
+});
+
 test('a backdrop may be wider than a poster', async () => {
   const w = world();
   const r = await w.up('backdrop', pics.big);
