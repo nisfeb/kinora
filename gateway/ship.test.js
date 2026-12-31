@@ -109,6 +109,13 @@ test('a poke whose ack was cut off is not sent again', async (t) => {
   assert.equal(fake.pokes.length, 1);
 });
 
+test('a poke whose PUT answer is lost is in doubt, not sent again', async (t) => {
+  const { fake, ship } = await online(t);
+  fake.cutPut = true;
+  await assert.rejects(ship.poke({ items: { set: [item('aaaaaaaa')], del: [] } }), { code: 'unknown' });
+  assert.equal(fake.pokes.length, 1);
+});
+
 test('a dead channel: a new subscription, and a poke in doubt is rejected, not repeated', async (t) => {
   const { fake, ship, facts } = await online(t);
   const ups = [];

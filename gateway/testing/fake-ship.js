@@ -8,6 +8,7 @@
 //   fake.dropStreams()                       // cut every event stream, keep channels
 //   fake.killChannels()                      // forget every channel, like a ship that lost them
 //   fake.expireSessions()                    // every cookie stops working
+//   fake.cutPut = true                       // the next PUT is applied, then its socket is destroyed with no answer
 //   fake.kick()                              // quit every subscription
 //   fake.stop() / fake.start()               // restart on the same port, state kept
 //   fake.nack = 'why'                        // the next poke is nacked
@@ -29,6 +30,7 @@ export class FakeShip {
   sessions = new Set();
   nack = null;
   mute = false;
+  cutPut = false;
   agent = true;
   logins = 0;
   data = {
@@ -145,6 +147,7 @@ export class FakeShip {
         this.channels.delete(uid);
       }
     }
+    if (this.cutPut) { this.cutPut = false; return req.socket.destroy(); }
     res.statusCode = 204;
     res.end();
   }
