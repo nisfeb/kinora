@@ -857,17 +857,28 @@ async function buildMusic(lid, roots, rows, dirs, since, known) {
     (groups.get(k) ?? groups.set(k, []).get(k)).push(f);
   }
   const albums = new Map();
-  for (const g of groups.values()) {
+  const arts = new Map(); // the artist and the year of each folder's album
+  for (const [k, g] of groups) {
     const named = g.map((f) => f.artist).filter(Boolean);
-    const artist = g.find((f) => f.albumArtist)?.albumArtist
-      ?? (named.length && new Set(named.map(nk)).size === 1 ? named[0] : named.length ? VARIOUS : UNKNOWN);
-    const year = most(g.map((f) => f.year).filter(Boolean));
-    // The year is part of the key. An album that was sent keeps the key of its year, or a track with
-    // another year could change the most common one and so every id of the album.
-    const keyOf = (q, y) => `b|${q(artist)}|${q(g[0].album)}|${y ?? ''}`;
+    arts.set(k, {
+      artist: g.find((f) => f.albumArtist)?.albumArtist ?? (named.length && new Set(named.map(nk)).size === 1 ? named[0] : named.length ? VARIOUS : UNKNOWN),
+      year: most(g.map((f) => f.year).filter(Boolean)),
+    });
+  }
+  // The year is part of the key. An album that was sent keeps the key of its year, or a track with
+  // another year could change the most common one and so every id of the album.
+  const keyOf = (k, g, q, y) => `b|${q(arts.get(k).artist)}|${q(g[0].album)}|${y ?? ''}`;
+  // the keys that other folders have by their own year are not for this one to take
+  const own = new Set();
+  for (const [k, g] of groups) for (const q of [nk, nkOld]) own.add(keyOf(k, g, q, arts.get(k).year));
+  for (const [k, g] of groups) {
+    const { artist, year } = arts.get(k);
     const years = [...new Set([year, ...g.map((f) => f.year).filter(Boolean).sort()])];
-    let key = keyOf(nk, year);
-    outer: for (const y of years) for (const q of [nk, nkOld]) if (known.has(makeId(lid, keyOf(q, y)))) { key = keyOf(q, y); break outer; }
+    let key = keyOf(k, g, nk, year);
+    outer: for (const y of years) for (const q of [nk, nkOld]) {
+      const c = keyOf(k, g, q, y);
+      if (known.has(makeId(lid, c)) && (y === year || !own.has(c))) { key = c; break outer; }
+    }
     const a = albums.get(key) ?? albums.set(key, { key, id: makeId(lid, key), artist, title: g[0].album, year, files: [] }).get(key);
     g.forEach((f) => (f.al = a, a.files.push(f)));
   }

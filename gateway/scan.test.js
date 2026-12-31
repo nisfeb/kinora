@@ -1280,3 +1280,20 @@ test('G10 a title of joiners only falls back to the path', async (t) => {
   assert.equal(s.of('track')[0].title, '01');
 });
 
+test('F15 a remaster does not take the id of the album with one shared year', async (t) => {
+  const tag = (d, n) => ({ title: n, artist: 'X', albumartist: 'X', album: 'Abbey', date: d });
+  const s = music({
+    'X/Abbey/01 a.flac': tag('1975', 'a'), 'X/Abbey/02 b.flac': tag('1975', 'b'),
+    'X/Abbey (Remaster)/01 a.flac': tag('2011', 'a'), 'X/Abbey (Remaster)/02 b.flac': tag('2011', 'b'), 'X/Abbey (Remaster)/03 c.flac': tag('1975', 'c'),
+  });
+  t.after(s.done);
+  s.put('X/Abbey/01 a.flac');
+  s.put('X/Abbey/02 b.flac');
+  await s.scanner.scan('l');
+  const [al] = s.of('album');
+  for (const n of ['01 a', '02 b', '03 c']) s.put(`X/Abbey (Remaster)/${n}.flac`);
+  await s.scanner.scan('l');
+  assert.equal(s.of('album').length, 2);
+  assert.ok(s.of('album').some((a) => a.id === al.id && s.kids(a).length === 2), 'the first keeps its id and its two tracks');
+});
+
