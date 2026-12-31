@@ -23,7 +23,9 @@ export async function poke(ctx, action) {
   if (!ctx.ship.up) throw fail(503, 'ship-down', 'The ship is not running.');
   try {
     await ctx.ship.poke(action);
-  } catch {
+  } catch (e) {
+    // the ship died or the channel broke before the answer, so the change may have gone in
+    if (e?.code === 'unknown') throw fail(409, 'unknown', 'The ship may have applied this change. Look at the result before you try again.');
     throw fail(409, 'refused', 'The ship did not accept that change.');
   }
 }

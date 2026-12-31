@@ -1,0 +1,233 @@
+import '../folders.css'
+import './owner.css'
+import { useEffect, useState } from 'preact/hooks'
+import { api, Card, forget } from '../api'
+import { Folder, tree, useFolders } from '../folders'
+import { Icon, Menu, toast } from '../ui'
+import { copy, gains, loadWorld, World } from './access'
+import { Busy, Confirm, Empty, Fail, Field, Modal, Switch, useAct } from './common'
+
+const MAX_DEPTH = 8
+const dent = (n: number) => '\u00a0\u00a0'.repeat(n)
+
+// Says what a change would open and to whom, before it is made. Nothing is sent until the owner agrees.
+function Opens({ lines, yes, onYes, onNo }: { lines: string[]; yes: string; onYes: () => void; onNo: () => void }) {
+  return (
+    <Modal label="This opens titles to more people" role="alertdialog" onClose={onNo} wide>
+      <h2>This opens titles to more people</h2>
+      <ul class="gains">{lines.map(l => <li key={l}>{l}</li>)}</ul>
+      <p class="help">A title can still be hidden by an age limit, a blocked label, downloads or an end date.</p>
+      <div class="row-btns">
+        <button class="btn" data-autofocus onClick={onNo}>Cancel</button>
+        <button class="btn primary" onClick={onYes}>{yes}</button>
+      </div>
+    </Modal>
+  )
+}
+
+// Asks what the change would open. `go` runs at once if it opens nothing, or after the owner says yes.
+export function useOpens() {
+  const [p, set] = useState<{ lines: string[]; go: () => void; no: () => void; yes: string } | null>(null)
+  return {
+    async guard(change: (d: World) => void, go: () => Promise<unknown>, yes: string, refs: string[] = []) {
+      // The button that asked goes disabled while the world loads, which drops focus. The question hands it back when it closes.
+      const from = document.activeElement as HTMLElement | null
+      const back = () => { set(null); setTimeout(() => { if (from?.isConnected) { from.focus({ preventScroll: true }); from.scrollIntoView({ block: 'nearest' }) } }) }
+      const lines = async () => { const w = await loadWorld(refs); return gains(w, copy(w, change)) }
+      const fail = (e: Error) => toast(e?.message || 'Could not do that. Try again.')
+      // After the owner says yes the world is read again. If it now opens more than was shown, the owner is asked again, so a change made elsewhere in between does not go through unseen.
+      const ask = (shown: string[]) => set({
+        lines: shown, yes, no: back,
+        go: () => { set(null); lines().then(now => now.every(l => shown.includes(l)) ? (back(), go()) : ask(now)).then(undefined, fail) },
+      })
+      const first = await lines()
+      if (first.length) ask(first); else await go()
+    },
+    node: p && <Opens lines={p.lines} yes={p.yes} onYes={p.go} onNo={p.no} />,
+  }
+}
+
+// A switch for each folder, indented by depth. A grant covers the folders inside, so a child of a granted one needs none.
+export function FolderPick({ value, onChange, label = 'Folders' }: { value: string[]; onChange: (v: string[]) => void; label?: string }) {
+  const { data, error } = useFolders()
+  const rows = tree(data ?? [])
+  return (
+    <fieldset class="field fpick">
+      <legend class="lab">{label}</legend>
+      <p class="help">A folder also gives the folders inside it, now and later. It only opens the titles. Age, labels and an end date still apply.</p>
+      {error && !data && <p class="err" role="alert">{error.message}</p>}
+      {data && !rows.length && <p class="help">There are no folders yet. Make some under Folders.</p>}
+      {rows.map(({ f, depth }) => <div key={f.fid} style={{ paddingInlineStart: depth * 1.2 + 'rem' }}>
+        <Switch label={f.name} on={value.includes(f.fid)} onChange={on => onChange(on ? [...value, f.fid] : value.filter(x => x !== f.fid))} />
+      </div>)}
+      {value.filter(v => data && !data.some(f => f.fid === v)).length > 0 && <p class="help">Some chosen folders no longer exist and are dropped when you save.</p>}
+    </fieldset>
+  )
+}
+
+// How many levels are at and below a folder, itself counted.
+function height(list: Folder[], fid: string, seen = new Set<string>()): number {
+  if (seen.has(fid)) return 0
+  seen.add(fid)
+  return 1 + Math.max(0, ...list.filter(f => f.parent === fid).map(f => height(list, f.fid, seen)))
+}
+const within = (list: Folder[], fid: string, of: string) => { for (let f: string | null = fid, n = 0; f && n < 12; n++, f = list.find(x => x.fid === f)?.parent ?? null) if (f === of) return true; return false }
+
+// Makes a folder, or renames it and moves it. A move can open a folder to people who are given the new place.
+export function FolderForm({ list, folder, parent, onClose, done }: { list: Folder[]; folder?: Folder; parent?: string | null; onClose: () => void; done: (fid: string) => void }) {
+  const [name, setName] = useState(folder?.name ?? '')
+  const [into, setInto] = useState<string | null>(folder ? folder.parent : parent ?? null)
+  const { busy, run, err } = useAct()
+  const opens = useOpens()
+  const h = folder ? height(list, folder.fid) : 1
+  // 8 levels at most, below and above, and never inside itself
+  const options = [{ value: '' as string, label: 'Top level' }, ...tree(list).filter(({ f, depth: d }) => (!folder || !within(list, f.fid, folder.fid)) && d + h <= MAX_DEPTH - 1).map(({ f, depth: d }) => ({ value: f.fid, label: dent(d) + f.name }))]
+  const where = options.find(o => o.value === (into ?? ''))?.label.replace(/^\u00a0+/, '') ?? 'Top level'
+  const save = (e: Event) => {
+    e.preventDefault()
+    const body = { name: name.trim(), parent: into }
+    // only what this form changed is sent, so a stale form does not undo what someone did in the meantime
+    const diff = folder ? { ...(body.name !== folder.name && { name: body.name }), ...(into !== folder.parent && { parent: into }) } : body
+    run(async () => {
+      if (!folder) { const r = await api<{ fid: string }>('/api/folders', { method: 'POST', body }); forget(); toast('Folder made'); return done(r.fid) }
+      if (!Object.keys(diff).length) return done(folder.fid)
+      const go = async () => { await api('/api/folders/' + folder.fid, { method: 'PUT', body: diff }); forget(); toast('Folder saved'); done(folder.fid) }
+      if (into === folder.parent) return go()
+      await opens.guard(d => { d.folders[folder.fid].parent = into }, go, 'Move it anyway')
+    })
+  }
+  return (
+    <Modal label={folder ? 'Rename or move ' + folder.name : 'New folder'} onClose={onClose}>
+      <form class="stack" onSubmit={save}>
+        <h2>{folder ? 'Rename or move' : 'New folder'}</h2>
+        <Field label="Name"><input data-autofocus value={name} maxLength={100} required autocomplete="off" onInput={e => setName(e.currentTarget.value)} /></Field>
+        <div class="field">
+          <span class="lab">Inside</span>
+          <Menu label="Inside" text={where} value={into ?? ''} options={options} onPick={v => setInto(v || null)} />
+          <span class="help">Anyone who is given the folder it is in sees this folder too. Folders go 8 levels deep.</span>
+        </div>
+        <Fail err={err} />
+        <div class="row-btns">
+          <button type="button" class="btn" onClick={onClose}>Cancel</button>
+          <button class="btn primary" disabled={busy || !name.trim()}><Busy on={busy}>{folder ? 'Save' : 'Make folder'}</Busy></button>
+        </div>
+      </form>
+      {opens.node}
+    </Modal>
+  )
+}
+
+// Says plainly what goes and what stays.
+export function DeleteFolder({ list, folder, onClose, done }: { list: Folder[]; folder: Folder; onClose: () => void; done: () => void }) {
+  const { busy, run } = useAct()
+  const [world, setWorld] = useState<World | null>(null)
+  useEffect(() => { loadWorld().then(setWorld, () => {}) }, [])
+  const kids = list.filter(f => f.parent === folder.fid).length
+  const up = list.find(f => f.fid === folder.parent)
+  const who = world ? [...Object.keys(world.people).filter(k => world.people[k].limits.folders.includes(folder.fid)).map(k => world.people[k].name), ...Object.values(world.groups).filter(g => g.folders.includes(folder.fid)).map(g => 'the group ' + g.name)] : []
+  const text = [
+    `The ${folder.count} title${folder.count === 1 ? '' : 's'} in it stay in their libraries. Only the folder goes.`,
+    kids ? `Its ${kids} folder${kids === 1 ? '' : 's'} move${kids === 1 ? 's' : ''} up to ${up ? up.name : 'the top level'}.` : 'It has no folders inside.',
+    who.length ? `${who.length > 1 ? who.slice(0, -1).join(', ') + ' and ' + who[who.length - 1] : who[0]} ${who.length === 1 ? 'is' : 'are'} given this folder and lose that grant.` : world ? 'Nobody is given this folder directly.' : 'People who are given it lose that grant.',
+    'Nobody gains access to anything.',
+  ].join(' ')
+  return (
+    <Confirm title={`Delete the folder ${folder.name}?`} text={text} yes="Delete folder" busy={busy} onNo={onClose}
+      onYes={() => run(async () => { await api('/api/folders/' + folder.fid, { method: 'DELETE' }); forget(); done() }, 'Folder deleted')} />
+  )
+}
+
+// Files or takes out titles. A partial answer means some went in, so lists are stale, and the message names the titles.
+const file = (fid: string, body: { add?: string[]; del?: string[] }) => api(`/api/folders/${fid}/items`, { method: 'POST', body }).catch(e => { if (e?.code === 'partial') forget(); throw e })
+
+const KINDS = ['movie', 'show', 'artist', 'album']
+
+// Several titles at once into one folder, found by search.
+export function AddTitles({ folder, onClose }: { folder: Folder; onClose: () => void }) {
+  const [q, setQ] = useState('')
+  const [hits, setHits] = useState<Card[]>([])
+  const [chosen, setChosen] = useState<Card[]>([])
+  const { busy, run, err } = useAct()
+  const opens = useOpens()
+  useEffect(() => {
+    if (!q.trim()) return setHits([])
+    const ac = new AbortController()
+    const t = setTimeout(() => api<{ items: Card[] }>('/api/search?q=' + encodeURIComponent(q), { signal: ac.signal }).then(r => setHits(r.items.filter(c => KINDS.includes(c.kind)).slice(0, 20)), () => {}), 200)
+    return () => { clearTimeout(t); ac.abort() }
+  }, [q])
+  const on = (c: Card) => chosen.some(x => x.ref === c.ref)
+  const flip = (c: Card) => setChosen(on(c) ? chosen.filter(x => x.ref !== c.ref) : [...chosen, c])
+  const refs = chosen.map(c => c.ref)
+  const add = () => run(async () => {
+    const go = async () => { await file(folder.fid, { add: refs }); forget(); toast(`Added ${refs.length} title${refs.length === 1 ? '' : 's'} to ${folder.name}.`); onClose() }
+    await opens.guard(d => { d.folders[folder.fid].items.push(...refs) }, go, 'Add them anyway', refs)
+  })
+  return (
+    <Modal label={'Add titles to ' + folder.name} onClose={onClose} wide>
+      <div class="stack">
+        <h2>Add titles to {folder.name}</h2>
+        <input type="search" data-autofocus aria-label="Find titles to add" placeholder="Find titles to add" value={q} autocomplete="off" onInput={e => setQ(e.currentTarget.value)} />
+        {hits.length > 0 && (
+          <ul class="picks pickcol" aria-label="Matching titles">
+            {hits.map(c => <li key={c.ref}><button type="button" class="btn" aria-pressed={on(c)} onClick={() => flip(c)}><Icon n={on(c) ? 'check' : 'plus'} />{c.title}{c.year ? ` (${c.year})` : ''}</button></li>)}
+          </ul>
+        )}
+        {chosen.length > 0 && <p class="help" role="status">{chosen.length} chosen: {chosen.map(c => c.title).join(', ')}</p>}
+        <Fail err={err} />
+        <div class="row-btns">
+          <button type="button" class="btn" onClick={onClose}>Cancel</button>
+          <button class="btn primary" disabled={busy || !chosen.length} onClick={add}><Busy on={busy}>{chosen.length ? `Add ${chosen.length} title${chosen.length === 1 ? '' : 's'}` : 'Add'}</Busy></button>
+        </div>
+      </div>
+      {opens.node}
+    </Modal>
+  )
+}
+
+// One title, or a selection, into any folder. For one title each folder is a switch, so it can come out again too.
+export function AddToFolderDialog({ refs, onClose }: { refs: string[]; onClose: () => void }) {
+  const one = refs.length === 1
+  const { data, error, reload } = useFolders(one ? refs[0] : undefined)
+  const { busy, run, err } = useAct()
+  const opens = useOpens()
+  const [name, setName] = useState('')
+  const [made, setMade] = useState<{ name: string; fid: string } | null>(null) // a folder made before a failed filing is used again, not made twice
+  const put = (f: Folder, add: boolean) => { const el = document.activeElement as HTMLElement | null; return run(async () => {
+    const go = async () => { await file(f.fid, add ? { add: refs } : { del: refs }); forget(); reload(); toast(add ? `Added to ${f.name}.` : `Taken out of ${f.name}.`) }
+    if (!add) return go()
+    await opens.guard(d => { d.folders[f.fid].items.push(...refs) }, go, 'Add it anyway', refs)
+  }).then(() => { reload(); setTimeout(() => { if (el?.isConnected && el !== document.activeElement) el.focus({ preventScroll: true }) }, 50) }) } // the switch is off while it works, which drops the focus
+  const make = (e: Event) => {
+    e.preventDefault()
+    run(async () => {
+      const n = name.trim()
+      let fid = made?.name === n ? made.fid : ''
+      if (!fid) { fid = (await api<{ fid: string }>('/api/folders', { method: 'POST', body: { name: n, parent: null } })).fid; setMade({ name: n, fid }); forget(); reload() }
+      await file(fid, { add: refs })
+      forget(); reload(); setName(''); setMade(null); toast(`Made ${n} and added to it.`)
+    })
+  }
+  const rows = tree(data ?? [])
+  return (
+    <Modal label={one ? 'Add to folder' : `Add ${refs.length} titles to a folder`} onClose={onClose}>
+      <div class="stack">
+        <h2>{one ? 'Folders' : `Add ${refs.length} titles to a folder`}</h2>
+        {error && !data && <p class="err" role="alert">{error.message}</p>}
+        {data && !rows.length && <Empty>There are no folders yet. Make one below.</Empty>}
+        <div class="fpick" role="group" aria-label="Folders">
+          {rows.map(({ f, depth }) => <div key={f.fid} style={{ paddingInlineStart: depth * 1.2 + 'rem' }}>
+            {one ? <Switch label={f.name} on={!!f.has} disabled={busy} onChange={on => put(f, on)} />
+              : <button type="button" class="btn" disabled={busy} onClick={() => put(f, true)}><Icon n="plus" />{f.name}</button>}
+          </div>)}
+        </div>
+        <form class="stack" onSubmit={make}>
+          <Field label="Or make a new folder"><input value={name} maxLength={100} autocomplete="off" placeholder="Folder name" onInput={e => setName(e.currentTarget.value)} /></Field>
+          <button class="btn" disabled={busy || !name.trim()}><Icon n="plus" />Make it and add</button>
+        </form>
+        <Fail err={err} />
+        <div class="row-btns"><button class="btn primary" onClick={onClose}>Done</button></div>
+      </div>
+      {opens.node}
+    </Modal>
+  )
+}

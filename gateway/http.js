@@ -143,7 +143,7 @@ async function handle(ctx, table, extra, req, res, lim) {
     res.once('close', done);
   }
   const body = read ? undefined : beacon || hit.raw ? {} : await readBody(req);
-  const out = await hit.handler({ req, res, params, query: Object.fromEntries(url.searchParams), body, who });
+  const out = await hit.handler({ req, res, params, query: url.searchParams, body, who });
   if (res.headersSent || res.writableEnded) return;
   json(res, 200, out ?? {});
 }

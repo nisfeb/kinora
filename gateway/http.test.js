@@ -35,7 +35,7 @@ async function rig(t, extraRoutes = [], cfg = {}) {
     auth: { who: (req) => WHO[/kinora=(\w+)/.exec(req.headers.cookie ?? '')?.[1]] ?? null },
   };
   const routes = [
-    ['GET', '/api/echo/:ref', 'none', ({ params, query }) => ({ params, query })],
+    ['GET', '/api/echo/:ref', 'none', ({ params, query }) => ({ params, query: Object.fromEntries(query), many: query.getAll('a') })],
     ['GET', '/api/seg/:id/:n.m4s', 'none', ({ params }) => params],
     ['POST', '/api/post', 'none', ({ body }) => ({ body })],
     ['POST', '/api/play/:id/stop', 'device', ({ params }) => ({ stopped: params.id })],
@@ -99,7 +99,9 @@ test('origin check and the X-Kinora header', async (t) => {
 test('routing, params, auth levels and errors', async (t) => {
   const { call } = await rig(t);
   const r = await call('/api/echo/~fed:k3m9x2ab?a=1&b=2');
-  assert.deepEqual(j(r), { params: { ref: '~fed:k3m9x2ab' }, query: { a: '1', b: '2' } });
+  // a key sent twice is kept, as the browse route needs for label=
+  assert.deepEqual(j(r), { params: { ref: '~fed:k3m9x2ab' }, query: { a: '1', b: '2' }, many: ['1'] });
+  assert.deepEqual(j(await call('/api/echo/~fed:k3m9x2ab?a=1&a=2')).many, ['1', '2']);
   assert.equal(r.headers['content-type'], 'application/json; charset=utf-8');
   assert.deepEqual(j(await call('/api/seg/p1/12.m4s')), { id: 'p1', n: '12' });
   assert.equal((await call('/api/echo/%zz')).status, 400);

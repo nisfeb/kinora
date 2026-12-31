@@ -44,6 +44,7 @@ export function makeAdmin(S) {
   ]
   S.libs = libs
   const shares = new Map([['~bus', { limits: { ...NOTHING, libs: ['~fed:movies'], age: 13, block: ['gore'] }, accepted: true, comet: false, since: 1766000000000 }]])
+  S.shares = shares
   const friends = new Map([
     ['~pel', { ship: '~pel', state: 'live', libraries: 1, items: 3, downloads: false, height: null, since: 1765000000000 }],
     ['~nec', { ship: '~nec', state: 'invited', libraries: 2, items: 40, downloads: true, height: 1080, since: 1766500000000 }],
@@ -251,7 +252,7 @@ export function makeAdmin(S) {
       if (m[1] === 'owner') throw bad('The owner profile cannot be removed.')
       const i = ID.test(m[1]) ? profiles.findIndex(x => x.id === m[1]) : -1
       if (i < 0) throw err(404, 'missing', 'No such profile.')
-      profiles.splice(i, 1); pins.delete(m[1])
+      profiles.splice(i, 1); pins.delete(m[1]); S.dropMember(m[1])
       S.emit('profiles')
       return { ok: true }
     }
@@ -267,7 +268,7 @@ export function makeAdmin(S) {
     }
     if (is('DELETE', /^\/shares\/([^/]+)$/)) {
       if (!SHIP.test(m[1])) throw bad('That is not a ship name.')
-      shares.delete(m[1])
+      shares.delete(m[1]); S.dropMember(m[1])
       S.emit('shares')
       return { ok: true }
     }

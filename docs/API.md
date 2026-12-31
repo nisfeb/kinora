@@ -212,9 +212,9 @@ Owner powers need both an owner's device and an owner profile. A managed profile
 | `GET /api/search?q=` | `{"items":[Card],"people":[{"name","items":[Card]}]}`. Of equal hits artists come first, then albums, then tracks. The people of tracks are not in `people` |
 | `GET /api/person?name=` | `{"name","items":[Card],"bio","born","died","place","photo"}`. The last five are null when unknown. **Not built yet: the "TMDB, related and people" lane.** Today the answer has only `name` and `items` |
 | `GET /api/person/photo/<tag>?w=` | **Not built yet: the "TMDB, related and people" lane.** A photo, only of a person in a title that the profile may see |
-| `GET /api/folders` | **Not built yet: the "Folders and groups" lane.** `[{"fid","name","parent","count","art":[..]}]`, the folders that the profile may see, with up to four posters. `count` has only visible titles |
-| `POST /api/folders` `{"name","parent"}`, `PUT\|DELETE /api/folders/<fid>` | **Not built yet: the "Folders and groups" lane.** Owner only. An unknown folder and a hidden one are both 404 `missing` |
-| `POST /api/folders/<fid>/items` `{"add","del"}` | **Not built yet: the "Folders and groups" lane.** Owner only. Cut into pokes of 200 |
+| `GET /api/folders?ref=` | `[{"fid","name","parent","count","art":[..]}]`, the folders that the profile may see, in name order, with up to four posters. `count` has only visible titles, also those of the folders inside. With `ref`, each row has `has`, true when that title is in the folder and the profile may see the title |
+| `POST /api/folders` `{"name","parent"}`, `PUT\|DELETE /api/folders/<fid>` | Owner only. `POST` answers `{"fid","name","parent"}`. `PUT` keeps what it is not sent. A folder cannot go inside itself, and the tree has at most 8 levels and 1,000 folders. An unknown folder is 404 `missing` |
+| `POST /api/folders/<fid>/items` `{"add","del"}` | Owner only. Cut into pokes of 200. Titles to add must be films, shows, artists or albums that the owner may see, or the whole request is refused with 404 `missing` and nothing is sent. Any title may be taken out. If a later poke fails the answer is 409 `partial` and says how many went in, which titles are done and which are not, and sending the same request again is safe. A poke that may have gone in without an answer is 409 `unknown`, in a partial answer as "not known" |
 | `GET\|POST\|DELETE /api/subs/<ref>` | **Not built yet: the "Subtitles" lane.** Owner only, for titles of our own ship. `GET ?lang=&version=` searches online, `POST {"lang","file","version"}` downloads one, `DELETE` removes one |
 | `GET /api/art/<ref>/<kind>/<tag>?w=` | the image |
 | `POST /api/watched` `{"refs","done"}`, `POST /api/later` `{"ref","on"}` | |
@@ -257,8 +257,8 @@ Changing quality, audio, version or a burned-in subtitle is a new `POST /api/pla
 | `GET /art/problems` | `{"missing":[{iid,kind,tag,title}],"ended":[{iid,kind,title,at}]}`. Chosen pictures whose files are gone, and TMDB choices that TMDB ended. The Libraries page lists them |
 | `GET\|PUT /items/<iid>/match` | **Not built yet: the "TMDB, related and people" lane.** Search TMDB, and say which entry the title is |
 | `POST /tags` `{"refs","add","del"}` | **Not built yet: the "Editing and tags" lane.** Tag several titles of ours |
-| `GET\|POST /groups`, `PUT\|DELETE /groups/<gid>` | **Not built yet: the "Folders and groups" lane.** |
-| `GET /access` | **Not built yet: the "Folders and groups" lane.** Who has what in the end, for the warnings in the forms |
+| `GET\|POST /groups`, `PUT\|DELETE /groups/<gid>` | `GET` is `[{"gid", ..group}]`. `POST` and `PUT` take the fields of a group, and `PUT` keeps what it is not sent. A profile must exist and not be an owner, a ship must have a share, and folders and our libraries must exist, or the answer is 400 |
+| `GET /access` | The scry `/access` and `titles`, `{ref:{"title","lib","kind"}}` for the titles that are in a folder. `?refs=a,b` (at most 200) adds other titles, so a form can ask who would gain them. Who has what in the end, for the warnings in the forms |
 | `GET\|POST /profiles`, `PUT\|DELETE /profiles/<pid>` | body has `pin`: a string sets it, null clears it, absent leaves it |
 | `GET /shares`, `PUT\|DELETE /shares/<ship>`, `GET /shares/<ship>/preview` | shares that we give. The preview lists a season or an episode only when its show is not visible |
 | `GET /friends`, `POST /friends/<ship>` `{"accept":bool}` | shares that we get |
