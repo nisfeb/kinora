@@ -1036,7 +1036,9 @@ export class Scanner extends EventEmitter {
       return { key: r.key, mv, act, to: to?.[0] };
     });
     const held = new Set(moving.filter((m) => m.act === 'hold').map((m) => m.mv.from));
-    const del = [...prev.keys()].filter((k) => !hash.has(k) && !held.has(k));
+    // a held episode keeps its season and show, since an episode without its parent is seen by nobody
+    const ties = new Set([...held].flatMap((id) => { const k = (known.get(id) ?? '').split('|'); return k[0] === 'e' ? [`n|${k.slice(1, 4).join('|')}`, `s|${k.slice(1, 3).join('|')}`] : []; }));
+    const del = [...prev.keys()].filter((k) => !hash.has(k) && !held.has(k) && !ties.has(known.get(k)));
     let copied = false;
     try {
       if (have === false && db.prepare('SELECT 1 FROM libraries WHERE lid = ?').get(lid)) await this.#push({ library: { lid, library: { name: lib.name, kind: lib.kind } } });

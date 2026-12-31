@@ -38,7 +38,7 @@ function setup(t) {
     scanner: new Scanner({
       db, soon: 20, keyframes: async () => [0],
       fs: { ...fsp, readdir: async (p, o) => { if (s.dead === p) throw Object.assign(new Error('x'), { code: 'EIO' }); return fsp.readdir(p, o); } },
-      probe: async () => ({ container: 'mkv', duration: 90000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 640, height: 480 }, audio: [], subs: [], chapters: [] }),
+      probe: async (f) => (s.bad && f.includes(s.bad) ? Promise.reject(new Error('no probe')) : { container: 'mkv', duration: 90000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 640, height: 480 }, audio: [], subs: [], chapters: [] }),
       have: () => (iid) => eff(iid), edits: async () => (s.noEdits ? null : Object.fromEntries(edits)),
       push: async (a) => {
         if (s.down?.(a)) throw new Error('the ship does not answer');
@@ -475,3 +475,20 @@ test('a new title with a rating that was not sure, "NR / PG", takes the PG of th
     assert.equal(s.moves.length, told ? 1 : 0, JSON.stringify([edit, nfo]));
   }
 });
+
+test('an episode that waits for its moved file keeps its season and show, so that it is not left without a parent', async (t) => {
+  const s = setup(t);
+  s.put(ep('Alpha (2008)', 1));
+  s.put('Other (2002).mkv');
+  await twice(s);
+  const e = s.at(ep('Alpha (2008)', 1))[0];
+  s.hide(e);
+  s.move(ep('Alpha (2008)', 1), 'Z/Beta (2008) - S01E01.mkv');
+  s.bad = 'Beta'; // the new file cannot be read yet, so the old episode waits for it
+  await s.scanner.scan('l');
+  await s.scanner.scan('l');
+  //console.log('DBG', [...s.raw.values()].map((i) => i.kind + ':' + i.title), s.db.prepare("SELECT key FROM settings WHERE key LIKE 'moved%'").all());
+  assert.ok(raw(s, e), 'the episode waits');
+  for (let x = s.eff(e); x.parent && x.parent !== '0'.repeat(16); x = s.eff(x.parent)) assert.ok(s.raw.has(x.parent), 'its parent is there');
+});
+const raw = (s, iid) => s.raw.has(iid);
