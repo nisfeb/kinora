@@ -930,3 +930,16 @@ test('the glow behind a page is painted at its top only', async ({ page }) => {
   // Without a size, every tile of a long page computes it, which made taps slow on a TV.
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundSize)).toMatch(/^100% \d+(\.\d+)?px,/)
 })
+
+test('posters of a result that went do not hold up the next search', async ({ page }) => {
+  await owner(page)
+  await page.route('**/api/art/**', () => {}) // a poster that is still on its way
+  const open = new Set<string>()
+  page.on('request', r => { if (r.url().includes('/api/art/')) open.add(r.url()) })
+  page.on('requestfailed', r => open.delete(r.url()))
+  await page.goto('/#/search?q=the')
+  await expect.poll(() => open.size).toBeGreaterThan(1)
+  await page.locator('input[type=search]').fill('zzzz')
+  await expect(page.getByText('Nothing found for')).toBeVisible()
+  await expect.poll(() => open.size).toBe(0)
+})
