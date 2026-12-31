@@ -189,3 +189,51 @@ test('the ship being down changes nothing of a tag request, and says so', async 
   const r = await call(routes, 'POST', '/api/admin/tags', { body: { refs: ['~fed:m0000001'], add: ['a'] } });
   assert.deepEqual([r.body.changed, r.body.unchanged.length], [[], 1]);
 });
+
+// what the agent is asked, read back from the path
+const asked = (p) => JSON.parse(Buffer.from(p.slice('/would/'.length), 'hex').reverse().toString());
+const answer = (gain, lose = { count: 0, refs: [] }) => ({ profiles: { kid: { gain, lose } }, ships: {} });
+
+test('the question who sees more goes to the agent, with the same checks as the write, and names the titles', async () => {
+  const { ctx, routes } = setup({ items: [item('m0000001', { title: 'Mine' })] });
+  const seen = [];
+  ctx.ship.scry = async (p) => { seen.push(p); return answer({ count: 1, refs: ['~fed:m0000001'] }); };
+  const r = await call(routes, 'POST', '/api/admin/would/items/m0000001', { body: { rating: 'PG' } });
+  assert.equal(r.need, 'owner');
+  assert.deepEqual(asked(seen[0]), { edit: { iid: 'm0000001', edit: { rating: 'PG' } } });
+  assert.deepEqual(r.body, { covers: 'ours', ships: {}, profiles: { kid: { gain: { count: 1, titles: [{ ref: '~fed:m0000001', title: 'Mine' }] }, lose: { count: 0, titles: [] } } } });
+  for (const [u, body] of [['m0000001', { year: 10 }], ['m0000009', { year: 1999 }], ['m0000001', { aired: [''] }]]) {
+    assert.ok([400, 404].includes((await call(routes, 'POST', '/api/admin/would/items/' + u, { body })).status), u);
+  }
+  assert.equal(seen.length, 1, 'a request that is not valid is not asked');
+  assert.equal(ctx.pokes.length, 0, 'asking changes nothing');
+});
+
+test('a tag request is asked in parts and the answers are added', async () => {
+  const items = Array.from({ length: 100 }, (_, i) => item('m' + String(i).padStart(7, '0'), { title: 'T' + i }));
+  const { ctx, routes } = setup({ items });
+  const seen = [];
+  ctx.ship.scry = async (p) => { seen.push(asked(p).tag.iids); return answer({ count: seen.at(-1).length, refs: seen.at(-1).slice(0, 20).map((x) => '~fed:' + x) }); };
+  const refs = items.map((i) => '~fed:' + i.id);
+  const r = await call(routes, 'POST', '/api/admin/would/tags', { body: { refs, add: ['Heist'] } });
+  assert.deepEqual(seen.map((x) => x.length), [40, 40, 20]);
+  assert.equal(r.body.profiles.kid.gain.count, 100);
+  assert.equal(r.body.profiles.kid.gain.titles.length, 20, 'twenty are named');
+  assert.equal((await call(routes, 'POST', '/api/admin/would/tags', { body: { refs: [...refs, '~pel:m0000001'], add: ['x'] } })).status, 404);
+  const big = Array.from({ length: 401 }, (_, i) => item('n' + String(i).padStart(7, '0')));
+  const w = setup({ items: big });
+  assert.equal((await call(w.routes, 'POST', '/api/admin/would/tags', { body: { refs: big.map((i) => '~fed:' + i.id), add: ['x'] } })).error, 'too-big');
+});
+
+test('when the ship cannot say, it says so and does not answer nothing changes', async () => {
+  const { ctx, routes } = setup();
+  const ask = (body = { rating: 'G' }) => call(routes, 'POST', '/api/admin/would/items/m0000001', { body });
+  ctx.ship.scry = async () => { throw Object.assign(new Error('x'), { status: 404 }); };
+  assert.deepEqual([(await ask()).status, (await ask()).error], [502, 'cannot-tell']);
+  ctx.ship.scry = async () => { throw Object.assign(new Error('x'), { name: 'Unavailable' }); };
+  assert.equal((await ask()).status, 503);
+  ctx.ship.scry = async () => ({ error: 'refused' });
+  assert.equal((await ask()).status, 409);
+  ctx.ship.scry = async () => answer({ count: 0, refs: [] });
+  assert.equal((await ask({ rating: 'x'.repeat(100) })).status, 400);
+});

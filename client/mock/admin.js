@@ -3,7 +3,7 @@
 // from that very file, and the other checks are copied from it. A route that
 // the real gateway would refuse with 400, 404 or 409 is refused here too.
 import { limits as realLimits } from '../../gateway/routes/admin.js'
-import { parseEdit as realParse } from '../../gateway/routes/edit.js'
+import { parseEdit as realParse, wouldShape } from '../../gateway/routes/edit.js'
 
 const SHIP = /^~[a-z]+(--?[a-z]+)*$/
 const IID = /^[a-z0-9_]{8,32}$/ // the invented music ids have underscores // as in the gateway: some invented ids of the mock catalog are too short to edit
@@ -118,6 +118,54 @@ export function makeAdmin(S) {
     return !lim.block.some(l => labels.includes(l))
   })
 
+  // an edit or a tag, as the agent does it
+  const applyEdit = (it, e) => {
+    const cur = edits.get(it.id) ?? { ...NOEDIT }
+    if (!scan0.has(it.id)) scan0.set(it.id, clone(it))
+    // clear is per field: only the fields that the request names change
+    const { clear: say, ...rest } = e
+    for (const [k, v] of Object.entries(rest)) cur[k] = v
+    const clear = new Set(cur.clear)
+    for (const f of ['year', 'rating']) {
+      if (say && f in say) say[f] ? clear.add(f) : clear.delete(f)
+      else if (cur[f] !== null && f in rest) clear.delete(f)
+    }
+    cur.clear = [...clear]
+    for (const c of cur.clear) cur[c] = null
+    edits.set(it.id, cur)
+    show(it.id)
+  }
+  const tagIt = (it, add, del) => {
+    if (!scan0.has(it.id)) scan0.set(it.id, clone(it))
+    const cur = edits.get(it.id) ?? { ...NOEDIT }
+    cur.tags = [...new Set([...cur.tags.filter(t => !del.includes(t)), ...add])]
+    edits.set(it.id, cur)
+    show(it.id)
+  }
+  // who would see more or less: do it, look, and put everything back, as the agent does on a copy
+  const sees = () => {
+    const out = new Map()
+    for (const p of profiles) if (!p.owner) out.set('profiles/' + p.id, new Set(visibleTo(p.limits).map(i => i.ref)))
+    for (const [s, sh] of shares) out.set('ships/' + s, new Set(visibleTo(sh.limits).map(i => i.ref)))
+    return out
+  }
+  const would = (ids, change) => {
+    const keep = ids.map(id => [id, clone(items.get(id)), edits.has(id) ? clone(edits.get(id)) : undefined, scan0.has(id)])
+    const was = sees()
+    let now
+    try { change(); now = sees() } finally {
+      for (const [id, it, e, had] of keep) { items.set(id, it); e ? edits.set(id, e) : edits.delete(id); if (!had) scan0.delete(id) }
+    }
+    const r = { profiles: {}, ships: {} }
+    for (const [key, b] of was) {
+      const [k, who] = key.split('/')
+      const a = now.get(key)
+      const [gain, lose] = [[...a].filter(x => !b.has(x)), [...b].filter(x => !a.has(x))]
+      if (gain.length || lose.length) r[k][who] = { gain: { count: gain.length, refs: gain.slice(0, 20) }, lose: { count: lose.length, refs: lose.slice(0, 20) } }
+    }
+    return wouldShape(r, new Map([...items.values()].map(i => [i.ref, { it: i }])))
+  }
+
   const profOut = (p, withPin) => ({ id: p.id, name: p.name, color: p.color, owner: p.owner, limits: p.limits, pin: withPin })
   const pinOf = b => (!('pin' in b) ? undefined : b.pin === null ? null : str(b.pin, 'pin', 4, 32))
   function saveProfile(pid, b, base) {
@@ -200,43 +248,32 @@ export function makeAdmin(S) {
     }
     if (is('PUT', /^\/items\/([^/]+)$/)) {
       const it = mine(m[1])
-      const b = obj(body)
-      const e = parseEdit(b, it) // the gateway's own checks
-      const cur = edits.get(m[1]) ?? { ...NOEDIT }
-      if (!scan0.has(m[1])) scan0.set(m[1], clone(it))
-      // clear is per field: only the fields that the request names change
-      const { clear: say, ...rest } = e
-      for (const [k, v] of Object.entries(rest)) cur[k] = v
-      const clear = new Set(cur.clear)
-      for (const f of ['year', 'rating']) {
-        if (say && f in say) say[f] ? clear.add(f) : clear.delete(f)
-        else if (cur[f] !== null && f in rest) clear.delete(f)
-      }
-      cur.clear = [...clear]
-      for (const c of cur.clear) cur[c] = null
-      edits.set(m[1], cur)
-      show(m[1])
+      applyEdit(it, parseEdit(obj(body), it)) // the gateway's own checks
       S.emit('library')
       return { ok: true }
     }
-    if (is('POST', /^\/tags$/)) {
+    if (is('POST', /^\/would\/items\/([^/]+)$/)) {
+      const it = mine(m[1])
+      const e = parseEdit(obj(body), it)
+      return would([it.id], () => applyEdit(it, e))
+    }
+    if (is('POST', /^\/tags$/) || is('POST', /^\/would\/tags$/)) {
+      const ask = m.input.startsWith('/would')
       const b = obj(body)
       const refs = list(b.refs, 'refs', 5000, r => typeof r === 'string')
       const add = b.add === undefined ? [] : list(b.add, 'add', 50, t => typeof t === 'string' && t.length > 0 && t.length <= 100)
       const del = b.del === undefined ? [] : list(b.del, 'del', 50, t => typeof t === 'string' && t.length > 0 && t.length <= 100)
       if (!refs.length || !(add.length || del.length)) throw bad('Name the titles and the tags.')
-      const its = refs.map(r => { const it = r.startsWith('~fed:') && items.get(r.slice(5)); if (!it || it.from) throw err(404, 'missing', 'One of the titles is not here, or is not ours.'); return it })
+      for (const r of refs) if (!r.startsWith('~fed:') || !IID.test(r.slice(5))) throw err(404, 'missing', 'One of the titles is not ours.')
+      const its = refs.filter(r => items.get(r.slice(5)) && !items.get(r.slice(5)).from).map(r => items.get(r.slice(5)))
+      const missing = refs.filter(r => !its.some(it => `~fed:${it.id}` === r))
+      const tag = () => { for (const it of its) tagIt(it, add, del) }
+      if (ask) return would(its.map(i => i.id), tag)
       // a tag named Jammed is how a test makes the ship refuse the second poke of 200
-      if (add.includes('Jammed')) return { changed: refs.slice(0, 200), unchanged: refs.slice(200), error: 'The ship did not accept that change.', ...(refs.length <= 200 && { changed: [], unchanged: refs }) }
-      for (const it of its) {
-        if (!scan0.has(it.id)) scan0.set(it.id, clone(it))
-        const cur = edits.get(it.id) ?? { ...NOEDIT }
-        cur.tags = [...new Set([...cur.tags.filter(t => !del.includes(t)), ...add])]
-        edits.set(it.id, cur)
-        show(it.id)
-      }
+      if (add.includes('Jammed')) return { changed: refs.slice(0, 200), unchanged: refs.slice(200), unknown: [], missing: [], error: 'The ship did not accept that change.', ...(refs.length <= 200 && { changed: [], unchanged: refs }) }
+      tag()
       S.emit('library')
-      return { changed: refs, unchanged: [], error: null }
+      return { changed: refs.filter(r => !missing.includes(r)), unchanged: [], unknown: [], missing, error: null }
     }
     if (is('GET', /^\/profiles$/)) return profiles.map(p => profOut(p, pins.has(p.id)))
     if (is('POST', /^\/profiles$/)) {

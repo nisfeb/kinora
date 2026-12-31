@@ -69,7 +69,17 @@ export function parseEdit(b, it) {
   return edit;
 }
 
+// The agent names refs. The answer to the owner names the titles too. The mock shapes its answer the same way.
+export const wouldShape = (r, byRef) => {
+  const cut = (x) => ({ count: x.count, titles: x.refs.map((ref) => ({ ref, title: byRef.get(ref)?.it.title ?? ref })) });
+  const side = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { gain: cut(v.gain), lose: cut(v.lose) }]));
+  return { covers: 'ours', profiles: side(r.profiles), ships: side(r.ships) };
+};
+
 const CHUNK = 200;
+// A scry path is short. A tag request is asked in parts of 40 titles, and a path may not be longer than this.
+const WOULD_CHUNK = 40;
+const WOULD_PATH = 7000;
 
 export function edit(ctx) {
   const { ix } = core(ctx);
@@ -98,7 +108,8 @@ export function edit(ctx) {
   // are done (`changed`), which are not (`unchanged`), which may or may not be (`unknown`) and which
   // have gone (`missing`). A refused poke is halved to find the title that it refuses, so one bad title
   // does not block the others. The answer is 200 and `error` says why it stopped.
-  const tags = async ({ body }) => {
+  // The same checks for the write and for the question who sees more.
+  const plan = async (body) => {
     const b = obj(body);
     const refs = list(b.refs, 'refs', 5000, (s) => typeof s === 'string');
     const add = b.add === undefined ? [] : strs(b.add, 'add', 50, 100);
@@ -106,9 +117,11 @@ export function edit(ctx) {
     if (!refs.length || !(add.length || del.length)) throw bad('Name the titles and the tags.');
     for (const r of refs) if (!r.startsWith(`${self()}:`) || !IID.test(r.slice(self().length + 1))) throw fail(404, 'missing', 'One of the titles is not ours.');
     const byRef = (await ix()).byRef;
-    const missing = refs.filter((r) => !byRef.has(r));
+    return { add, del, missing: refs.filter((r) => !byRef.has(r)), todo: refs.filter((r) => byRef.has(r)) };
+  };
+  const tags = async ({ body }) => {
+    const { add, del, missing, todo } = await plan(body);
     const out = { changed: [], unchanged: [], unknown: [], missing, error: null };
-    const todo = refs.filter((r) => byRef.has(r));
     const file = async (part) => {
       try {
         await poke(ctx, { tag: { iids: part.map((r) => r.slice(self().length + 1)), add, del } });
@@ -136,8 +149,41 @@ export function edit(ctx) {
     return out;
   };
 
+  // Who would see more or less after this change, asked of the agent, which runs the real poke on a copy
+  // of its state. The answer is for our own titles. Nothing is stored. A tag request is asked in parts,
+  // so a title and the titles below it that are tagged in different parts may be counted twice.
+  const ask = async (action) => {
+    const path = `/would/${Buffer.from(JSON.stringify(action)).reverse().toString('hex')}`;
+    if (path.length > WOULD_PATH) throw fail(400, 'too-big', 'This change is too long to check.');
+    const r = await ctx.ship.scry(path).catch((e) => { if (e?.status === 404) throw fail(502, 'cannot-tell', 'The ship could not say who this changes.'); throw e; });
+    if (r?.error) throw fail(409, 'refused', 'The ship would not accept that change.');
+    return r;
+  };
+  const names = async (r) => wouldShape(r, (await ix()).byRef);
+  const wouldEdit = async ({ params, body }) => {
+    const it = await mine(params.iid);
+    return names(await ask({ edit: { iid: params.iid, edit: parseEdit(obj(body), it) } }));
+  };
+  const wouldTags = async ({ body }) => {
+    const { add, del, todo } = await plan(body);
+    if (todo.length > 400) throw fail(400, 'too-big', 'Too many titles to check.');
+    const sum = { profiles: {}, ships: {} };
+    const join = (a, b) => ({ count: a.count + b.count, refs: [...a.refs, ...b.refs].slice(0, 20) });
+    for (let i = 0; i < todo.length; i += WOULD_CHUNK) {
+      const r = await ask({ tag: { iids: todo.slice(i, i + WOULD_CHUNK).map((x) => x.slice(self().length + 1)), add, del } });
+      for (const k of ['profiles', 'ships']) {
+        for (const [who, v] of Object.entries(r[k])) {
+          const o = sum[k][who] ??= { gain: { count: 0, refs: [] }, lose: { count: 0, refs: [] } };
+          o.gain = join(o.gain, v.gain);
+          o.lose = join(o.lose, v.lose);
+        }
+      }
+    }
+    return names(sum);
+  };
+
   const r = (m, p, f) => [m, `/api/admin${p}`, 'owner', guard(f)];
-  return [r('GET', '/items/:iid', getItem), r('PUT', '/items/:iid', editItem), r('POST', '/tags', tags)];
+  return [r('GET', '/items/:iid', getItem), r('PUT', '/items/:iid', editItem), r('POST', '/tags', tags), r('POST', '/would/items/:iid', wouldEdit), r('POST', '/would/tags', wouldTags)];
 }
 
 export default edit;
