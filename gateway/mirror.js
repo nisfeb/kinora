@@ -34,6 +34,7 @@ export class Mirror extends EventEmitter {
   #vis = new Map(); #folders = new Map(); #watch = new Map(); #lists = new Map();
   #resolve;
   #loaded = false;
+  #asked = 0;
 
   constructor(ship, log = () => {}) {
     super();
@@ -278,8 +279,11 @@ export class Mirror extends EventEmitter {
       this.#rights();
       this.#watch.clear();
       this.#lists.clear();
+      const n = ++this.#asked;
       this.#ship.scry('/profiles').then((p) => {
+        if (n !== this.#asked) return; // a later fact asked again
         this.#profiles = p;
+        this.#rights(); // what was answered in between came from the old profiles
         this.emit('profiles');
       }, () => this.#start());
     } else if (f.shares !== undefined) {

@@ -342,6 +342,44 @@ test('folders are read as the agent gives them, cached, and voided with what is 
   await assert.rejects(mirror.folders('kid'), Unavailable);
 });
 
+test('what is asked while the profiles are read again is not kept', async (t) => {
+  const { fake, ship, mirror } = await rig(t, (d) => { d.profiles.kid = { name: 'Kid', color: '#aabbcc', owner: true, limits: {} }; });
+  const scries = [], held = [], orig = ship.scry.bind(ship);
+  ship.scry = async (p) => {
+    const r = await orig(p);
+    if (/^\/(folders-for|visible)\//.test(p)) scries.push(p);
+    if (p === '/profiles') await new Promise((go) => held.push(go));
+    return r;
+  };
+  const both = () => Promise.all([mirror.visible('kid'), mirror.folders('kid')]);
+  let told = 0;
+  mirror.on('profiles', () => told++);
+  const demote = (name) => { fake.data.profiles.kid = { name, color: '#aabbcc', owner: false, limits: {} }; fake.fact({ profiles: { rev: 2 } }); };
+  demote('one');
+  await until(() => held.length === 1);
+  assert.equal(mirror.profiles().kid.owner, true, 'the old profiles are still there');
+  await both();
+  await both();
+  assert.equal(scries.length, 2);
+  held[0]();
+  await until(() => told === 1);
+  assert.equal(mirror.profiles().kid.owner, false);
+  await both();
+  assert.equal(scries.length, 4, 'both are asked again');
+
+  // two changes, and the answer to the first comes last
+  demote('two');
+  await until(() => held.length === 2);
+  demote('three');
+  await until(() => held.length === 3);
+  held[2]();
+  await until(() => told === 2);
+  held[1]();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(mirror.profiles().kid.name, 'three');
+  assert.equal(told, 2);
+});
+
 test('an access fact that comes while everything is read again waits for the end', async (t) => {
   const { fake, ship, mirror } = await rig(t);
   let go;
