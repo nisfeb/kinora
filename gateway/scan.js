@@ -1142,7 +1142,7 @@ export class Scanner extends EventEmitter {
     }
     // Another file of an episode that was hidden may show the same, also when it is an extra by now. So a new item starts
     // with what hid that episode, and what hid the season and the show, in each show that may be this one by its name.
-    if (kind === 'movie') {
+    if (kind === 'movie' && leafs.some((r) => !known.has(r.iid))) {
       const old = Object.entries(went).flatMap(([k, { path }]) => {
         const root = roots.find((x) => path.startsWith(x + sep));
         return root ? [{ k, path, root, dir: dirname(path), p: {} }] : [];
