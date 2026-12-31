@@ -19,7 +19,7 @@ function Opens({ lines, yes, onYes, onNo }: { lines: string[] | null; yes: strin
     <Modal label={title} role="alertdialog" onClose={onNo} wide>
       <h2>{title}</h2>
       {lines
-        ? <><ul class="gains">{lines.map(l => <li key={l}>{l}</li>)}</ul><p class="help">A title can still be hidden by an age limit, a blocked label, downloads or an end date. Only your own titles are checked. A friend's titles are not.</p></>
+        ? <><ul class="gains">{lines.map(l => <li key={l}>{l}</li>)}</ul><p class="help">A title can still be hidden by an age limit, a blocked label, downloads or an end date.</p></>
         : <p>The ship has not said who would see more or fewer titles after this change. Saving may let someone see a title that you meant to keep from them.</p>}
       <div class="row-btns">
         <button class="btn" data-autofocus onClick={onNo}>Cancel</button>

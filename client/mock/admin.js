@@ -177,7 +177,7 @@ export function makeAdmin(S) {
       const [gain, lose] = [[...a].filter(x => !b.has(x)), [...b].filter(x => !a.has(x))]
       if (gain.length || lose.length) r[k][who] = { gain: { count: gain.length, refs: gain.slice(0, 20) }, lose: { count: lose.length, refs: lose.slice(0, 20) } }
     }
-    return wouldShape(r, new Map([...items.values()].map(i => [i.ref, { it: i }])))
+    return wouldShape(r, new Map([...items.values()].map(i => [i.ref, { it: i }])), ship)
   }
 
   const profOut = (p, withPin) => ({ id: p.id, name: p.name, color: p.color, owner: p.owner, limits: p.limits, pin: withPin })

@@ -71,10 +71,12 @@ export function parseEdit(b, it) {
 }
 
 // The agent names refs. The answer to the owner names the titles too. The mock shapes its answer the same way.
-export const wouldShape = (r, byRef) => {
-  const cut = (x) => ({ count: x.count, titles: x.refs.map((ref) => ({ ref, title: byRef.get(ref)?.it.title ?? ref })) });
+// A title of a friend carries the name of the friend, so two of the same name are told apart.
+export const wouldShape = (r, byRef, ship) => {
+  const name = (ref) => { const t = byRef.get(ref)?.it.title ?? ref; return ref.startsWith(ship + ':') ? t : `${t} (from ${ref.split(':')[0]})`; };
+  const cut = (x) => ({ count: x.count, titles: x.refs.map((ref) => ({ ref, title: name(ref) })) });
   const side = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { gain: cut(v.gain), lose: cut(v.lose) }]));
-  return { covers: 'ours', profiles: side(r.profiles), ships: side(r.ships) };
+  return { profiles: side(r.profiles), ships: side(r.ships) };
 };
 
 const CHUNK = 200;
@@ -225,7 +227,7 @@ export function edit(ctx) {
     const byRef = (await ix()).byRef;
     const one = acts.length === 1 && acts[0]['folder-items'];
     const whole = one && !(await fits(acts)) ? await parted(one, byRef) : await ask(acts);
-    return wouldShape(whole, byRef);
+    return wouldShape(whole, byRef, self());
   };
   const wouldBoth = async ({ body, who }) => {
     const b = obj(body);
@@ -253,7 +255,7 @@ export function edit(ctx) {
     }
     const tagsOnly = async () => sum(await Promise.all(parts.map((p) => ask([p]))));
     const whole = !edit ? await tagsOnly() : sum(await Promise.all((parts.length ? parts : [null]).map((p) => ask(p ? [edit, p] : [edit]))));
-    const out = wouldShape(whole, byRef);
+    const out = wouldShape(whole, byRef, self());
     // Saving is one poke for the fields and one for the tags. The one that opens fewer titles goes first,
     // so a title is not open in between, nor left open if the second poke is refused.
     if (edit && tag) out.order = gains(await tagsOnly()) < gains(await ask([edit])) ? ['tags', 'edit'] : ['edit', 'tags'];

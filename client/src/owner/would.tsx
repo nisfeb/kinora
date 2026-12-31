@@ -9,7 +9,7 @@ export type { Act }
 // way is never read as "nothing changes".
 export type Side = { count: number; titles: { ref: string; title: string }[] }
 type Row = { gain: Side; lose: Side }
-export type Answer = { covers: string; profiles: Record<string, Row>; ships: Record<string, Row>; order?: ('edit' | 'tags')[] }
+export type Answer = { profiles: Record<string, Row>; ships: Record<string, Row>; order?: ('edit' | 'tags')[] }
 export type Ask = { state: 'idle' } | { state: 'loading' } | { state: 'failed'; message: string } | { state: 'done'; answer: Answer }
 export type Question = { path: string; body: unknown }
 
@@ -93,7 +93,7 @@ export function Would({ ask, names }: { ask: Ask; names: Record<string, string> 
       {g.map(x => <p key={x}><strong>{x}</strong></p>)}
       {l.map(x => <p key={x}>{x}</p>)}
       {!g.length && !l.length && <p>No profile or friend sees more or fewer of your titles after this.</p>}
-      <p class="help">This covers your own titles. A friend's titles are not checked.</p>
+      <p class="help">A friend's title is named with the friend. It is judged for profiles, and a friend never sees one from another friend.</p>
     </div>
   )
 }
