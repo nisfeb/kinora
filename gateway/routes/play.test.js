@@ -425,6 +425,19 @@ test('a device that is removed gives its places back at once', async () => {
   assert.equal(t.ctx.plays.list().length, 1);
 });
 
+test('a device that is removed while its stream opens gets none', async () => {
+  const t = await build(mkv);
+  const open = t.ctx.local.open;
+  let go;
+  t.ctx.local.open = async (...a) => { await new Promise((r) => (go = r)); return open(...a); };
+  const p = begin(t);
+  while (!go) await new Promise((r) => setTimeout(r, 5));
+  t.ctx.plays.drop('d1');
+  go();
+  await assert.rejects(p, { status: 404 });
+  assert.equal(t.ctx.plays.list().length, 0);
+});
+
 test('a file with two episodes is seen as both, once', async () => {
   const t = await build(mkv);
   t.ctx.db.prepare("INSERT INTO file_items VALUES (1, 'secondepisode')").run();
