@@ -1,0 +1,75 @@
+import { expect, owner, test } from './fixture'
+
+// a 4x6 PNG, and text that is no picture
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAGCAIAAABrW6giAAAAEElEQVR4nGM4EcAARwyUcgATChpBPHqqaQAAAABJRU5ErkJggg==', 'base64')
+const ref = '~fed:lantern'
+const poster = (page: any) => page.locator('.hero img, .poster img, img[src*="/poster/"]').first()
+const src = async (page: any) => (await poster(page).getAttribute('src'))!.split('?')[0]
+
+test.beforeEach(async ({ page }) => { await owner(page); await page.goto('/#/i/' + encodeURIComponent(ref)); await expect(page.locator('.info h1')).toBeVisible() })
+
+test('the owner uploads a poster, sees it first, and goes back to the found one', async ({ page, csp }) => {
+  const found = await src(page)
+  await page.getByRole('button', { name: 'Pictures' }).click()
+  const dlg = page.getByRole('dialog')
+  await expect(dlg.getByRole('button', { name: 'Use this picture' })).toBeDisabled()
+  await dlg.locator('input[type=file]').setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: PNG })
+  await expect(dlg.getByAltText('Preview of the new picture')).toBeVisible()
+  expect(await src(page)).toBe(found) // not saved yet
+  await dlg.getByRole('button', { name: 'Use this picture' }).click()
+  await expect(dlg).toHaveCount(0)
+  await expect.poll(() => src(page)).not.toBe(found)
+  const now = await src(page)
+  expect((await page.request.get(now)).headers()['content-type']).toBe('image/png')
+  await page.getByRole('button', { name: 'Pictures' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Go back to the found picture' }).click()
+  await expect.poll(() => src(page)).toBe(found)
+})
+
+test('a file that is no picture is refused and the poster stays', async ({ page, csp }) => {
+  const found = await src(page)
+  await page.getByRole('button', { name: 'Pictures' }).click()
+  const dlg = page.getByRole('dialog')
+  await dlg.locator('input[type=file]').setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') })
+  await dlg.getByRole('button', { name: 'Use this picture' }).click()
+  await expect(dlg.getByRole('alert').last()).toContainText('not a JPEG, PNG or WebP')
+  expect(await src(page)).toBe(found)
+})
+
+test('only the owner may upload', async ({ page, request }) => {
+  const r = await page.request.put('/api/admin/items/lantern/art/poster', { headers: { 'X-Kinora': '1' }, data: PNG })
+  expect(r.status()).toBe(200)
+  await page.request.post('/api/profile', { headers: { 'X-Kinora': '1' }, data: { id: 'kid', pin: '1234' } })
+  expect((await page.request.put('/api/admin/items/lantern/art/poster', { headers: { 'X-Kinora': '1' }, data: PNG })).status()).toBe(403)
+})
+
+test('without a TMDB key only the upload is offered, and with one the choices show', async ({ page }) => {
+  await page.getByRole('button', { name: 'Pictures' }).click()
+  const dlg = page.getByRole('dialog')
+  await expect(dlg.getByText('Pictures from TMDB are offered when a TMDB key is set')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.request.post('/mock/config', { data: { tmdbKey: true } })
+  const found = await src(page)
+  await page.getByRole('button', { name: 'Pictures' }).click()
+  const pick = page.getByRole('dialog').getByRole('button', { name: /Use TMDB poster/ }).first()
+  await expect(pick).toBeVisible()
+  await pick.focus()
+  await page.keyboard.press('Enter')
+  await expect.poll(() => src(page)).not.toBe(found)
+})
+
+for (const [w, h] of [[390, 844], [1366, 650], [1920, 1080]]) {
+  test(`the panel at ${w}x${h}`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h })
+    await page.request.post('/mock/config', { data: { tmdbKey: true } })
+    await page.getByRole('button', { name: 'Pictures' }).click()
+    const dlg = page.getByRole('dialog')
+    await dlg.locator('input[type=file]').setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: PNG })
+    await expect(dlg.getByAltText('Preview of the new picture')).toBeVisible()
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: `shots/artwork-${w}x${h}.png` })
+    const box = await dlg.boundingBox()
+    expect(box!.x).toBeGreaterThanOrEqual(0)
+    expect(box!.x + box!.width).toBeLessThanOrEqual(w + 1)
+  })
+}

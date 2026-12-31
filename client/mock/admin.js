@@ -2,6 +2,8 @@
 // They check input as strictly as gateway/routes/admin.js: the limits come
 // from that very file, and the other checks are copied from it. A route that
 // the real gateway would refuse with 400, 404 or 409 is refused here too.
+import { createHash } from 'node:crypto'
+import { sniff } from '../../gateway/custom.js'
 import { limits as realLimits } from '../../gateway/routes/admin.js'
 
 const SHIP = /^~[a-z]+(--?[a-z]+)*$/
@@ -179,6 +181,37 @@ export function makeAdmin(S) {
     }
     if (is('POST', /^\/scan$/)) return startScan(body)
     if (is('GET', /^\/scan$/)) return { ...scan, errors: [...scan.errors] }
+    const am = /^\/items\/([^/]+)\/art(?:\/(\w+)(?:\/(choices|pick))?)?$/.exec(p)
+    if (am) {
+      const it = /^[a-z0-9_]{1,32}$/.test(am[1]) && items.get(am[1]) // no minimum: the invented ids are short
+      if (!it || it.from) throw err(404, 'missing', 'No such item.')
+      const kind = am[2]
+      if (!kind) return Object.fromEntries(['poster', 'backdrop', 'thumb'].map(k => [k, { found: it.art ? 'a1b2c3d4' : null, yours: S.mine.get(it.id)?.[k] ?? null }]))
+      if (!['poster', 'backdrop', 'thumb'].includes(kind)) throw err(404, 'missing', 'No such kind of picture.')
+      const offered = S.tmdbKey && kind !== 'thumb' ? [1, 2, 3].map(n => ({ path: `/mock${kind}${n}.jpg`, w: 1000, h: 1500, lang: n === 3 ? null : 'en' })) : []
+      const set = tag => { const m = { ...S.mine.get(it.id), [kind]: tag }; if (!tag) delete m[kind]; S.mine.set(it.id, m); S.emit('library') } // per mock, because the invented items are shared
+      if (method === 'GET' && am[3] === 'choices') return { on: Boolean(S.tmdbKey), choices: offered }
+      if (method === 'POST' && am[3] === 'pick') {
+        const path = obj(body).path
+        if (!offered.some(o => o.path === path)) throw bad('That is not one of the pictures.')
+        const tag = createHash('sha256').update(path).digest('hex').slice(0, 12)
+        set(tag)
+        return { tag }
+      }
+      if (method === 'DELETE' && !am[3]) { set(null); return { ok: true } }
+      if (method === 'PUT' && !am[3]) {
+        // the type is read from the bytes, as the gateway does, and nothing else is accepted
+        const b = body.raw
+        if (b.length > 20 * 2 ** 20) throw err(413, 'too-big', 'A picture can be 20 MB at most.')
+        const head = sniff(b)
+        if (!head) throw err(400, 'bad-picture', 'That is not a JPEG, PNG or WebP picture.')
+        if (head.w > 12000 || head.h > 12000 || head.w * head.h > 50e6 || !head.w || !head.h) throw err(400, 'bad-picture', 'That picture is too large.')
+        const tag = createHash('sha256').update(b).digest('hex').slice(0, 12)
+        S.pics.set(tag, { bytes: b, type: 'image/' + head.type })
+        set(tag)
+        return { tag }
+      }
+    }
     if (is('PUT', /^\/items\/([^/]+)$/)) {
       if (!IID.test(m[1])) throw err(404, 'missing', 'No such item.')
       const it = items.get(m[1])

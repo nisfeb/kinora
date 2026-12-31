@@ -25,7 +25,7 @@ const MEDIA = path.join(here, 'media')
 const MUSIC = path.join(here, 'music') // made by make-media.sh
 const CODE = 'lidlut-tabwed-pillex-ridrup'
 const PIN = '1234'
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 const CLIP = 40000
 const NO_LIMITS = { libs: [], items: [], age: null, unrated: false, allow: [], block: [], downloads: false, height: null, streams: null, until: null }
 
@@ -231,13 +231,14 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
       art: {}, watch: w && { pos: w.pos, duration: w.duration, done: w.done }, later: later.has(c.ref), labels: c.labels ?? [], collections: c.collections ?? [], sort: c.sort ?? c.title.toLowerCase(),
     }
     const tag = 'a1b2c3d4'
-    if (c.art) { if (c.kind !== 'episode') out.art.poster = `/api/art/${c.ref}/poster/${tag}`; if (!isM(c) && c.kind !== 'episode') out.art.backdrop = `/api/art/${c.ref}/backdrop/${tag}`; if (c.kind === 'episode') out.art.thumb = `/api/art/${c.ref}/backdrop/${tag}` }
+    const mine = k => adminState.mine.get(c.id)?.[k] ?? tag
+    if (c.art) { if (c.kind !== 'episode') out.art.poster = `/api/art/${c.ref}/poster/${mine('poster')}`; if (!isM(c) && c.kind !== 'episode') out.art.backdrop = `/api/art/${c.ref}/backdrop/${mine('backdrop')}`; if (c.kind === 'episode') out.art.thumb = `/api/art/${c.ref}/backdrop/${tag}` }
     if (c.kind === 'episode') { const s = items.get(c.parent); out.show = items.get(s?.parent)?.title ?? null; out.season = s?.index ?? null }
     if (c.kind === 'show' || c.kind === 'season') out.unwatched = lastEpisodes().filter(e => inShow(e, c) && !watch.get(e.ref)?.done).length
     return out
   }
   const adminState = {
-    ship: '~fed', items, profiles, pins, devices, pairs, sessions, meta, emit, card,
+    pics: new Map(), mine: new Map(), ship: '~fed', items, profiles, pins, devices, pairs, sessions, meta, emit, card,
     get tmdbKey() { return config.tmdbKey }, get agent() { return config.agent }, get ffmpeg() { return config.ffmpeg }, get wire() { return config.wire },
   }
   const admin = makeAdmin(adminState)
@@ -257,13 +258,16 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
     const method = req.method
     const token = cookie(req)
     const dev = token && devices.get(token)
-    const finish = (body) => {
+    // the owner's picture is the raw body and not JSON, as in the gateway
+    const raw = method === 'PUT' && /^\/api\/admin\/items\/[^/]+\/art\/\w+$/.test(p)
+    const finish = (body, bytes) => {
+      if (raw) return route({ raw: bytes })
       const json = () => { try { return body.length ? JSON.parse(body) : {} } catch { return null } }
       route(json())
     }
     const chunks = []
     req.on('data', c => chunks.push(c))
-    req.on('end', () => finish(Buffer.concat(chunks).toString()))
+    req.on('end', () => finish(raw ? '' : Buffer.concat(chunks).toString(), Buffer.concat(chunks)))
 
     function route(body) {
       if (body === null) return fail(res, 400, 'bad', 'That request was not understood.')
@@ -323,6 +327,8 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
       const pid = dev.profile
       if (p.startsWith('/api/admin/')) {
         if (!dev.owner || !profiles.find(x => x.id === pid)?.owner) return fail(res, 403, 'forbidden', 'Only the owner can do that.')
+        const pv = /^\/api\/admin\/items\/([^/]+)\/art\/\w+\/choices\/preview$/.exec(p)
+        if (pv && method === 'GET') return send(res, 200, svgArt('poster', pv[1] + q.get('path')), 'image/svg+xml')
         try { return send(res, 200, admin(method, p.slice('/api/admin'.length), q, method === 'GET' || method === 'DELETE' ? undefined : body, dev)) }
         catch (e) { if (!e.status) throw e; return fail(res, e.status, e.error, e.message) }
       }
@@ -438,6 +444,8 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
       if (am) {
         const c = byRef(am[1])
         if (!ok(c) || !c.art) return fail(res, 404, 'missing', 'No art.')
+        const pic = adminState.pics.get(p.split('/').pop())
+        if (pic) return send(res, 200, pic.bytes, pic.type, { 'Cache-Control': 'private, max-age=31536000, immutable' })
         return send(res, 200, svgArt(am[2] === 'poster' ? (isM(c) ? 'square' : 'poster') : 'backdrop', am[1]), 'image/svg+xml', { 'Cache-Control': 'private, max-age=3600' })
       }
       if (p === '/api/watched' && method === 'POST') {
