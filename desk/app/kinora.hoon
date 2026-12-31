@@ -823,9 +823,15 @@
   ?-  -.a
       %library
     ?>  (safe lid.a)
+    ::  friends hear of a new name, only for what they see in it
+    =/  ids=(list iid:sur)
+      ?:  =(`library.a (~(get by libs) lid.a))  ~
+      %+  murn  ~(tap by items)
+      |=([k=iid:sur i=item:sur] ?:(=(lid.a lid.i) `k ~))
+    =/  old  (eff-of ids)
     =.  libs  (~(put by libs) lid.a library.a)
     =.  rev  +(rev)
-    [(weld (tell [%catalog rev libs ~ ~]) full-all) state]
+    [(weld (tell [%catalog rev libs ~ ~]) (part-all ids old)) state]
   ::
       %drop-library
     =/  del=(list iid:sur)
@@ -878,12 +884,14 @@
   ::
       %edit
     ?>  (~(has by items) iid.a)
+    =/  ids=(list iid:sur)  [iid.a (under (silt ~[iid.a]))]
+    =/  old  (eff-of ids)
     =.  edits
       ?:  =(*edit:sur edit.a)  (~(del by edits) iid.a)
       (~(put by edits) iid.a edit.a)
     =.  rev  +(rev)
     =/  new  (effective:pol (~(got by items) iid.a) (~(get by edits) iid.a))
-    [(weld (tell [%catalog rev libs ~[new] ~]) full-all) state]
+    [(weld (tell [%catalog rev libs ~[new] ~]) (part-all ids old)) state]
   ::
       %profile
     ?>  &((safe pid.a) |(!=(%owner pid.a) owner.profile.a))

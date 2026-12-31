@@ -429,6 +429,36 @@
     (ok %back (~(has by items.s2) 'a1'))
     (ok %edits-cleared =(~ edits:(sav w fed)))
   ==
+::  F30: an edit or a rename tells a friend what changed, not the whole shelf
+::
+++  test-edit-and-rename-send-a-delta
+  =/  told
+    |=  [w=world a=action:sur]
+    ^-  [(list @tas) world]
+    =/  r  (need (run w fed fed t0 (do-poke %kinora-action !>(a))))
+    :_  +.r
+    %+  murn  -.r
+    |=  c=card
+    ?.  ?=([%give %fact [[%shelf @ ~] ~] *] c)  ~
+    `+<:!<(shelf-fact:sur q.cage.p.c)
+  =/  w  base
+  =^  k1  w  (told w [%edit 'a1' to-r])
+  =^  k2  w  (told w [%edit 'a1' *edit:sur])
+  =^  k3  w  (told w [%edit 'b1' to-r])
+  =^  k4  w  (told w [%library 'movies' ['Movies' %movie]])
+  =^  k5  w  (told w [%library 'movies' ['Films' %movie]])
+  =/  w2  base
+  =^  l  w2  (go w2 fed t0 [%library 'movies' ['Films' %movie]])
+  =/  s  (~(got by shelves:(sav w2 pel)) fed)
+  ;:  weld
+    (ok %hide-is-a-part =(~[%part] k1))
+    (ok %show-is-a-part =(~[%part] k2))
+    (ok %hidden-edit-is-quiet =(~ k3))
+    (ok %same-name-is-quiet =(~ k4))
+    (ok %rename-is-a-part =(~[%part] k5))
+    (ok %friend-has-the-name =(`['Films' %movie] (~(get by libs.s) 'movies')))
+    (ok %friend-keeps-the-film (~(has by items.s) 'a1'))
+  ==
 ++  test-edit-outlives-a-disk-that-was-away
   =/  w  base
   =^  l  w  (go w fed t0 [%edit 'a1' to-r])
