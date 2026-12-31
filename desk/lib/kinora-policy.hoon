@@ -90,7 +90,10 @@
   |=  [got=(unit (set fid)) vis=(set ref) folders=(map fid folder)]
   ^-  (list [=fid name=@t parent=(unit fid) refs=(list ref)])
   =/  held=(map fid (list ref))
-    (~(run by folders) |=(f=folder ~(tap in (~(int in items.f) vis))))
+    %-  ~(rep by folders)
+    |=  [[k=fid f=folder] m=(map fid (list ref))]
+    ?.  |(?=(~ got) (lien (line k folders) ~(has in u.got)))  m
+    (~(put by m) k ~(tap in (~(int in items.f) vis)))
   =/  seen=(set fid)
     ?~  got  ~(key by folders)
     %+  roll  ~(tap by held)
