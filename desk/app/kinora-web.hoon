@@ -95,14 +95,28 @@
   =+  !<([id=@ta req=inbound-request:eyre] vase)
   =^  cards  state  abet:(take-http:hp id req)
   [cards this]
-::  Eyre watches as our own ship, for a visitor too. No other ship may hold one.
+::  Eyre watches for a visitor too, under the visitor's name: a comet for a
+::  guest. So this cannot ask who it is. But a visitor is answered in the event of
+::  the watch, so what another ship watched before that is no visitor, and goes.
+::  +give takes care that nobody hears an answer for the owner.
 ::
 ++  on-watch
   |=  =path
   ^-  (quip card _this)
   ?.  ?=([%http-response @ ~] path)  (on-watch:def path)
-  ?>  =(src our):bowl
-  `this
+  ?:  =(src.bowl our.bowl)  `this
+  =/  others=(list [=ship pax=^path])
+    %+  skim  ~(val by sup.bowl)
+    |=  [=ship pax=^path]
+    &(!=(our.bowl ship) ?=([%http-response *] pax))
+  ::  a second one on the same path cannot be told from the first
+  ?>  =(1 (lent (skim others |=(o=[ship ^path] =(o [src.bowl path])))))
+  :_  this
+  %+  murn  others
+  |=  [=ship pax=^path]
+  ^-  (unit card)
+  ?:  =([ship pax] [src.bowl path])  ~
+  `[%give %kick ~[pax] `ship]
 ++  on-leave  on-leave:def
 ++  on-peek   on-peek:def
 ++  on-agent
@@ -204,6 +218,19 @@
   ?:  (lien ~(val by films) |=(f=film =(root root.f)))  hc
   ?:  (lien ~(val by plays) |=(p=play =(root root.p)))  hc
   (media /void %drop ['root' s+root]~)
+::  the same for many, looking at the films and players once
+::
+++  free-all
+  |=  roots=(list @t)
+  ^+  hc
+  =/  held=(set @t)
+    %-  silt
+    %+  weld  (turn ~(val by films) |=(f=film root.f))
+    (turn ~(val by plays) |=(p=play root.p))
+  =/  drops=(list @t)  ~(tap in (~(dif in (silt roots)) (~(put in held) '')))
+  %+  roll  drops
+  |=  [r=@t h=_hc]
+  (media:h /void %drop ['root' s+r]~)
 ::
 ::  answers to the browser
 ::
@@ -211,6 +238,16 @@
   |=  [id=@ta code=@ud heads=(list [key=@t value=@t]) body=(unit octs)]
   ^+  hc
   =/  to=(list path)  ~[/http-response/[id]]
+  ::  ids can be guessed, so another ship may watch this one. A visitor gets only the
+  ::  way to sign in. A kick before the facts would be too late: Gall looks up who
+  ::  hears them before it takes a kick.
+  =/  open=?  ?=(?(%303 %401) code)
+  ?:  &(!open (lien ~(val by sup.bowl) |=([=ship pax=path] &(!=(our.bowl ship) =(pax -.to)))))
+    %-  emil
+    :~  [%give %fact to %http-response-header !>(`response-header:http`[503 ['cache-control' 'no-store']~])]
+        [%give %fact to %http-response-data !>(`(unit octs)`~)]
+        [%give %kick to ~]
+    ==
   %-  emil
   :~  [%give %fact to %http-response-header !>(`response-header:http`[code heads])]
       [%give %fact to %http-response-data !>(body)]
@@ -351,11 +388,16 @@
       =/  t=tape  (cass (trip (str:web (~(gut by m.d) 'title' ~))))
       ?:(=(q t) 0 ?:(=(q (scag (lent q) t)) 1 2))
     ::  an exact title, then a title that starts so, then the rest
+    ::  one pass for each, since a sort is slow on keys that are equal
+    =/  all=(list [r=@ud d=node])  (turn (by-title hits) |=(d=node [(rank d) d]))
     =/  best
       %+  turn
-        %+  sort  (turn (by-title hits) |=(d=node [(rank d) d]))
-        |=([a=[@ud node] b=[@ud node]] (lth -.a -.b))
-      |=(p=[@ud node] +.p)
+        ;:  weld
+          (skim all |=([r=@ud node] =(0 r)))
+          (skim all |=([r=@ud node] =(1 r)))
+          (skim all |=([r=@ud node] =(2 r)))
+        ==
+      |=([@ud d=node] d)
     =/  cards  (turn (scag 40 best) |=(d=node (card-of v d)))
     (say id 200 (pairs:ej ~[['items' a+cards] ['people' a+~]]))
   ::
@@ -407,7 +449,7 @@
     =/  v=view  look
     =/  rows=(list json)
       %+  turn
-        %+  sort  (turn ~(val by watch.v) |=(w=json [(nat:web (get:web w 'at')) w]))
+        %+  order:web  (turn ~(val by watch.v) |=(w=json [(nat:web (get:web w 'at')) w]))
         |=([a=[@ud json] b=[@ud json]] (gth -.a -.b))
       |=(p=[@ud json] +.p)
     %^  say  id  200
@@ -477,9 +519,7 @@
     =.  paths  (~(del by paths) lid)
     =.  films  (malt (skip ~(tap by films) |=([* f=film] =(lid lid.f))))
     =.  hc  (poke /act/[id] [%drop-library lid])
-    |-  ^+  hc
-    ?~  gone  hc
-    $(gone t.gone, hc (free root.f.i.gone))
+    (free-all (turn gone |=([* f=film] root.f)))
   ::
       [%'GET' %admin %scan ~]   (say id 200 scan-json)
       [%'POST' %admin %scan ~]
@@ -573,9 +613,22 @@
 ++  by-title
   |=  l=(list node)
   %+  turn
-    %+  sort  (turn l |=(d=node [(title-key d) d]))
+    %+  order:web  (turn l |=(d=node [(title-key d) d]))
     |=([a=[@t node] b=[@t node]] (aor -.a -.b))
   |=(p=[@t node] +.p)
+::  +by-num: by a number, up or down, those without one last. Films with the
+::  same number stay in the order given.
+::
+++  by-num
+  |=  [l=(list node) key=$-(node (unit @ud)) up=?]
+  ^-  (list node)
+  %+  turn
+    %+  order:web  (turn l |=(d=node [(key d) d]))
+    |=  [a=[k=(unit @ud) *] b=[k=(unit @ud) *]]
+    ?~  k.a  |
+    ?~  k.b  &
+    ?:(up (lth u.k.a u.k.b) (gth u.k.a u.k.b))
+  |=([* d=node] d)
 ++  shown
   |=  v=view
   ^-  (list node)
@@ -611,7 +664,7 @@
     $(e (up u.e), out [(card-of v u.e) out], i +(i))
   =/  kids=(list node)
     %+  turn
-      %+  sort
+      %+  order:web
         %+  turn
           %+  skim  ~(val by all.v)
           |=  e=node
@@ -631,16 +684,11 @@
   ^-  json
   =/  v=view  look
   =/  all=(list node)  (shown v)
-  =/  new
-    |=  l=(list node)
-    %+  turn
-      %+  sort  (turn l |=(d=node [(nat:web (in-node d 'added')) d]))
-      |=([a=[@ud node] b=[@ud node]] (gth -.a -.b))
-    |=(p=[@ud node] +.p)
+  =/  new  |=(l=(list node) (by-num l |=(d=node `(nat:web (in-node d 'added'))) |))
   =/  seen  |=(d=node (~(gut by watch.v) key.d ~))
   =/  going
     %+  turn
-      %+  sort
+      %+  order:web
         %+  turn
           %+  skim  ~(val by all.v)
           |=  d=node
@@ -684,23 +732,28 @@
 ++  libraries
   ^-  json
   =/  v=view  look
-  =/  count
-    |=  key=@t
-    %-  lent
-    %+  skim  (shown v)
-    |=(d=node =(key (rap 3 (scot %p ship.ref.d) ':' (str:web (in-node d 'lib')) ~)))
+  ::  one pass, since a friend can have many libraries
+  =/  counts=(map @t @ud)
+    %+  roll  (shown v)
+    |=  [d=node m=(map @t @ud)]
+    =/  key  (rap 3 (scot %p ship.ref.d) ':' (str:web (in-node d 'lib')) ~)
+    (~(put by m) key +((~(gut by m) key 0)))
   =/  rows
     |=  [who=@t from=json libs=json]
     ^-  (list json)
-    ::  music needs the gateway, so it is not a tab here
+    ::  music needs the gateway, so it is not a tab here. Neither is a
+    ::  friend's library with nothing in it to see.
     %+  turn
       %+  skim  ?.(?=([%o *] libs) ~ ~(tap by p.libs))
-      |=([* l=json] !=('music' (str:web (get:web l 'kind'))))
+      |=  [k=@t l=json]
+      ?&  !=('music' (str:web (get:web l 'kind')))
+          |(?=(~ from) (~(has by counts) (rap 3 who ':' k ~)))
+      ==
     |=  [k=@t l=json]
     =/  key  (rap 3 who ':' k ~)
     %-  pairs:ej
     :~  ['ref' s+key]  ['name' (get:web l 'name')]  ['kind' (get:web l 'kind')]
-        ['from' from]  ['count' (numb:ej (count key))]
+        ['from' from]  ['count' (numb:ej (~(gut by counts) key 0))]
     ==
   =/  shelves=json  (scry /shelves)
   =/  all=(list [who=@t s=json])  ?.(?=([%o *] shelves) ~ ~(tap by p.shelves))
@@ -756,15 +809,7 @@
       ^-  (unit @ud)
       ?.  ?=(%rating by)  `(nat:web (in-node d by))
       (age-of:pol (str:web (in-node d 'rating')))
-    =/  up  =('asc' (arg 'dir'))
-    %+  turn
-      %+  sort  (turn l |=(d=node [(key d) d]))
-      |=  [a=[(unit @ud) node] b=[(unit @ud) node]]
-      =/  [x=(unit @ud) y=(unit @ud)]  [-.a -.b]
-      ?~  x  |
-      ?~  y  &
-      ?:(up (lth u.x u.y) (gth u.x u.y))
-    |=(p=[(unit @ud) node] +.p)
+    (by-num l key =('asc' (arg 'dir')))
   =?  l  &(!?=(?(%added %year %duration %rating) by) =('desc' (arg 'dir')))  (flop l)
   %-  pairs:ej
   :~  ['total' (numb:ej (lent l))]
@@ -826,7 +871,7 @@
     (scan-ask %link ['path' s+path.f]~)
   ?^  dirs.scan  (scan-ask %list ['path' s+path.i.dirs.scan]~)
   scan-end
-::  what was not found again is gone, if every folder could be read
+::  what was not found again is gone, unless its folder could not be read
 ::
 ++  in-root
   |=  [root=@t path=@t]
@@ -856,10 +901,22 @@
   %+  lien  have
   |=  o=@t
   (lien dirs |=(d=@t |(=(o d) (in-root o d) (in-root d o))))
+::  nothing is known of what is in this folder. It is kept in old, as is the real
+::  path of a folder, where no file path starts with a question mark.
+::
+++  blind
+  |=  [=lid:sur here=@t]
+  ^+  hc
+  hc(whole.scan |, old.scan (~(put by old.scan) [lid (cat 3 '?' here)] ''))
 ++  scan-end
   ^+  hc
   =.  run.scan  |
-  ?.  whole.scan  hc
+  ::  folders that could not be read, with what is in them: see blind
+  =/  dark=(list [lid:sur @t])
+    %+  murn  ~(tap in ~(key by old.scan))
+    |=  [k=lid:sur p=@t]
+    ?.(=('?' (end 3 p)) ~ `[k (rsh 3 p)])
+  ?:  &(!whole.scan =(~ dark))  hc
   ::  a folder that lists as empty, such as a disk that is away, is not a reason to
   ::  forget its films, with their ids, history and edits. The gateway does the same.
   =/  live=(set lid:sur)  (silt (turn ~(tap in have.scan) |=([k=lid:sur *] k)))
@@ -872,7 +929,10 @@
   =/  lost=(list [i=iid:sur f=film])
     %+  skim  ~(tap by films)
     |=  [* f=film]
-    &((~(has in lids.scan) lid.f) !(~(has in have.scan) [lid.f path.f]))
+    ?&  (~(has in lids.scan) lid.f)
+        !(~(has in have.scan) [lid.f path.f])
+        !(lien dark |=([k=lid:sur r=@t] &(=(k lid.f) (in-root r path.f))))
+    ==
   =/  kept=(list [i=iid:sur f=film])  (skim lost |=([* f=film] (hold f live dead)))
   =/  gone=(list [i=iid:sur f=film])  (skip lost |=([* f=film] (hold f live dead)))
   =/  holds=(list lid:sur)  ~(tap in (silt (turn kept |=([* f=film] lid.f))))
@@ -887,16 +947,7 @@
     |-  ^+  hc
     ?~  ids  hc
     $(ids (slag 200 `(list iid:sur)`ids), hc (poke /void [%items ~ (scag 200 `(list iid:sur)`ids)]))
-  ::  let go of each file once, if no film or player holds it
-  =/  held=(set @t)
-    %-  silt
-    %+  weld  (turn ~(val by films) |=(f=film root.f))
-    (turn ~(val by plays) |=(p=play root.p))
-  =/  drops=(list @t)
-    ~(tap in (~(dif in (silt (turn gone |=([* f=film] root.f)))) (~(put in held) '')))
-  %+  roll  drops
-  |=  [r=@t h=_hc]
-  (media:h /void %drop ['root' s+r]~)
+  (free-all (turn gone |=([* f=film] root.f)))
 ++  scan-got
   |=  [op=@t code=@ud j=json]
   ^+  hc
@@ -911,7 +962,7 @@
     =/  [=lid:sur here=@t]  (snag 0 dirs.scan)
     =.  dirs.scan  (slag 1 dirs.scan)
     ?:  bad
-      =.  whole.scan  |
+      =.  hc  (blind lid here)
       scan-next:(scan-err (rap 3 here ': ' (str:web (get:web j 'error')) ~))
     ::  one folder is listed once, however many links lead to it. Its real path
     ::  is kept in old, where no file path starts with a hash.
@@ -920,11 +971,11 @@
     ?:  &(!=('' real) (~(has by old.scan) mark))  scan-next
     =?  old.scan  !=('' real)  (~(put by old.scan) mark '')
     =?  hc  (yes:web (get:web j 'more'))
-      =.  whole.scan  |
+      =.  hc  (blind lid here)
       (scan-err (cat 3 here ': some entries cannot be read, or there are too many'))
     =/  skipped=@ud  (nat:web (get:web j 'skipped'))
+    ::  a name that is not text never was in the catalog, so nothing goes with it
     =?  hc  !=(0 skipped)
-      =.  whole.scan  |
       (scan-err (rap 3 here ': ' (scot %ud skipped) ' names are not text, they are left out' ~))
     =/  all=(list json)  (arr:web (get:web j 'entries'))
     =|  [dirs=(list [lid:sur @t]) files=(list [lid:sur @t @ud])]

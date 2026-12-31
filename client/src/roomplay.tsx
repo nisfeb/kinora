@@ -119,11 +119,13 @@ export function useRoom(o: { key: { host: string; id: string } | null; video: Re
   // The place to start from. Without a room to ask, the player starts as it would alone.
   const first = async (): Promise<number | null> => {
     if (!url) return null
-    try {
+    for (let n = 0; ; n++) try {
       take(await api<Place>(url + '/beat', { method: 'POST', body: { act: null, wait: true } }))
       r.sentWait = true
       return Math.max(0, Math.round(best(r.win, performance.now())))
     } catch (e: any) {
+      // a short trouble says nothing about the room
+      if (n < 4 && (!e.status || e.status === 429 || e.status >= 500)) { await new Promise(ok => setTimeout(ok, 1500)); if (r.left) return null; continue }
       drop(e.status === 404 ? 'That room has ended.' : e.message)
       return null
     }

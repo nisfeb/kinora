@@ -161,8 +161,8 @@
     ?+  p  ~
       [%gx @ %kinora @ %catalog *]  `!>((j '{"libs":{"f":{"name":"Films","kind":"movie"}},"items":[]}'))
       [%gx @ %kinora @ %shelves *]
-        `!>((j '{"~pel":{"libs":{"m":{"name":"Songs","kind":"music"},"s":{"name":"Shows","kind":"show"}},"items":[]}}'))
-      [%gx @ %kinora @ %visible *]  `!>((j '{"refs":[]}'))
+        `!>((j '{"~pel":{"libs":{"m":{"name":"Songs","kind":"music"},"s":{"name":"Shows","kind":"show"},"e":{"name":"Empty","kind":"movie"}},"items":[{"id":"x","lib":"s","kind":"show","title":"X","sort":"","added":1}]}}'))
+      [%gx @ %kinora @ %visible *]  `!>((j '{"refs":["~pel:x"]}'))
       [%gx @ %kinora @ %lists *]    `!>((j '{"later":[]}'))
       [%gx @ %kinora @ %watch *]    `!>((j '[]'))
     ==
@@ -170,6 +170,7 @@
   =/  b=@t  (snag 0 (bodies a))
   ;<  ~  bind:m  (ex-equal !>((has b 'Films')) !>(&))
   ;<  ~  bind:m  (ex-equal !>((has b 'Shows')) !>(&))
+  ;<  ~  bind:m  (ex-equal !>((has b 'Empty')) !>(|))
   (ex-equal !>((has b 'Songs')) !>(|))
 ::  the film of one scan, left in place when the folder lists empty
 ::
@@ -217,6 +218,34 @@
   ;<  ~  bind:m  (ex-equal !>(!=(new (snag 0 del))) !>(&))
   ::  and its file is let go
   (ex-equal !>((turn (asks d) |=([* u=@t] u))) !>(`(list @t)`['http://media.vere.internal/drop']~))
+::  a folder that cannot be read keeps only the films that are in it
+::
+++  test-dark
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  =/  film=@t  '{"format":{"format_name":"mov,mp4","duration":"60.0"},"streams":[{"codec_type":"video","codec_name":"h264","width":1280,"height":720,"pix_fmt":"yuv420p"}]}'
+  ;<  ~  bind:m  scanned
+  ::  a second film, in a folder of its own
+  ;<  a=(list card)  bind:m  (http & 'POST' '/apps/kinora/api/admin/scan' '{}')
+  ;<  a=(list card)  bind:m
+    (driver /scan/6/list 200 '{"path":"/m","entries":[{"name":"Big Film (2001).mp4","size":9},{"name":"Sub","dir":true}],"more":false}')
+  ;<  a=(list card)  bind:m
+    (driver /scan/7/list 200 '{"path":"/m/Sub","entries":[{"name":"In (2003).mp4","size":7}],"more":false}')
+  ;<  a=(list card)  bind:m  (driver /scan/8/link 200 '{"root":"0v3","len":7}')
+  ;<  a=(list card)  bind:m  (driver /scan/9/probe 200 film)
+  ;<  ~  bind:m  (ex-equal !>((lent (acts a))) !>(1))
+  ::  the first film is gone, and the folder of the second does not open
+  ;<  a=(list card)  bind:m  (http & 'POST' '/apps/kinora/api/admin/scan' '{}')
+  ;<  a=(list card)  bind:m
+    (driver /scan/11/list 200 '{"path":"/m","entries":[{"name":"Other (2002).mp4","size":5},{"name":"Sub","dir":true}],"more":false,"skipped":1}')
+  ;<  a=(list card)  bind:m  (driver /scan/12/link 200 '{"root":"0v2","len":5}')
+  ;<  a=(list card)  bind:m  (driver /scan/13/probe 200 film)
+  ;<  a=(list card)  bind:m  (driver /scan/14/list 404 '{"error":"cannot open"}')
+  ;<  ~  bind:m
+    %+  ex-equal  !>((turn (acts a) |=(x=action:sur ?>(?=([%items * *] x) (lent del.x)))))
+    !>(`(list @ud)`~[1])
+  (ex-equal !>((turn (asks a) |=([* u=@t] u))) !>(`(list @t)`['http://media.vere.internal/drop']~))
 ::  a library that is removed and added again keeps the id of a film
 ::
 ++  test-same-id
@@ -276,7 +305,7 @@
     (driver /scan/5/list 200 '{"entries":[{"name":"Big Film (2001).mp4","size":9}],"more":false}')
   ;<  ~  bind:m  (ex-equal !>((asks e)) !>(`(list [wire @t])`~))
   (ex-equal !>((lent (acts e))) !>(0))
-::  names that are not text are counted, and then nothing is deleted
+::  names that are not text are counted
 ::
 ++  test-skipped
   %-  eval-mare
@@ -479,6 +508,23 @@
   =/  l  (turn (bodies a) titles)
   ?>  ?=([* ~] l)
   (ex-equal !>((scag 2 i.l)) !>(`(list @t)`~['Up' 'Upside']))
+::  thousands of films with one key keep the order of their titles. This
+::  holds the order only. The suite takes 8 s, and 20 s with a plain sort.
+::
+++  test-equal-keys-are-fast
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  =/  ts=(list @t)  (turn (gulf 1.001 7.000) |=(n=@ud (crip "A{(a-co:co n)}")))
+  ;<  ~  bind:m  (stage ts o+~ nolists)
+  ;<  a=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/search?q=a' '')
+  ;<  b=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/items?sort=year&limit=3' '')
+  ;<  c=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/items?sort=rating&limit=3' '')
+  =/  f  |=(x=(list card) (turn (bodies x) |=(t=@t (scag 3 (titles t)))))
+  =/  w=(list (list @t))  ~[~['A1001' 'A1002' 'A1003']]
+  ;<  ~  bind:m  (ex-equal !>((f a)) !>(w))
+  ;<  ~  bind:m  (ex-equal !>((f b)) !>(w))
+  (ex-equal !>((f c)) !>(w))
 ::  G14: the playlist limits answer in words, they do not crash or nack
 ::
 ++  test-playlist-limits-answer
@@ -545,16 +591,49 @@
   ;<  ~  bind:m  (ex-equal !>((got b)) !>(`(list (set @t))`~[~]))
   ;<  ~  bind:m  (ex-equal !>((got c)) !>(`(list (set @t))`~[(sy ~['aaaaaaaaaaa1'])]))
   (ex-equal !>((got d)) !>(`(list (set @t))`~[~]))
-::  F52: a stranger cannot hold a subscription on our responses
+::  Eyre watches under the name of the visitor, a comet for a guest. A
+::  watch that is refused shows a guest an error and not the way to sign in.
 ::
-++  test-watch-stranger
+++  test-watch-guest
   %-  eval-mare
   =/  m  (mare ,~)
   ^-  form:m
   ;<  ~  bind:m  start
-  ;<  *  bind:m  (do-watch /http-response/guess1)
+  ;<  ~  bind:m  (set-src ~doznec-salfun-naptul-habrys--pinwyl-fidwed-dozreg-samzod)
+  ;<  *  bind:m  (do-watch /http-response/id)
+  ;<  a=(list card)  bind:m  (http | 'GET' '/apps/kinora/' '')
+  ;<  b=(list card)  bind:m  (http | 'GET' '/apps/kinora/api/home' '')
+  ;<  ~  bind:m  (ex-equal !>((codes a)) !>(`(list @ud)`~[303]))
+  (ex-equal !>((codes b)) !>(`(list @ud)`~[401]))
+::  the id of a request can be guessed, and Gall tells all who watch it. An
+::  answer for the owner goes to nobody when another ship is there too.
+::
+++  test-watch-spy
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  own=bowl:gall  bind:m  get-bowl
   ;<  ~  bind:m  (set-src ~pel)
-  (ex-fail (do-watch /http-response/guess2))
+  ;<  *  bind:m  (do-watch /http-response/id)
+  ;<  ~  bind:m  (set-src our.own)
+  ;<  a=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/admin/libraries' '')
+  ;<  ~  bind:m  (ex-equal !>((codes a)) !>(`(list @ud)`~[503]))
+  (ex-equal !>((bodies a)) !>(`(list @t)`~))
+::  what another ship left behind goes when the next one comes, and nobody
+::  can watch one path many times
+::
+++  test-watch-pile
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  own=bowl:gall  bind:m  get-bowl
+  ;<  *  bind:m  (do-watch /http-response/mine)
+  ;<  ~  bind:m  (set-src ~pel)
+  ;<  *  bind:m  (do-watch /http-response/one)
+  ;<  a=(list card)  bind:m  (do-watch /http-response/two)
+  (ex-cards a (ex-card [%give %kick ~[/http-response/one] `~pel]) ~)
 ++  test-scan
   (eval-mare scanned)
 ::  Iris drops a request on a wire that is in use, so each has its own
