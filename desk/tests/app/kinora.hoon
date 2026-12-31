@@ -599,13 +599,13 @@
   ==
 ++  test-would-an-episode-follows-its-show
   =/  w  (with-kid base)
-  =^  l  w  (go w fed t0 [%items ~[(mk 'sh1' `'R') (kid 'ep1' 'sh1' ~)] ~])
-  =/  j  (jsn w fed (would-path '[{"edit":{"iid":"sh1","edit":{"rating":"PG"}}}]'))
+  =^  l  w  (go w fed t0 [%items ~[(mk 'showshow' `'R') (kid 'epiepiep' 'showshow' ~)] ~])
+  =/  j  (jsn w fed (would-path '[{"edit":{"iid":"showshow","edit":{"rating":"PG"}}}]'))
   =/  k  (at j ~['profiles' 'kid' 'gain'])
   ?>  ?=(^ k)
   ;:  weld
     (ok %two-titles =((some `json`n+~.2) (at u.k ~['count'])))
-    (ok %both-named =((some `json`a+~[s+'~fed:ep1' s+'~fed:sh1']) (at u.k ~['refs'])))
+    (ok %both-named =((some `json`a+~[s+'~fed:epiepiep' s+'~fed:showshow']) (at u.k ~['refs'])))
   ==
 ++  test-would-two-actions-are-one-question
   ::  rated R and tagged adult. Each change alone leaves it hidden.
