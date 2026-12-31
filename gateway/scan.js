@@ -134,7 +134,8 @@ function lostKeys(lid, known, files, gone) {
 // An episode that was sent as a film keeps that id, and with it the marks, the lists and the owner's edits: the key of
 // the film is an older key of the episode. The id then goes by the key of the episode, also when the file is renamed.
 // had: the ids that each file had at the last scan. A file that has one as this episode keeps it, whatever else went.
-function seriesKeys(lid, known, named, had) {
+// here: what the agent has now, as known also has the episodes that went (kept).
+function seriesKeys(lid, known, named, had, here, kept) {
   const { idOf } = holder(lid, known);
   const sent = (keys) => keys.map(idOf).find((x) => known.has(x));
   const keysOf = (f, e) => {
@@ -160,7 +161,7 @@ function seriesKeys(lid, known, named, had) {
   // The film that it was. Its name changes when other files come beside it or go, and is then maybe that of another film.
   const eps = [...series].map(([f, e]) => {
     const k = keysOf(f, e), own = [k.whole, ...k.epKeys].map(sent);
-    const was = had.get(f.id)?.find((x) => known.has(x) && !own.includes(x)) ?? sent(f.p.keys), key = known.get(was);
+    const was = had.get(f.id)?.find((x) => known.has(x) && !own.includes(x)) ?? sent(f.p.keys.filter((x) => !(known.get(idOf(x)) === x && !kept[idOf(x)]))), key = known.get(was); // no film that went just now
     return { f, e, k, film: key?.startsWith('m|') ? [key] : f.p.keys, was };
   });
   // an id stays with the episode that has it, so a file that sorts before that one is a version of it (see like)
@@ -176,7 +177,10 @@ function seriesKeys(lid, known, named, had) {
     if (free && was && (took.get(key) ?? sent(k.whole) ?? was) === was) {
       took.set(key, was);
       epKeys = [[...k.whole, ...film]];
-    } else if (free && was) epKeys = [film]; // another copy that was a film with another name is a second item, since each has its own limits
+    } else if (free && was) {
+      epKeys = [film]; // another copy that was a film with another name is a second item, since each has its own limits
+      if (!here.has(was)) like = took.get(key) ?? sent(k.whole); // it comes back, and the first one may be hidden by now
+    }
     else {
       if (e.eps.length > 1 && (took.has(key) || sent(k.whole))) epKeys = [k.whole];
       // It was a version of a film that is still there, or of another episode. One that has the id of its film has the
@@ -944,7 +948,7 @@ export class Scanner extends EventEmitter {
       for (const l of this.#db.prepare('SELECT file, iid FROM file_items JOIN files ON id = file WHERE lid = ?').all(lid)) (had.get(l.file) ?? had.set(l.file, []).get(l.file)).push(l.iid);
       eps = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`was.${lid}`)?.value ?? '{}');
       ever = new Map([...Object.entries(eps), ...known]); // an episode that comes back has its id again, and the limits on it
-      seriesKeys(lid, ever, named, had);
+      seriesKeys(lid, ever, named, had, known, eps);
       bar = barOf(eps, named.filter((f) => f.p.type === 'movie'));
     }
     for (const { p } of named) lists.push(p.keys, ...(p.type === 'movie' ? [] : [p.seasonKeys, ...p.epKeys]));

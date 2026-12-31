@@ -772,6 +772,51 @@ test('a show that is maybe the same makes a rating stricter, but gives none to a
   check('the first one went');
 });
 
+test('a new episode does not take the id and limits of a film that goes in the same scan', async (t) => {
+  const s = setup(t), of = film('lodgers', 2008);
+  s.put('Films/Lodgers (2008).mkv');
+  await twice(s);
+  assert.deepEqual(at(s, 'Films/Lodgers (2008).mkv'), [of]);
+  s.edit(of, { rating: 'G' }); // anybody may see the film
+  s.remove('Films/Lodgers (2008).mkv');
+  s.put('Lodgers (2008) - S01E01.mkv');
+  await twice(s);
+  assert.notEqual(at(s, 'Lodgers (2008) - S01E01.mkv')[0], of);
+  assert.equal(s.ep(1).rating, null);
+});
+
+test('a second copy that comes back is hidden when the episode was hidden meanwhile', async (t) => {
+  const s = setup(t), main = 'Lodgers (2008) - S01E01.mkv', second = 'Lodgers (2008)/Season 1/Lodgers - S01E01.mkv';
+  s.had(main, film('lodgers', 2008));
+  s.had(second, film('lodgers s01e01'));
+  await twice(s);
+  const [id] = at(s, second);
+  assert.notEqual(id, at(s, main)[0]); // each has its own limits
+  s.remove(second);
+  await twice(s);
+  s.edit(at(s, main)[0], { labels: ['adult'] });
+  s.put(second);
+  await twice(s);
+  assert.deepEqual(s.items.get(at(s, second)[0]).labels, ['adult']);
+});
+
+test('a second copy of an episode has limits of its own while it is there, also when it moves', async (t) => {
+  const s = setup(t), main = 'Lodgers (2008) - S01E01.mkv', second = 'Lodgers (2008)/Season 1/Lodgers - S01E01.mkv', moved = 'New/Lodgers - S01E01.mkv';
+  s.had(main, film('lodgers', 2008));
+  s.had(second, film('lodgers s01e01'));
+  await twice(s);
+  const [id] = at(s, second);
+  s.edit(at(s, main)[0], { labels: ['gore'] });
+  await twice(s);
+  assert.deepEqual(s.items.get(id).labels, []);
+  s.edit(id, { labels: ['adult'] });
+  s.remove(second);
+  s.put(moved);
+  await twice(s);
+  assert.deepEqual(at(s, moved), [id]);
+  assert.deepEqual(s.items.get(id).labels, ['adult']);
+});
+
 // ---------- a title that keeps its file never changes its id because another one went ----------
 const lodger = (n, more = '') => `Lodgers (2008) - S01E0${n}${more}.mkv`;
 test('no episode takes the id, history and edits of another one that went or was renamed', async (t) => {
