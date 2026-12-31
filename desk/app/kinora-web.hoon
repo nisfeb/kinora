@@ -139,7 +139,7 @@
       =/  res=client-response:iris  client-response.sign
       ?:  ?=(%progress -.res)  `state
       =/  [code=@ud body=json]
-        ?.  ?=(%finished -.res)  [504 ~]
+        ?.  ?=(%finished -.res)  [502 ~]
         :-  status-code.response-header.res
         ?~  full-file.res  ~
         (fall (de:json:html q.data.u.full-file.res) ~)
@@ -234,7 +234,8 @@
   |=  [code=@ud j=json]
   ^-  [code=@ud error=@t message=@t]
   =/  e  (str:web (get:web j 'error'))
-  ?:  &(=('' e) (gte code 502))
+  ::  504 with nothing in it is Iris: no driver took the request
+  ?:  &(=('' e) |(=(502 code) =(503 code)))
     [502 'media' 'The media driver did not answer. Try again in a moment.']
   ?:  =('' e)
     :+  501  'no-media'

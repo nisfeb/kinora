@@ -301,6 +301,17 @@
   =/  body  (snag 0 (bodies c))
   ;<  ~  bind:m  (ex-equal !>((has body 'did not answer')) !>(&))
   (ex-equal !>(!(has body 'cannot read media files')) !>(&))
+::  a Vere with no driver: Iris answers for a host that is not there
+::
+++  test-no-driver
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  a=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/admin/folders?path=/m' '')
+  ;<  b=(list card)  bind:m
+    (do-arvo /list/id `sign-arvo`[%iris %http-response %finished [504 ~] ~])
+  (ex-equal !>((has (snag 0 (bodies b)) 'cannot read media files')) !>(&))
 ::  the folder picker says that a folder was cut
 ::
 ++  test-more
