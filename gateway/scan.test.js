@@ -566,7 +566,7 @@ test('5000 files scan in seconds, and a rescan is quick', async (t) => {
 });
 
 test('added is when a file was first seen, and a show takes its newest episode', async (t) => {
-  const s = setup('show');
+  const s = setup('show', { have: (s) => (id) => s.items.get(id) ?? null });
   t.after(s.done);
   const old = new Date('2001-02-03T00:00:00Z');
   const a = s.put('Show/Season 1/Show S01E01.mkv');
@@ -1056,7 +1056,7 @@ test('an episode that leaves a hidden show for one that was there already is sti
 });
 
 test('F56 a show poster is never a frame of a more restricted episode', async (t) => {
-  const s = setup('show');
+  const s = setup('show', { have: (s) => (id) => s.items.get(id) ?? null });
   t.after(s.done);
   s.put('Show (2010)/tvshow.nfo', '<tvshow><title>Show</title><mpaa>TV-Y</mpaa></tvshow>');
   s.put('Show (2010)/Season 01/Show - S01E02 - Gory.mkv');

@@ -17,6 +17,7 @@ const MAX_IMG = 25 << 20;
 const LEAFS = new Set(['movie', 'episode', 'track']);
 const CHUNK = 200;
 const CHUNK_BYTES = 500000;
+const RETRY = 5 * 60_000; // the longest wait after a send that failed
 const SLOW = 120000;
 // Video in another codec is never copied (videoCopy in media/decide.js), so its keyframes are not
 // used, and ffprobe would read the whole file for them. MPEG files are sought by theirs (media/play.js).
@@ -505,6 +506,9 @@ export class Scanner extends EventEmitter {
   #soon;
   #timer = null;
   #fill = null; // the controller of a TMDB run, ended by a new scan
+  #late = false; // the timer is for what failed
+  #tries = 0;
+  #owes = new Set(); // libraries with shared limits that could not be sent
   #hung = new Set(); // { root } of each call that its disk has not answered yet
   #most; // of those at once
   #stat = Promise.resolve();
@@ -553,22 +557,26 @@ export class Scanner extends EventEmitter {
   // To be called when the agent has news. The show and the poster of a series among films follow from the limits of its
   // episodes, so an edit of one makes the series anew. All edits until then, or during a scan, need one run.
   recheck() {
-    if (this.#timer || this.#ctl.signal.aborted) return;
+    if ((this.#timer && !this.#late) || this.#ctl.signal.aborted) return;
     const lids = this.#db.prepare("SELECT lid FROM libraries WHERE kind = 'movie'").all().map((r) => r.lid);
     if ([...new Set([...lids, ...this.#series.keys()])].filter((lid) => this.#stale(lid)).length) this.#later();
   }
 
-  #later() {
-    this.#timer ??= setTimeout(() => {
+  // failed: each time in a row that this is so it waits longer, up to RETRY. News of the agent ends such a wait.
+  #later(failed = false) {
+    if (this.#ctl.signal.aborted || (this.#timer && (failed || !this.#late))) return;
+    clearTimeout(this.#timer);
+    this.#late = failed;
+    this.#timer = setTimeout(() => {
       this.#timer = null;
       for (const lid of this.#series.keys()) this.#chain = this.#chain.then(() => this.#redo(lid)).catch((e) => this.#err(`${lid}: ${short(e)}`));
-    }, this.#soon).unref();
+    }, failed ? Math.min(this.#soon * 2 ** this.#tries++, RETRY) : this.#soon).unref();
   }
 
   #stale(lid) {
     const get = this.#have(lid), s = this.#series.get(lid);
     if (!get) return false;
-    if (s) return s.again || [...s.seen].some(([iid, k]) => limitsKey(get(iid)) !== k);
+    if (s) return s.again || this.#owes.has(lid) || [...s.seen].some(([iid, k]) => limitsKey(get(iid)) !== k);
     // Not scanned since the gateway started. The owner may have changed a limit just before it ended or while it was away.
     const seen = this.#row('sent', lid);
     const again = !seen && this.#db.prepare('SELECT iid FROM pushed WHERE lid = ?').all(lid).some((r) => get(r.iid)?.kind === 'episode');
@@ -577,10 +585,11 @@ export class Scanner extends EventEmitter {
   }
 
   async #redo(lid) {
-    if (this.#ctl.signal.aborted || !this.#stale(lid)) return; // a scan came first
+    if (this.#ctl.signal.aborted) return;
     const s = this.#series.get(lid);
+    if (!this.#stale(lid)) return void ((s?.again || this.#owes.has(lid)) && this.#later(true)); // the ship is away, or a scan came first
     if (!s.dirs) return void this.scan(lid);
-    await this.#shared(lid).catch((e) => this.#err(`push: ${short(e)}`)); // for those that #send leaves as they are
+    await this.#shared(lid); // for those that #send leaves as they are
     const lib = this.#db.prepare('SELECT name, kind FROM libraries WHERE lid = ?').get(lid);
     if (!lib) return void this.#series.delete(lid);
     await this.#send(lid, lib, s.roots, this.#rows(lid), s.dirs, s.failed);
@@ -685,7 +694,7 @@ export class Scanner extends EventEmitter {
     const roots = db.prepare('SELECT path FROM paths WHERE lid = ?').all(lid).map((r) => resolve(r.path)).sort();
     const old = new Map(db.prepare('SELECT path, size, mtime, seen, error, subs, info IS NOT NULL AS good, CASE WHEN keyframes IS NULL THEN info END AS nokf FROM files WHERE lid = ?').all(lid).map((r) => [r.path, r]));
 
-    if (lib.kind === 'movie') await this.#shared(lid).catch((e) => this.#err(`push: ${short(e)}`));
+    if (lib.kind === 'movie') await this.#shared(lid);
 
     // 1. Look at the disk. Anything odd stops the scan before it can delete.
     const files = [];
@@ -929,11 +938,12 @@ export class Scanner extends EventEmitter {
       down ||= get === null;
       return (get && get(iid)) || null;
     };
-    // An item that never came to the ship is as new as one just made, since nobody saw it. So is one without its parent.
+    // An item that never came to the ship is as new as one just made, since nobody saw it. So is one with a parent, or a
+    // parent of that, which is not there: settle hides a show so while its seasons and episodes are there.
     const fresh = (iid) => {
       if (!known.has(iid) || this.#have(lid) === null) return !prev.get(iid);
-      const i = now(iid);
-      return !i || (i.parent != null && !now(i.parent));
+      for (let i = now(iid); i; i = now(i.parent)) if (i.parent == null) return false;
+      return true;
     };
     const { items, art, links, wants, likes = {}, eps = {}, gone, ids: byKey, blind, shared = {} } = await this.#build(lid, lib.kind, roots, rows, dirs, since, known, now, fresh);
     down ||= blind; // what the owner set is not known, so all episodes stay as they are
@@ -957,7 +967,7 @@ export class Scanner extends EventEmitter {
     const again = series && (down || have === null);
     if (lib.kind === 'movie') this.#series.set(lid, { seen, again, ...(series && { roots, dirs, failed }) });
     else this.#series.delete(lid);
-    if (again) this.#later(); // the agent may be back by now, and then nothing else tells of it
+    if (again) this.#later(true); // the agent may be back by now, and then nothing else tells of it
     const before = new Map(wait.map((iid) => [iid, now(iid)]));
     this.#tx(() => {
       const da = db.prepare('DELETE FROM art WHERE iid = ?');
@@ -1059,13 +1069,16 @@ export class Scanner extends EventEmitter {
         this.#tx(() => chunk.forEach((k) => (db.prepare('DELETE FROM pushed WHERE iid = ?').run(k), db.prepare('DELETE FROM titles WHERE iid = ? AND picked = 0').run(k))));
       }
     } catch (e) {
-      this.#err(`push: ${short(e)}`); // pushed was not updated for what failed, so the next scan sends it again
-      if (series) this.#series.get(lid).again = true;
+      this.#err(`push: ${short(e)}`); // pushed was not updated for what failed, so it is sent again
+      this.#series.set(lid, { seen, again: true, roots, dirs, failed });
+      this.#later(true);
       return wants;
     }
     if (copied && turn < 3) return this.#send(lid, lib, roots, rows, dirs, failed, turn + 1); // the new item reads the pick
     if (turn < 3 && wait.length && (await this.#seen(lid, before))) return this.#send(lid, lib, roots, rows, dirs, failed, turn + 1);
-    if (lib.kind === 'movie' && !again && !wait.length) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`sent.${lid}`, JSON.stringify([...seen]));
+    if (again || this.#owes.has(lid)) return wants;
+    this.#tries = 0;
+    if (lib.kind === 'movie' && !wait.length) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`sent.${lid}`, JSON.stringify([...seen]));
     return wants;
   }
 
@@ -1082,6 +1095,17 @@ export class Scanner extends EventEmitter {
   // Sends the items that share limits with another one of their episode, when the owner changed those. It needs no disk,
   // so it also works while that is away.
   async #shared(lid) {
+    try {
+      await this.#sendShared(lid);
+      if (this.#owes.delete(lid)) this.#tries = 0;
+    } catch (e) {
+      this.#err(`push: ${short(e)}`);
+      this.#owes.add(lid);
+      this.#later(true);
+    }
+  }
+
+  async #sendShared(lid) {
     const db = this.#db, pairs = this.#row('pairs', lid) ?? {};
     const rows = Object.entries(pairs).filter(([, p]) => p.twins.every((o) => pairs[o])).map(([iid, p]) => ({ iid, ...p }));
     const get = rows.length && this.#have(lid), edits = get && (await this.#edits());
@@ -1157,9 +1181,14 @@ export class Scanner extends EventEmitter {
       if (kind === 'movie') p.keys = [p, p.own].flatMap((x) => [nk, nkOld].map((q) => `m|${q(x.title)}|${x.year ?? ''}`));
       else Object.assign(p, episodeKeys(p, f.base, [{ show: p.show, year: one?.plain ? null : p.year }, ...(one ? [{ show: one.title, year: one.year }] : []), p.own, ...(p.wasShow ? [p.wasShow] : [])]));
     }
-    let ever = known, bar, eps = {};
+    let ever = known, bar = () => false, eps = {};
     const had = new Map(); // the items of each file at the last scan
     for (const l of this.#db.prepare('SELECT file, iid FROM file_items JOIN files ON id = file WHERE lid = ?').all(lid)) (had.get(l.file) ?? had.set(l.file, []).get(l.file)).push(l.iid);
+    const went = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`gone.${lid}`)?.value ?? '{}');
+    // An id that an older gateway sent has no key, and the ship may have the owner's edits under it. It stood for the files
+    // that it had, so a title with none of those does not get it by an older name, such as that of a folder.
+    const were = (f) => [...had.get(f.id) ?? [], ...Object.keys(went[sameFile(f.size, f.mtime, f.info)]?.was ?? {})];
+    const stood = (f, id, leaf = true) => known.get(id) !== null || !had.size || were(f).some((x) => (leaf ? x === id : known.get(x) === null));
     if (kind === 'movie') {
       for (const f of named) add(films, f.dir, f.p.keys[0]);
       eps = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`was.${lid}`)?.value ?? '{}');
@@ -1168,7 +1197,9 @@ export class Scanner extends EventEmitter {
       bar = barOf(eps, named.filter((f) => f.p.type === 'movie'));
     }
     for (const { p } of named) lists.push(p.keys, ...(p.type === 'movie' ? [] : [p.seasonKeys, ...p.epKeys]));
-    const ids = idsOf(lid, ever, lists, bar);
+    const of = new Map(); // the files of each key
+    for (const f of named) for (const [k] of f.p.type === 'movie' ? [f.p.keys] : [f.p.keys, f.p.seasonKeys, ...f.p.epKeys]) (of.get(k) ?? of.set(k, []).get(k)).push(f);
+    const ids = idsOf(lid, ever, lists, (key, id) => bar(key, id) || (makeId(lid, key) !== id && !of.get(key).some((f) => stood(f, id, !/^[sn]/.test(key)))));
     for (const f of named) {
       const p = f.p;
       let leafs;
@@ -1209,11 +1240,11 @@ export class Scanner extends EventEmitter {
       const add = (keys, from) => {
         if (this.#have(lid) === null) {
           this.#series.set(lid, { again: true }); // scanned again when the ship is there
-          this.#later();
+          this.#later(true);
           throw new Error('waits for the ship, to keep the limits of the shows');
         }
         const { rating = null, labels = [] } = now(from) ?? {};
-        if (rating || labels.length) (likes[ids.get(keys[0])] ??= []).push({ from: null, rating, labels, sure: true });
+        if (rating || labels.length) (likes[ids.get(keys[0])] ??= []).push({ from: null, rating, labels });
       };
       const over = []; // of a show or season that the episode leaves for one that was there already
       for (const keys of [p.keys, p.seasonKeys]) {
@@ -1231,13 +1262,12 @@ export class Scanner extends EventEmitter {
     // A file that was hidden stays hidden, whatever the reason that its item is a new one: another name, another kind, a
     // copy, or a folder that is away. A new item has all that hid its files before, and a new show what hid their shows.
     // This is the only match that is sure, and only when each file of the item was seen by a rating.
-    const went = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`gone.${lid}`)?.value ?? '{}');
     const lineOf = (x) => {
       const line = [];
       for (let i = now(x); i; i = now(i.parent)) line.push({ from: i.id, kind: i.kind, rating: i.rating ?? null, labels: i.labels ?? [], sure: true });
       if (!line.length && known.has(x) && this.#have(lid) === null) {
         this.#series.set(lid, { again: true }); // scanned again when the ship is there
-        this.#later();
+        this.#later(true);
         throw new Error('waits for the ship, to keep the limits of what moved');
       }
       return line.length ? line : likes[x] ?? []; // one that was never sent has only what it started with
@@ -1258,21 +1288,34 @@ export class Scanner extends EventEmitter {
     }
     // Another file of an episode that was hidden may show the same, also when it is an extra by now. So a new item starts
     // with what hid that episode, and what hid the season and the show, in each show that may be this one by its name.
-    if (kind === 'movie' && leafs.some((r) => !known.has(r.iid))) {
+    if (leafs.some((r) => !known.has(r.iid))) {
       const old = Object.entries(went).flatMap(([k, { path }]) => {
         const root = roots.find((x) => path.startsWith(x + sep));
-        return root ? [{ k, path, root, dir: dirname(path), p: {} }] : [];
+        return root ? [{ k, path, root, dir: dirname(path), p: kind === 'show' ? parseName(path.slice(root.length + 1).split(sep).join('/'), kind) : {} }] : [];
       });
-      const says = episodesIn([...named, ...old], () => true), names = new Map();
+      const says = kind === 'movie' ? episodesIn([...named, ...old], () => true) : new Map([...named, ...old].filter((f) => f.p).map((f) => {
+        // beside a season the year is that of the season, and an episode without a number has its date or title instead
+        const { p } = f, plain = showTitle(p.show);
+        return [f, { ...p, show: plain, year: plain === p.show ? p.year : null, eps: p.eps.length ? p.eps : [p.aired || looseTitle(p.title || basename(f.path))] }];
+      }));
+      // the show by its folder, and the one that the file itself names
+      const called = (x) => new Set([x.show, kind === 'show' && x.named].filter(Boolean).map(looseTitle));
+      const names = new Map();
       for (const [o, x] of says) {
-        const was = before.get(o.k ?? sameFile(o.size, o.mtime, o.info)), k = looseTitle(x.show);
-        if (was) (names.get(k) ?? names.set(k, []).get(k)).push([x, was]);
+        const was = before.get(o.k ?? sameFile(o.size, o.mtime, o.info));
+        if (was) for (const k of called(x)) (names.get(k) ?? names.set(k, []).get(k)).push([x, was]);
       }
-      for (const r of leafs) if (!known.has(r.iid)) for (const e of r.files.map((f) => says.get(f)).filter(Boolean)) for (const [x, was] of names.get(looseTitle(e.show)) ?? []) {
-        if (e.year && x.year && Math.abs(e.year - x.year) > 1) continue;
-        const season = x.season === e.season, one = season && x.eps.some((n) => e.eps.includes(n));
-        for (const [iid, line] of was) if (iid !== r.iid) for (const l of line()) {
-          if (![r.up?.iid, r.up?.up.iid].includes(l.from) && (l.kind === 'show' || (l.kind === 'season' ? season : one))) (likes[r.iid] ??= []).push({ ...l, sure: false });
+      for (const r of recs.values()) if (!known.has(r.iid) && (r.files.length || kind === 'show')) {
+        const ups = [r.up, r.up?.up].filter(Boolean);
+        // a show or season that is new as well takes its own part, so the owner can open all of it at one place
+        const takes = (l) => kind === 'movie' || (l.kind ?? 'episode') === r.kind || ups.some((u) => u.kind === l.kind && known.has(u.iid));
+        const files = r.files.length ? r.files : leafs.find((l) => l.up === r || l.up?.up === r).files.slice(0, 1);
+        for (const e of files.map((f) => says.get(f)).filter(Boolean)) for (const [x, was] of new Set([...called(e)].flatMap((k) => names.get(k) ?? []))) {
+          if (e.year && x.year && Math.abs(e.year - x.year) > 1) continue;
+          const season = x.season === e.season, one = season && x.eps.some((n) => e.eps.includes(n));
+          for (const [iid, line] of was) if (iid !== r.iid) for (const l of line()) {
+            if (takes(l) && !ups.some((u) => u.iid === l.from) && (l.kind === 'show' || (l.kind === 'season' ? season : one))) (likes[r.iid] ??= []).push({ ...l, sure: false });
+          }
         }
       }
     }
@@ -1288,6 +1331,14 @@ export class Scanner extends EventEmitter {
       }
       if (!Object.keys(was).length || at < Date.now() - 180 * 86_400_000) delete went[k];
     }
+    // An item that others leave says from then on only what its own files say. So they keep what it said until now, and follow
+    // no more than the owner's edits on it.
+    const left = (r, id) => id !== r.iid && r.files.some((f) => had.get(f.id)?.includes(id));
+    const own = leafs.some((r) => r.files.some((f) => had.get(f.id)?.some((x) => left(r, x)))) ? await this.#edits() : null;
+    const saidBy = ({ from, sure }) => {
+      const i = now(from), e = own?.[from] ?? {};
+      return { from: null, sure, rating: e.rating === undefined ? i?.rating ?? null : null, labels: e.labels === undefined ? (i?.labels ?? []).filter((x) => !e.tags?.includes(x)) : [] };
+    };
     const likeOf = (r) => {
       const got = new Map();
       const put = (l) => {
@@ -1295,14 +1346,18 @@ export class Scanner extends EventEmitter {
         got.set(k, { ...l, from: known.has(l.from) ? l.from : null, sure: l.sure || got.get(k)?.sure });
       };
       for (const l of likes[r.iid] ?? []) if (!l.twin && !r.twins?.some((o) => o.iid === l.from)) put(l);
-      for (const { p } of r.files) if (p.like && p.like !== r.iid && !got.has(p.like) && !r.twins?.some((o) => o.iid === p.like)) put({ from: p.like, rating: null, labels: [] });
+      for (const { p } of r.files) if (p.like && p.like !== r.iid && !got.has(p.like)) put({ from: p.like, rating: null, labels: [] });
+      for (const l of [...got.values()]) if (l.from && left(r, l.from)) {
+        const said = saidBy(l);
+        if (said.rating || said.labels.length) put(said);
+      }
       const shared = (likes[r.iid] ?? []).filter((l) => l.twin); // see below
-      const own = [...got.values()].map((l) => {
+      const mine = [...got.values()].map((l) => {
         const i = l.from && now(l.from);
         return i ? { ...l, rating: i.rating ?? null, labels: i.labels ?? [] } : l;
       });
-      likes[r.iid] = [...own, ...shared];
-      return own;
+      likes[r.iid] = [...mine, ...shared];
+      return mine;
     };
     const limited = (r, nfos) => {
       const like = likeOf(r), rated = [...nfos, ...like.filter((l) => l.sure)].some((n) => n?.rating);

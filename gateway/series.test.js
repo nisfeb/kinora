@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -52,6 +52,7 @@ function setup(t) {
     remove: (rel) => rmSync(join(dir, rel)),
     move: (rel, to) => (mkdirSync(dirname(join(dir, to)), { recursive: true }), renameSync(join(dir, rel), join(dir, to))),
     lock: (rel, mode) => chmodSync(join(dir, rel), mode),
+    age: (rel) => utimesSync(join(dir, rel), 1000, 1000), // a copy has the size and time of the first one
     scanner: (over) => new Scanner({
       db, soon: 20, keyframes: async () => [0],
       probe: async () => ({ container: 'avi', duration: 90000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 640, height: 480 }, audio: [], subs: [], chapters: [] }),
@@ -189,6 +190,8 @@ test('a new show waits while a season cannot be read, since its limits are not k
   s.items.clear();
   s.raw.clear();
   s.sent(...ids);
+  s.db.exec('DELETE FROM file_items'); // its files had these films
+  ids.forEach((id, n) => s.db.prepare("INSERT INTO file_items SELECT id, ? FROM files WHERE path LIKE ?").run(id, `%S0${n + 1}E01.avi`));
   s.lock('Gore Hour/S2', 0);
   await s.scan(1).finally(() => s.lock('Gore Hour/S2', 0o755));
   assert.deepEqual([...s.items.values()].map((i) => [i.kind, i.title]), [['movie', 'old'], ['movie', 'old']]);
@@ -622,9 +625,8 @@ test('a copy that was a film keeps its id beside an episode that was always one'
   s.put('Lodgers/Lodgers S01E01.avi');
   await s.scan();
   const [a] = at(s, 'Lodgers/Lodgers S01E01.avi');
-  s.sent(b);
+  s.had('Lodgers/Lodgers S01E01 The Attic.mkv', b);
   s.edit(b, { labels: ['gore'] });
-  s.put('Lodgers/Lodgers S01E01 The Attic.mkv');
   await twice(s);
   assert.deepEqual([at(s, 'Lodgers/Lodgers S01E01.avi'), at(s, 'Lodgers/Lodgers S01E01 The Attic.mkv'), gone(s)], [[a], [b], []]);
   assert.deepEqual(s.items.get(b).labels, ['gore']);
@@ -990,6 +992,24 @@ test('a hidden file that joins an episode which still waits for its show stays h
   assert.deepEqual(s.items.get(at(s, to)[0]).labels, ['adult']);
 });
 
+test('a hidden file that joins an episode of a show that nobody sees for now stays hidden', async (t) => {
+  const s = setup(t), was = 'Amber Harbor (2008) - S01E02.mkv', first = 'Hollow Crown (2008) - S01E01.mkv', to = 'Hollow Crown (2008)/Hollow Crown - S01E01.mkv';
+  s.put(was);
+  s.put(first);
+  await twice(s);
+  s.edit(at(s, was)[0], { labels: ['adult'] });
+  // its season is there, but the show was sent below a parent that is not, as settle does while the limits change
+  const show = s.of('show').find((i) => i.title === 'Hollow Crown').id;
+  s.raw.set(show, { ...s.raw.get(show), parent: '0'.repeat(16) });
+  s.edit(show);
+  s.db.prepare("UPDATE pushed SET hash = '' WHERE iid = ?").run(show);
+  s.move(was, to);
+  await twice(s);
+  assert.deepEqual(at(s, to), at(s, first));
+  assert.equal(s.items.get(show).parent, null);
+  assert.deepEqual(s.items.get(at(s, to)[0]).labels, ['adult']);
+});
+
 test('a start reads the disk only when the owner changed a limit meanwhile, and what two items share needs no disk', async (t) => {
   for (const disk of ['there', 'away']) for (const how of ['start', 'scan']) {
     const { s, main, second } = await other(t), [a, b] = [main, second].map((f) => at(s, f)[0]);
@@ -1050,6 +1070,69 @@ test('shared limits are sent again after an answer that was lost', async (t) => 
   assert.deepEqual(s.items.get(a).labels, []);
 });
 
+// No timed scan and no news of the agent: what failed is sent again all the same.
+for (const kind of ['movie', 'show']) test(`a send that failed is tried again by itself, each time later, in a library of the kind ${kind}`, async (t) => {
+  const s = setup(t), waits = [], real = setTimeout;
+  s.db.prepare('UPDATE libraries SET kind = ?').run(kind);
+  s.put('Reeds/Season 1/Reeds S01E01.avi');
+  if (kind === 'movie') s.put('Harbor Lights (2001).avi');
+  const sc = s.scanner({ soon: 2000, limit: 1 << 20 }); // so that no other timer has such a wait
+  t.after(() => sc.stop());
+  t.mock.method(globalThis, 'setTimeout', (f, ms, ...a) => (ms >= 2000 && ms <= 300_000 && waits.push(ms), real(f, ms >= 2000 && ms <= 300_000 ? 0 : ms, ...a)));
+  s.nack = true;
+  await s.scan(1, sc);
+  await until(() => waits.length > 9);
+  assert.deepEqual(waits.slice(0, 10), [2000, 4000, 8000, 16_000, 32_000, 64_000, 128_000, 256_000, 300_000, 300_000]);
+  s.nack = false;
+  await until(() => s.of('episode').length === 1);
+  await pause(30);
+  const n = waits.length;
+  await pause(30);
+  assert.equal(waits.length, n, 'no more once all is sent');
+  s.nack = true;
+  s.put('Reeds/Season 1/Reeds S01E02.avi');
+  waits.length = 0;
+  await s.scan(1, sc);
+  assert.equal(waits[0], 2000, 'the next one starts with a short wait');
+});
+
+test('a hide that could not be sent is tried again by itself, also when the disk is away, and never after a stop', async (t) => {
+  const { s, main, second } = await other(t), [a, b] = [main, second].map((f) => at(s, f)[0]);
+  const sc = s.scanner({ fs: { ...fsp, readdir: async () => { throw new Error('EIO'); } } });
+  t.after(() => sc.stop());
+  await sc.scan('l');
+  s.edit(b, { labels: ['adult'] });
+  s.nack = true;
+  sc.recheck();
+  await pause(60);
+  assert.deepEqual(s.items.get(a).labels, []);
+  s.nack = false;
+  await until(() => s.items.get(a).labels.includes('adult'));
+  s.nack = true;
+  s.edit(b, { labels: [] });
+  sc.recheck();
+  await pause(30);
+  await sc.stop();
+  s.nack = false;
+  s.pushes.length = 0;
+  await pause(300);
+  assert.deepEqual(s.pushes, []);
+});
+
+test('news of the agent ends a long wait after a send that failed', async (t) => {
+  const { s, sc } = await living(t), waits = [], real = setTimeout;
+  await s.scan(0, sc);
+  for (const e of s.of('episode')) s.edit(e.id, { labels: ['gore'] });
+  // the second wait would never end by itself
+  t.mock.method(globalThis, 'setTimeout', (f, ms, ...a) => (ms === 40 ? (waits.push(ms), real(() => {}, 0)) : real(f, ms, ...a)));
+  s.nack = true;
+  sc.recheck();
+  await until(() => waits.length);
+  s.nack = false;
+  sc.recheck();
+  await until(() => s.of('show')[0].labels.includes('gore'));
+});
+
 test('what was sent is written down only when the ship took all of it, else a start scans', async (t) => {
   const row = (s) => s.db.prepare("SELECT value FROM settings WHERE key = 'sent.l'").get()?.value;
   // starts a gateway, and says whether it read the disk
@@ -1103,11 +1186,12 @@ test('what an NFO says of one of two items holds for both for as long as it says
 });
 
 test('a hidden item of an episode goes, and the other one stays hidden until the owner opens it', async (t) => {
-  for (const soon of [true, false]) {
-    const { s, main, second } = await other(t), id = at(s, main)[0];
-    s.edit(at(s, second)[0], { tags: ['adult'] });
+  for (const soon of [true, false, 'during the scan']) {
+    const { s, main, second } = await other(t), id = at(s, main)[0], hide = (i = at(s, second)[0]) => s.edit(i, { tags: ['adult'] });
+    if (soon !== 'during the scan') hide();
     if (!soon) await twice(s); // else it goes before a scan saw it hidden
     s.remove(second);
+    if (soon === 'during the scan') await s.scan(0, s.scanner({ fs: { ...fsp, readdir: (...x) => (at(s, second)[0] && hide(), fsp.readdir(...x)) } }));
     for (let i = 0; i < 3; i++) { await s.scan(); assert.deepEqual(s.items.get(id).labels, ['adult'], `${soon} ${i}`); }
     s.edit(id, { labels: [] });
     await twice(s);
@@ -1142,6 +1226,41 @@ test('an extra with the name of a hidden episode is hidden too, and one of anoth
   assert.deepEqual(of('Bits/Lodgers - S01E02.mkv').labels, ['adult']);
   assert.deepEqual(of('Lodgers (1990)/Lodgers (1990) - S01E02.mkv').labels, []);
   assert.deepEqual(of('Bits/Lodgers (2014).mkv').labels, []);
+});
+
+test('in a library of shows, another file of what was hidden is hidden under another spelling of the show', async (t) => {
+  const kids = (s, i) => !i.labels.length && (!i.parent || kids(s, s.items.get(i.parent)));
+  for (const [name, other, hides = true] of [['The Reeds', 'Reeds'], ["Reed's", 'Reeds'], ['Reeds (1984)', 'Reeds'], ['Reeds (1985)', 'Reeds (1984)'], ['The Reeds', 'Reeds S01 (1978)'], ['The Reeds Boxset', 'Reeds'], ['Reeds (2004)', 'Reeds (1978)', false], ['Barges', 'Reeds', false]]) {
+    for (const level of [0, 1, 2]) for (const gone of [false, true]) {
+      const s = setup(t);
+      s.db.exec("UPDATE libraries SET kind = 'show'");
+      s.put(`${other}/Season 1/${other} S01E01.avi`);
+      s.put(`${other}/Season 1/${other} S01E02.avi`);
+      s.put(`${other}/Season 2/${other} S02E01.avi`);
+      const probe = async (path) => ({ container: 'avi', duration: path.includes(`/${other}/`) ? 90000 : 30000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 640, height: 480 }, audio: [], subs: [], chapters: [] });
+      const scan = () => s.scan(0, s.scanner({ probe })); // of another length, so a show of its own
+      await scan();
+      let i = s.of('episode').find((e) => e.index === 1 && s.items.get(e.parent).index === 1);
+      for (let n = 0; n < level; n++) i = s.items.get(i.parent);
+      s.edit(i.id, { labels: ['adults'] });
+      const old = new Set(s.items.keys());
+      if (gone) s.remove(`${other}/Season 1/${other} S01E01.avi`);
+      const says = name.replace(' Boxset', '');
+      s.put(`${name}/Season 1/${says} S01E01.avi`);
+      s.put(`${name}/Season 1/${says} S01E02.avi`);
+      s.put(`${name}/Season 2/${says} S02E01.avi`);
+      await scan();
+      const seen = s.of('episode').filter((e) => !old.has(e.id) && kids(s, e)).map((e) => `${s.items.get(e.parent).index}/${e.index}`).sort();
+      const all = ['1/1', '1/2', '2/1'];
+      assert.deepEqual(seen, hides ? all.slice(level ? level + 1 : 1) : all, `${other} > ${name}, level ${level}, ${gone}`);
+      // the owner opens it at one place
+      if (level === 2 && hides) {
+        s.edit(s.of('show').find((x) => !old.has(x.id)).id, { labels: [] });
+        await scan();
+        assert.equal(s.of('episode').filter((e) => !old.has(e.id) && kids(s, e)).length, 3);
+      }
+    }
+  }
 });
 
 test('a second copy that comes back is hidden when the episode was hidden meanwhile', async (t) => {
@@ -1494,4 +1613,232 @@ test('an episode that stays a film has the rating and labels of its own NFO, and
   const [extra, heat] = [of('heat s01e02 behind the scenes'), of('heat')];
   assert.deepEqual([extra.rating, extra.labels, heat.rating, heat.labels], ['R', ['adult'], null, []]);
   assert.notEqual(extra.title, 'x');
+});
+
+test('an id of an older gateway goes to no other title, since the owner may have opened it', async (t) => {
+  const id = (k) => createHash('sha256').update(`l\0${k}`).digest('hex').slice(0, 16);
+  for (const [kind, other, file, old] of [
+    // the folder gave the name, and the file that had the item is gone
+    ['movie', 'Other (2001).mkv', 'Tin Whistle S01/Tin Whistle S01E05.mkv', ['m|tin whistle s01|']],
+    ['show', 'Other/Season 1/Other - S01E01.mkv', 'Shows/Paper Moon/Season 1/Paper Moon - S01E01.mkv', ['s|shows|', 'n|shows||1', 'e|shows||1|e1']],
+  ]) {
+    const s = setup(t), was = old.map(id);
+    s.db.prepare('UPDATE libraries SET kind = ?').run(kind);
+    s.had(other, id(kind === 'movie' ? 'm|other|2001' : 'e|other||1|e1'));
+    s.sent(...was);
+    for (const i of was) s.edit(i, { rating: 'G' });
+    s.put(file);
+    await twice(s);
+    const [ep] = at(s, file), season = s.items.get(ep).parent, show = s.items.get(season).parent;
+    for (const i of [ep, season, show]) {
+      assert.ok(!was.includes(i), `${kind}: ${s.items.get(i).kind} has the id of another title`);
+      assert.equal(s.items.get(i).rating, null, `${kind}: ${s.items.get(i).kind}`);
+    }
+  }
+});
+
+test('an episode that leaves a film keeps what hid that film, also when the id goes to a milder one', async (t) => {
+  const s = setup(t), id = film('lodgers', 1984), files = [1, 2].map((n) => `Lodgers (1984)/Lodgers - S01E0${n}`);
+  for (const f of files) {
+    s.had(`${f}.avi`, id);
+    s.put(`${f}.nfo`, NFO('episodedetails', '<mpaa>TV-Y</mpaa>'));
+  }
+  Object.assign(s.raw.get(id), { rating: 'R', labels: ['xmas'] }); // what a file that is gone said
+  s.edit(id, { tags: ['mine'] });
+  for (let n = 0; n < 3; n++) {
+    await s.scan();
+    const e = s.of('episode').find((i) => i.id !== id);
+    assert.deepEqual([e.rating, [...e.labels].sort()], ['R', ['mine', 'xmas']], `scan ${n}`);
+  }
+  // what the owner said there is followed, so it goes with the edit
+  s.edit(id, null);
+  await s.scan();
+  assert.deepEqual(s.of('episode').find((i) => i.id !== id).labels, ['xmas']);
+});
+
+test('an episode that leaves a film follows the edits of the owner on it, and keeps none of them', async (t) => {
+  const s = setup(t), id = film('lodgers', 1984);
+  for (const n of [1, 2]) s.had(`Lodgers (1984)/Lodgers - S01E0${n}.avi`, id);
+  s.edit(id, { rating: 'R', labels: ['gore'] });
+  await twice(s);
+  const other = () => { const e = s.of('episode').find((i) => i.id !== id); return [e.rating, e.labels]; };
+  assert.deepEqual(other(), ['R', ['gore']]);
+  s.edit(id, null);
+  await twice(s);
+  assert.deepEqual(other(), [null, []]);
+});
+
+test('an id of an older gateway stays with its title when the file is another copy or has moved', async (t) => {
+  const id = (k) => createHash('sha256').update(`l\0${k}`).digest('hex').slice(0, 16);
+  const start = (keys) => {
+    const s = setup(t);
+    s.db.exec("UPDATE libraries SET kind = 'show'");
+    s.had('Other/Season 1/Other - S01E01.mkv', id('e|other||1|e1'));
+    s.sent(...keys.map(id));
+    return s;
+  };
+  const ids = (s, file) => { const [e] = at(s, file), n = s.items.get(e).parent; return [s.items.get(n).parent, n, e]; };
+  // a better copy under the name of the title itself, while the first one is gone
+  const own = ['s|birch|', 'n|birch||1', 'e|birch||1|e1'], a = start(own);
+  a.put('Birch/Season 1/Birch - S01E01 1080p.mkv');
+  await twice(a);
+  assert.deepEqual(ids(a, 'Birch - S01E01 1080p.mkv'), own.map(id));
+  // the same file in another place, moved while the gateway was being replaced
+  const old = ['s|shows|', 'n|shows||1', 'e|shows||1|e1'], b = start(old), from = 'Shows/Birch/Season 1/Birch - S01E01.mkv', to = 'Shows/Birch/S01/Birch - S01E01.mkv';
+  b.had(from, id(old[2]));
+  const { path } = b.db.prepare("SELECT path FROM files WHERE path LIKE '%Birch%'").get(), st = statSync(path);
+  b.db.prepare('UPDATE files SET mtime = ?, info = ? WHERE path = ?').run(Math.floor(st.mtimeMs), JSON.stringify({ duration: 90000 }), path);
+  b.move(from, to);
+  await twice(b);
+  assert.deepEqual(ids(b, to), old.map(id));
+});
+
+const itemAt = (s, rel) => s.items.get(at(s, rel)[0]);
+const lineAt = (s, rel) => { const line = []; for (let i = itemAt(s, rel); i; i = s.items.get(i.parent)) line.push(i); return line; };
+
+test('what hid a file goes with it to any other name, also what hid its season or show', async (t) => {
+  const F = 'Rain (1996).avi', E = 'Lodgers/Lodgers S01E01.avi';
+  for (const [kind, from, to] of [
+    ['movie', F, 'Harbor Lights (2001).avi'], ['movie', F, E], ['movie', E, 'Reeds/Reeds S02E03.avi'], ['movie', E, F],
+    ['show', 'Lodgers/Season 1/Lodgers - S01E01.avi', 'Reeds/Season 2/Reeds - S02E03.avi'],
+  ]) for (const level of from === F ? [0] : [0, 1, 2]) {
+    const s = setup(t), said = `${from} to ${to}, level ${level}`;
+    s.db.prepare('UPDATE libraries SET kind = ?').run(kind);
+    s.put('Other/Season 1/Other - S01E01.avi');
+    s.put(from);
+    await twice(s);
+    s.edit(lineAt(s, from)[level].id, { labels: ['gore'] });
+    s.move(from, to);
+    for (let n = 0; n < 3; n++) {
+      await s.scan();
+      assert.ok(lineAt(s, to).some((i) => i.labels.includes('gore')), `${said}, scan ${n}`);
+    }
+    // the owner opens it again, and a scan or another name does not undo that
+    for (const i of lineAt(s, to)) s.edit(i.id, { labels: [] });
+    await twice(s);
+    assert.deepEqual(lineAt(s, to).flatMap((i) => i.labels), [], said);
+  }
+});
+
+test('a copy of a hidden file is hidden too, also while the folder of the first one cannot be read', { skip: process.getuid?.() === 0 }, async (t) => {
+  for (const locked of [false, true]) {
+    const s = setup(t), a = 'A/Rain (1996).avi', b = 'B/Harbor Lights (2001).avi', c = 'B/Reeds (1990).avi';
+    s.put(a, 'same');
+    s.age(a);
+    await twice(s);
+    s.edit(at(s, a)[0], { labels: ['gore'] });
+    s.put(b, 'same');
+    s.put(c, 'also');
+    s.age(b);
+    s.age(c);
+    if (locked) s.lock('A', 0);
+    // c has the size and time of it, but is another film by its length
+    const sc = s.scanner({ probe: async (p) => ({ container: 'avi', duration: p.endsWith('(1990).avi') ? 80000 : 90000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 640, height: 480 }, audio: [], subs: [], chapters: [] }) });
+    await s.scan(locked ? 1 : 0, sc).finally(() => s.lock('A', 0o755));
+    assert.deepEqual([itemAt(s, b).labels, itemAt(s, c).labels], [['gore'], []], `locked ${locked}`);
+  }
+});
+
+test('a hidden file stays hidden when the scan that saw it go could not send', async (t) => {
+  for (const how of ['refused', 'away']) {
+    const s = setup(t), a = 'Rain (1996).avi', b = 'Harbor Lights (2001).avi';
+    s.put(a);
+    s.put('Other (2000).avi');
+    await twice(s);
+    s.edit(at(s, a)[0], { labels: ['gore'] });
+    s.move(a, b);
+    if (how === 'away') s.up = false; else s.nack = true;
+    const sc = s.scanner({ soon: 60_000 });
+    await sc.scan('l');
+    await sc.stop();
+    s.up = true;
+    s.nack = false;
+    await twice(s);
+    assert.deepEqual(itemAt(s, b).labels, ['gore'], how);
+  }
+});
+
+test('what hid a file that went is kept for half a year, and nothing is kept of one that was open', async (t) => {
+  for (const [days, labels] of [[179, ['gore']], [181, []]]) {
+    const s = setup(t), a = 'Rain (1996).avi', b = 'Harbor Lights (2001).avi', open = 'Open (2002).avi';
+    const row = () => JSON.parse(s.db.prepare("SELECT value FROM settings WHERE key = 'gone.l'").get().value);
+    for (const f of [a, open, 'Other (2000).avi']) s.put(f);
+    s.age(a);
+    await twice(s);
+    s.edit(at(s, a)[0], { labels: ['gore'] });
+    await twice(s);
+    const size = statSync(s.db.prepare("SELECT path FROM files WHERE path LIKE '%Rain%'").get().path).size;
+    s.remove(a);
+    s.remove(open);
+    for (let n = 0; n < 3; n++) await s.scan();
+    const was = row();
+    assert.deepEqual(Object.values(was).map((x) => x.path.split('/').at(-1)), [a]);
+    for (const x of Object.values(was)) x.at = Date.now() - days * 86_400_000;
+    s.db.prepare("UPDATE settings SET value = ? WHERE key = 'gone.l'").run(JSON.stringify(was));
+    await s.scan();
+    s.put(b, 'x'.repeat(size));
+    s.age(b);
+    await twice(s);
+    assert.deepEqual(itemAt(s, b).labels, labels, `${days} days`);
+    // the owner can open it
+    s.edit(at(s, b)[0], { labels: [] });
+    await twice(s);
+    assert.deepEqual(itemAt(s, b).labels, []);
+  }
+});
+
+test('a new item takes a rating only when each of its files had one', async (t) => {
+  for (const later of [false, true]) {
+    const s = setup(t), a = 'Harbor Lights (2001).avi', b = 'Rain (1996).avi', b2 = 'Rain (1996).mkv';
+    s.put(a);
+    s.put('Other (2000).avi');
+    await twice(s);
+    s.edit(at(s, a)[0], { rating: 'G' });
+    s.move(a, b);
+    if (later) {
+      s.nack = true; // made, and seen by nobody
+      const sc = s.scanner({ soon: 60_000 });
+      await sc.scan('l');
+      await sc.stop();
+      s.nack = false;
+    }
+    s.put(b2); // nobody said anything of this one
+    await twice(s);
+    assert.equal(at(s, b)[0], at(s, b2)[0]);
+    assert.equal(itemAt(s, b).rating, null, `later ${later}`);
+  }
+});
+
+test('nothing of a series is sent before the edits of the owner on two items of one episode are known', async (t) => {
+  const s = setup(t), ids = [film('lodgers s01e01'), film('lodgers s01e01 the attic')], files = ['Lodgers/Lodgers S01E01.avi', 'Lodgers/Lodgers S01E01 The Attic.mkv'];
+  files.forEach((f, n) => s.had(f, ids[n]));
+  s.edit(ids[1], { tags: ['gore'] });
+  s.blind = true;
+  await twice(s);
+  assert.deepEqual([...s.items.values()].map((i) => i.kind), ['movie', 'movie']);
+  s.blind = false;
+  await twice(s);
+  assert.deepEqual(ids.map((i) => [s.items.get(i).kind, s.items.get(i).labels]), Array(2).fill(['episode', ['gore']]));
+});
+
+test('the owner can open one of two items of an episode while the other one stays hidden', async (t) => {
+  const { s, main, second } = await other(t), [a, b] = [main, second].map((f) => at(s, f)[0]);
+  s.edit(b, { tags: ['adult'] });
+  await twice(s);
+  assert.deepEqual(s.items.get(a).labels, ['adult']);
+  s.edit(a, { labels: [] });
+  await twice(s);
+  assert.deepEqual([a, b].map((i) => s.items.get(i).labels), [[], ['adult']]);
+});
+
+test('an episode is as hidden as the one in a season folder that fits two shows, when no file names its show', async (t) => {
+  const s = setup(t), a = 'Reeds S01 (2005)/S01E01.avi', b = 'Reeds (2005)/Season 1/S01E01.avi';
+  s.db.exec("UPDATE libraries SET kind = 'show'");
+  for (const f of [a, 'Reeds (2005)/Season 3/S03E02.avi', 'Reeds (2010)/Season 1/S01E01.avi']) s.put(f);
+  await twice(s);
+  s.edit(at(s, a)[0], { labels: ['gore'] });
+  s.put(b);
+  await twice(s);
+  assert.notEqual(at(s, a)[0], at(s, b)[0]);
+  assert.deepEqual(itemAt(s, b).labels, ['gore']);
 });
