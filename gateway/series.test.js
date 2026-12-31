@@ -847,6 +847,31 @@ test('a rating that is not sure stays one when it is carried on, and goes when t
   await is('NR / R', 'an owner who says unrated means it');
 });
 
+for (const said of [['PG', 'R'], ['R', 'PG']]) test(`two matches that are not sure, ${said.join(' and then ')}, leave an episode unrated and at least as strict as both`, async (t) => {
+  const s = setup(t), old = [2007, 2009].map((y) => `Lodgers (${y}) - S01E01.mkv`), file = 'Lodgers (2008) - S01E01.mkv';
+  const likes = () => JSON.parse(s.db.prepare("SELECT value FROM settings WHERE key = 'like.l'").get().value)[at(s, file)[0]];
+  for (const f of old) s.put(f);
+  await twice(s);
+  const ids = old.map((f) => at(s, f)[0]);
+  assert.notEqual(ids[0], ids[1]);
+  ids.forEach((id, n) => s.edit(id, { rating: said[n] }));
+  await twice(s);
+  s.put(file); // each of the two may be its show, and neither surely is
+  const check = () => {
+    assert.ok(!ids.includes(at(s, file)[0]));
+    assert.deepEqual(likes().filter((l) => ids.includes(l.from)).map((l) => [l.from, l.rating, !!l.sure]).sort((a, b) => ids.indexOf(a[0]) - ids.indexOf(b[0])), ids.map((id, n) => [id, said[n], false]));
+    assert.equal(itemAt(s, file).rating, 'NR / R');
+  };
+  await s.scan();
+  check();
+  await twice(s);
+  check();
+  for (const f of old) s.remove(f); // and when both went
+  await twice(s);
+  assert.ok(likes().length > 1 && likes().every((l) => !l.sure));
+  assert.equal(itemAt(s, file).rating, 'NR / R');
+});
+
 test('a renamed file does not take the id of another episode that is still there by its name as a film', async (t) => {
   const s = setup(t), one = 'Shows/Lodgers (2008)/Season 1/Lodgers (2008) - S01E01.mkv', now = 'Lodgers (2008) - S01E01.mkv', five = 'Lodgers (2008) - S01E05.mkv';
   s.put('Lodgers.2010.BluRay.x264-GRP.mkv');
