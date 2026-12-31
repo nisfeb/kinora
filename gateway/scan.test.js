@@ -1489,6 +1489,56 @@ test('a season folder that fits two shows keeps its own name', async (t) => {
   assert.deepEqual(s.list('show').map((x) => x[0]).sort(), ['Doctor Who', 'Doctor Who', 'Doctor Who S01']);
 });
 
+test('an item whose push had no answer is deleted when its file is gone by the next scan', async (t) => {
+  let lost = false;
+  const s = setup('movie', { pushFails: () => false });
+  t.after(s.done);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scanner.scan('l');
+  const push = async (a) => {
+    a.set.forEach((i) => s.items.set(i.id, i));
+    a.del.forEach((i) => s.items.delete(i));
+    if (lost) throw new Error('no answer');
+  };
+  const scan = () => new Scanner({ db: s.db, push, probe: async () => info(), keyframes: async () => [0] }).scan('l'); // each a restart
+  const p = s.put('Rain (1996).mkv');
+  s.put('Harbor Lights (2001).nfo', '<movie><mpaa>R</mpaa></movie>');
+  lost = true;
+  await scan();
+  assert.equal(s.items.size, 2);
+  lost = false;
+  rmSync(p);
+  rmSync(join(s.root, 'Harbor Lights (2001).nfo'));
+  await scan();
+  // the one that changed is sent again, though it is as it was before that push
+  assert.deepEqual([...s.items.values()].map((i) => [i.title, i.rating]), [['Harbor Lights', null]]);
+});
+
+test('a library whose folder was changed for an empty one is kept', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scanner.scan('l');
+  mkdirSync(join(s.dir, 'other'));
+  s.db.prepare('UPDATE paths SET path = ?').run(join(s.dir, 'other'));
+  assert.match((await s.scanner.scan('l')).errors.join(), /library kept/);
+  assert.equal(s.items.size, 1);
+  assert.equal(s.db.prepare('SELECT count(*) AS n FROM files').get().n, 1);
+});
+
+test('an id that was sent without its key gets the key at the next scan, though nothing else changed', async (t) => {
+  const s = setup('show');
+  t.after(s.done);
+  s.put('Kids/Bluey/Season 1/Bluey - S01E01.mkv');
+  const [old] = sent(s, 's|kids|');
+  await s.scanner.scan('l');
+  s.db.exec('UPDATE pushed SET key = NULL');
+  await s.scanner.scan('l');
+  s.put('Kids/Alpha/Season 1/Alpha - S01E01.mkv'); // sorts first and gives the same older key
+  await s.scanner.scan('l');
+  assert.equal(s.byTitle('Bluey').id, old);
+});
+
 test('disks that do not answer never hold all threads of the pool, and are free again when they do', async (t) => {
   let out = 0, most = 0, dead = true;
   const free = [];
@@ -1525,31 +1575,6 @@ test('the looks at the files after a probe hold one thread when the disk dies th
   for (let i = 0; i < 8; i++) s.put(`Film ${i} (2001).mkv`);
   await s.scanner.scan('l');
   assert.equal(out, 1);
-});
-
-test('an item whose push had no answer is deleted when its file is gone by the next scan', async (t) => {
-  let lost = false;
-  const s = setup('movie', { pushFails: () => false });
-  t.after(s.done);
-  s.put('Harbor Lights (2001).mkv');
-  await s.scanner.scan('l');
-  const push = async (a) => {
-    a.set.forEach((i) => s.items.set(i.id, i));
-    a.del.forEach((i) => s.items.delete(i));
-    if (lost) throw new Error('no answer');
-  };
-  const scan = () => new Scanner({ db: s.db, push, probe: async () => info(), keyframes: async () => [0] }).scan('l'); // each a restart
-  const p = s.put('Rain (1996).mkv');
-  s.put('Harbor Lights (2001).nfo', '<movie><mpaa>R</mpaa></movie>');
-  lost = true;
-  await scan();
-  assert.equal(s.items.size, 2);
-  lost = false;
-  rmSync(p);
-  rmSync(join(s.root, 'Harbor Lights (2001).nfo'));
-  await scan();
-  // the one that changed is sent again, though it is as it was before that push
-  assert.deepEqual([...s.items.values()].map((i) => [i.title, i.rating]), [['Harbor Lights', null]]);
 });
 
 test('a show whose first push failed waits as a whole while a part of it cannot be read', { skip: process.getuid?.() === 0 }, async (t) => {

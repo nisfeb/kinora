@@ -67,7 +67,7 @@ function idsOf(lid, known, lists) {
   const older = new Map();
   for (const [key, ...old] of lists) {
     const o = older.get(key) ?? older.set(key, new Set()).get(key);
-    if (known.size) for (const k of old) o.add(k);
+    for (const k of old) o.add(k);
   }
   const { held, idOf } = holder(lid, known);
   const ids = new Map([...older.keys()].filter((k) => held.has(k)).map((k) => [k, held.get(k)]));
