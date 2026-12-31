@@ -58,7 +58,9 @@ function reach(w: World, key: string) {
   const open = new Set<string>(own.items)
   for (const fid of covered(w, key)) for (const r of w.folders[fid]?.items ?? []) open.add(r)
   const ages = [own.age, ...gs.map(g => g.age)].filter((a): a is number => a !== null)
-  return { libs, open, age: ages.length ? Math.min(...ages) : null, block: new Set([...own.block, ...gs.flatMap(g => g.block)]) }
+  // the agent's combine: titles with no rating show only if every side that has an age allows them
+  const unrated = [[own.age, own.unrated], ...gs.map(g => [g.age, g.unrated])].filter(([a]) => a !== null).every(([, u]) => u)
+  return { libs, open, age: ages.length ? Math.min(...ages) : null, unrated, block: new Set([...own.block, ...gs.flatMap(g => g.block)]) }
 }
 
 const some = (l: string[], n = 3) => l.slice(0, n).join(', ') + (l.length > n ? ` and ${l.length - n} more` : '')
@@ -76,7 +78,8 @@ export function gains(a: World, b: World): string[] {
     if (libs.length) out.push(`${who} can see everything in ${some(libs)}.`)
     const age = y.age === null ? x.age !== null : x.age !== null && y.age > x.age
     const block = [...x.block].filter(l => !y.block.has(l))
-    if (age || block.length) out.push(`${who} no longer has ${[age ? 'an age limit of ' + x.age : '', block.length ? 'the blocked ' + (block.length > 1 ? 'labels ' : 'label ') + some(block) : ''].filter(Boolean).join(' or ')}, so titles it hid can show.`)
+    const unrated = y.age !== null && y.unrated && !x.unrated
+    if (age || block.length || unrated) out.push(`${who} no longer has ${[age ? 'an age limit of ' + x.age + (y.age === null ? '' : ' (it is ' + y.age + ' now)') : '', unrated ? 'the block on titles with no rating' : '', block.length ? 'the blocked ' + (block.length > 1 ? 'labels ' : 'label ') + some(block) : ''].filter(Boolean).join(' or ')}, so titles it hid can show.`)
   }
   return out
 }
