@@ -194,9 +194,9 @@ async function attach(r: Session, w: Want) {
         if (d.type === Hls.ErrorTypes.NETWORK_ERROR && (code === 404 || code === 410)) return recover(true)
         if (d.type === Hls.ErrorTypes.NETWORK_ERROR && code === 401) return void ping('playing', true) // it hears the same 401 and sends the app to the sign-in page
         if (d.type === Hls.ErrorTypes.NETWORK_ERROR && code === 403) return tookPlace('The owner stopped this stream, or no longer shares it.')
-        if (!d.fatal) return
+        if (!d.fatal && d.details !== 'mediaSourceRequiresReset') return // hls.js puts that right by itself, without end
         if (d.type === Hls.ErrorTypes.NETWORK_ERROR) { if (net++ < 2) h.startLoad(); else trackFailed('It stopped loading.') }
-        else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && media++ < 2) h.recoverMediaError()
+        else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && media++ < 2) { if (d.fatal) h.recoverMediaError() }
         else trackFailed('It cannot be played here.')
       })
       h.loadSource(r.url)

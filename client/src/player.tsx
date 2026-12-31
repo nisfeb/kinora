@@ -152,11 +152,12 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
           // hls.js retries these for a long time, so answer at once without waiting for a fatal error.
           if (d.type === Hls.ErrorTypes.NETWORK_ERROR && (code === 404 || code === 410)) return recover()
           if (d.type === Hls.ErrorTypes.NETWORK_ERROR && (code === 401 || code === 403)) return fail('This stream was stopped, or the video is no longer shared.')
-          if (!d.fatal) return
+          // hls.js puts back a media source that closed by itself, without end, and calls that not fatal. So count those too.
+          if (!d.fatal && d.details !== 'mediaSourceRequiresReset') return
           if (d.type === Hls.ErrorTypes.NETWORK_ERROR) {
             if (net++ < 2) h.startLoad()
             else fail('The video stopped loading. Check the connection and try again.')
-          } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && (media = playedFor(el) > 10 ? 1 : media + 1) <= 2) h.recoverMediaError()
+          } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && (media = playedFor(el) > 10 ? 1 : media + 1) <= 2) { if (d.fatal) h.recoverMediaError() }
           else fail('This video cannot be played in this browser.')
         })
         h.loadSource(r.url)
