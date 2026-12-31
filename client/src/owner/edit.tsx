@@ -2,6 +2,7 @@ import './owner.css'
 import { Fragment } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Card, Detail, forget } from '../api'
+import { href } from '../route'
 import { Icon, toast } from '../ui'
 import { adm, Busy, Confirm, enc, Fail, Field, Modal, useAct } from './common'
 import { words } from './limits'
@@ -14,7 +15,9 @@ type Found = {
   people: Person[]; studio: string; tagline: string; aired: string
 }
 type Edit = { [K in keyof Found]: Found[K] | null } & { clear: string[]; tags: string[] }
-type Loaded = { scanned: Found; edit: Edit }
+// A limit that the title holds from another copy or title. gone: that one is not there any more, and only then can it be let go of.
+type Held = { kind: 'copy' | 'title'; rating: string | null; labels: string[]; gone: boolean; ref: string | null; title: string | null }
+type Loaded = { scanned: Found; edit: Edit; held?: Held[] }
 
 const JOBS = ['actor', 'director', 'writer', 'artist']
 const blank = (p: Person) => !p.name.trim() && !p.role.trim()
@@ -95,6 +98,29 @@ function People({ value, onChange, bad }: { value: Person[]; onChange: (v: Perso
   )
 }
 
+const LET_GO = { title: 'Let go of this limit?', text: 'It goes for good. No profile or friend sees more titles after this.', yes: 'Let go of it' }
+
+// One limit of another copy or title. Only one from a copy that is gone has a button. The title that is still there is the one to edit.
+// The question who sees more is asked when the line shows, and the confirm is the one of every change that lets people see more.
+function HeldLine({ id, h, gone }: { id: string; h: Held; gone: () => void }) {
+  const body = { rating: h.rating, labels: h.labels }
+  const { ask, names } = useWould(h.gone ? { path: '/would', body: { release: { iid: id, ...body } } } : null)
+  const who = useSure(guard(ask, names) ?? LET_GO)
+  const { busy, run, err } = useAct()
+  const send = () => run(async () => { await adm('/items/' + enc(id) + '/release', 'POST', body); gone(); toast('Let go of it') })
+  const what = h.labels.length && h.rating ? 'labels and age rating' : h.rating ? 'age rating' : 'labels'
+  const detail = [h.rating, ...h.labels].filter(Boolean).join(', ')
+  return (
+    <div class="stack">
+      <p class="help">Also {h.labels.length && !h.rating ? 'hidden' : 'limited'} by the {what} of {h.gone ? 'a copy that is gone' : <>another {h.kind}{h.ref && <>: <a href={href('i', h.ref)}>{h.title ?? 'that one'}</a></>}</>} ({detail}).
+        {!h.gone && ' To change it, edit that one.'}</p>
+      {h.gone && <div class="row-btns"><button type="button" class="btn" disabled={ask.state === 'loading'} aria-label={'Let go of the limit from a copy that is gone: ' + detail} onClick={who.open}>Let go of it</button></div>}
+      <Fail err={err} />
+      {who.sure && <Confirm title={who.sure.title} yes={who.sure.yes} busy={busy} onNo={who.close} text={who.sure.text} onYes={() => who.yes(send)} />}
+    </div>
+  )
+}
+
 function Form({ d, got, onClose }: { d: Detail; got: Loaded; onClose: () => void }) {
   const { scanned: sc, edit: ed } = got
   const cleared = (k: string) => ed.clear.includes(k)
@@ -105,6 +131,8 @@ function Form({ d, got, onClose }: { d: Detail; got: Loaded; onClose: () => void
   const [reset, setReset] = useState<Set<string>>(new Set())
   const [tags, setTags] = useState(ed.tags)
   const [step, setStep] = useState<'rating' | 'who' | null>(null)
+  const [dropped, setLet] = useState<Set<string>>(new Set())
+  const held = (got.held ?? []).filter(h => !dropped.has(JSON.stringify(h)))
   const { busy, run, err } = useAct()
   const set = (k: string, v: string) => { setDraft(x => ({ ...x, [k]: v })); setReset(r => { const n = new Set(r); n.delete(k); return n }) }
   const back = (f: Spec) => { setDraft(x => ({ ...x, [f.k]: f.text(sc[f.k] ?? (f.k === 'people' ? [] : '')) })); setReset(r => new Set(r).add(f.k)) }
@@ -204,6 +232,12 @@ function Form({ d, got, onClose }: { d: Detail; got: Loaded; onClose: () => void
               {f.kind === 'people' ? null : status(f)}
               {bad && f.kind !== 'people' && <p class="err" id={id + '-err'}>{bad}</p>}
             </div>
+            {f.k === 'labels' && held.length > 0 && (
+              <div class="field" role="group" aria-label="Limits from other copies and titles">
+                <span class="lab">Limits from other copies and titles</span>
+                {held.map(h => <HeldLine key={JSON.stringify(h)} id={d.id} h={h} gone={() => setLet(x => new Set(x).add(JSON.stringify(h)))} />)}
+              </div>
+            )}
           </Fragment>
         )
       })}

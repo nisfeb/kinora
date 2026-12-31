@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto'
 import { sniff } from '../../gateway/custom.js'
 import { limits as realLimits } from '../../gateway/routes/admin.js'
-import { parseEdit as realParse, wouldShape } from '../../gateway/routes/edit.js'
+import { heldFor, heldShape, parseEdit as realParse, parseRelease, releaseEdit, wouldShape } from '../../gateway/routes/edit.js'
 
 const SHIP = /^~[a-z]+(--?[a-z]+)*$/
 const IID = /^[a-z0-9_]{8,32}$/ // the invented music ids have underscores // as in the gateway: some invented ids of the mock catalog are too short to edit
@@ -44,6 +44,13 @@ const clone = o => JSON.parse(JSON.stringify(o))
 export function makeAdmin(S) {
   // what a scan found, and what the owner changed. The item that clients see is the one with the edit on it.
   const scan0 = new Map(), edits = new Map()
+  // what an item holds from others, as the scanner keeps it. A test sets it through /mock/hold, with what it holds put on the item.
+  const held = new Map()
+  const byRef = () => new Map([...S.items.values()].map(i => [i.ref, { it: i }]))
+  S.hold = (iid, entries) => {
+    held.set(iid, entries)
+    for (const t of [S.items.get(iid), scan0.get(iid)]) if (t) for (const e of entries) t.labels = [...new Set([...(t.labels ?? []), ...e.labels])]
+  }
   const mine = iid => { const it = IID.test(iid) && S.items.get(iid); if (!it || it.from) throw err(404, 'missing', 'No such item.'); return it }
   const show = iid => {
     const it = S.items.get(iid), sc = scan0.get(iid), e = edits.get(iid)
@@ -276,7 +283,22 @@ export function makeAdmin(S) {
     }
     if (is('GET', /^\/items\/([^/]+)$/)) {
       const it = mine(m[1])
-      return { scanned: scan0.get(m[1]) ?? clone(it), edit: { ...NOEDIT, ...edits.get(m[1]) } }
+      return { scanned: scan0.get(m[1]) ?? clone(it), edit: { ...NOEDIT, ...edits.get(m[1]) }, held: heldShape(held.get(m[1]) ?? [], byRef(), ship) }
+    }
+    if (is('POST', /^\/items\/([^/]+)\/release$/)) {
+      const it = mine(m[1]), rel = parseRelease(obj(body)), all = held.get(it.id) ?? []
+      heldFor(all, rel) // the gateway's own checks
+      const same = h => h.from === null && !h.twin && h.rating === rel.rating && JSON.stringify(h.labels) === JSON.stringify(rel.labels)
+      held.set(it.id, all.filter(h => !same(h)))
+      const parts = r => (r ?? '').split(' / ').filter(Boolean), rest = parts(rel.rating)
+      for (const t of [it, scan0.get(it.id)]) if (t) {
+        t.labels = (t.labels ?? []).filter(x => !rel.labels.includes(x))
+        const left = parts(t.rating).filter(x => !rest.includes(x))
+        t.rating = left.length ? left.join(' / ') : null
+      }
+      if (edits.has(it.id)) show(it.id)
+      S.emit('library')
+      return { ok: true, released: all.filter(same).length }
     }
     if (is('GET', /^\/art\/problems$/)) return { missing: [], ended: [], ...S.artProblems }
     const am = /^\/items\/([^/]+)\/art(?:\/(\w+)(?:\/(choices|pick))?)?$/.exec(p)
@@ -318,6 +340,15 @@ export function makeAdmin(S) {
     }
     if (is('POST', /^\/would$/)) {
       const b = obj(body)
+      if (b.release !== undefined) {
+        if (Object.keys(b).length > 1) throw bad('Send release alone.')
+        const it = mine(obj(b.release).iid), rel = parseRelease(obj(b.release))
+        heldFor(held.get(it.id) ?? [], rel)
+        const sim = releaseEdit(rel, { scanned: scan0.get(it.id) ?? clone(it), edit: { ...NOEDIT, ...edits.get(it.id) } })
+        if (!sim) throw err(502, 'cannot-tell', 'The ship cannot say who this changes, since the file may have a rating of its own.')
+        if (!Object.keys(sim).length) return { profiles: {}, ships: {} }
+        return would([it.id], () => applyEdit(it, parseEdit(sim, it)))
+      }
       const it = b.edit === undefined ? null : mine(b.iid)
       const e = it && parseEdit(obj(b.edit), it)
       const t = b.tags === undefined ? null : tagPlan(b.tags)

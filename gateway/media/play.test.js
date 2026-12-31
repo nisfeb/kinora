@@ -193,7 +193,7 @@ test('transcode: exact grid, continuous audio, a short last segment', async () =
   const dir = tmp();
   const r = await checkRun(clip(dir, 'c.mp4', { v: 14, a: 14, g: 30 }), { tc: true }, [0, 1, 2]);
   assert.deepEqual(r.p.play.segs, [6000, 6000, 2000]);
-  for (let i = 1; i < r.segs.length; i++) assert.ok(Math.abs(audioGap(r.segs[i - 1], r.segs[i])) < 0.01);
+  for (let i = 1; i < r.segs.length; i++) { const g = audioGap(r.segs[i - 1], r.segs[i]); assert.ok(Math.abs(g) < 0.01, `audio gap of ${g} ms before ${i}`); }
   const last = r.segs[2];
   const end = ms(last.video.at(-1), last.video.at(-1).dts + last.video.at(-1).dur);
   assert.ok(Math.abs(end - 14000) < 100, `ends at ${end}`);
@@ -331,7 +331,8 @@ test('text subtitles come out as WebVTT, image ones are refused', { skip: !haveF
 test('fixtures: irregular keyframes, hevc, ac3 and opus all produce a table that plays', { skip: !haveFixtures }, async () => {
   for (const f of ['Movies/Night Ferry (1998)/Night Ferry (1998).mkv', 'Movies/Iron Valley (2010)/Iron Valley (2010).mkv', 'Movies/Paper Moons (2019)/Paper Moons (2019).mkv']) {
     const r = await checkRun(fixture(f), {}, [0, 1]);
-    assert.ok(Math.abs(audioGap(r.segs[0], r.segs[1])) < 0.01, f);
+    const gap = audioGap(r.segs[0], r.segs[1]);
+    assert.ok(Math.abs(gap) < 0.01, `audio gap of ${gap} ms in ${f}`);
   }
 });
 
