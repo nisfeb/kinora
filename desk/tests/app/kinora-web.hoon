@@ -160,8 +160,8 @@
     ?+  p  ~
       [%gx @ %kinora @ %catalog *]  `!>((j '{"libs":{"f":{"name":"Films","kind":"movie"}},"items":[]}'))
       [%gx @ %kinora @ %shelves *]
-        `!>((j '{"~pel":{"libs":{"m":{"name":"Songs","kind":"music"},"s":{"name":"Shows","kind":"show"}},"items":[]}}'))
-      [%gx @ %kinora @ %visible *]  `!>((j '{"refs":[]}'))
+        `!>((j '{"~pel":{"libs":{"m":{"name":"Songs","kind":"music"},"s":{"name":"Shows","kind":"show"},"e":{"name":"Empty","kind":"movie"}},"items":[{"id":"x","lib":"s","kind":"show","title":"X","sort":"","added":1}]}}'))
+      [%gx @ %kinora @ %visible *]  `!>((j '{"refs":["~pel:x"]}'))
       [%gx @ %kinora @ %lists *]    `!>((j '{"later":[]}'))
       [%gx @ %kinora @ %watch *]    `!>((j '[]'))
     ==
@@ -169,6 +169,7 @@
   =/  b=@t  (snag 0 (bodies a))
   ;<  ~  bind:m  (ex-equal !>((has b 'Films')) !>(&))
   ;<  ~  bind:m  (ex-equal !>((has b 'Shows')) !>(&))
+  ;<  ~  bind:m  (ex-equal !>((has b 'Empty')) !>(|))
   (ex-equal !>((has b 'Songs')) !>(|))
 ::  the film of one scan, left in place when the folder lists empty
 ::

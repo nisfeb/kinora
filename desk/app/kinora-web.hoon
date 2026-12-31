@@ -736,10 +736,14 @@
   =/  rows
     |=  [who=@t from=json libs=json]
     ^-  (list json)
-    ::  music needs the gateway, so it is not a tab here
+    ::  music needs the gateway, so it is not a tab here. Neither is a
+    ::  friend's library with nothing in it to see.
     %+  turn
       %+  skim  ?.(?=([%o *] libs) ~ ~(tap by p.libs))
-      |=([* l=json] !=('music' (str:web (get:web l 'kind'))))
+      |=  [k=@t l=json]
+      ?&  !=('music' (str:web (get:web l 'kind')))
+          |(?=(~ from) (~(has by counts) (rap 3 who ':' k ~)))
+      ==
     |=  [k=@t l=json]
     =/  key  (rap 3 who ':' k ~)
     %-  pairs:ej
