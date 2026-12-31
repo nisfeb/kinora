@@ -241,7 +241,7 @@ export function BulkTags({ cards, onClose, onDone }: { cards: Card[]; onClose: (
   const send = () => run(async () => {
     const x = await adm<Result>('/tags', 'POST', { refs, add: a, del: r })
     forget(); setRes(x); setDone(n => n + x.changed.length)
-    if (!x.unchanged.length && !x.unknown.length) { toast(`Tagged ${done + x.changed.length} titles`); onDone?.() }
+    if (!x.unchanged.length && !x.unknown.length) { toast(`Tagged ${done + x.changed.length} title${done + x.changed.length === 1 ? '' : 's'}`); onDone?.() }
   })
   const go = (e: Event) => { e.preventDefault(); if (gate) who.open(); else send() }
   const list = (title: string, l: string[]) => l.length > 0 && <><p>{title}</p><ul>{l.map(x => <li key={x}>{name(x)}</li>)}</ul></>
