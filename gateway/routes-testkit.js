@@ -58,7 +58,7 @@ export function makeCtx({ folders = {}, items = [], visible = {}, watch = {}, li
       remove: (id) => ctx.calls.push(['remove', id]) > 0,
       approve: (code, a) => void ctx.calls.push(['approve', code, a]),
     },
-    scanner: Object.assign(new EventEmitter(), { status: () => ({ running: false }), scan: async (l) => ctx.calls.push(['scan', l]) }),
+    scanner: Object.assign(new EventEmitter(), { status: () => ({ running: false }), scan: async (l) => ctx.calls.push(['scan', l]), release: async (iid, rel) => (ctx.calls.push(['release', iid, rel]), ctx.released ?? 1) }),
     art: { file: async (t) => `/tmp/${t}.jpg`, scaled: async (t, w) => `/tmp/${t}-${w}.png` },
     sendFile: async (req, res, path, type) => { res.sent = [path, type]; },
   };
