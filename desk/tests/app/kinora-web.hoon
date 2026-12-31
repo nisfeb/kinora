@@ -122,6 +122,31 @@
   ;<  ~  bind:m  (set-src ~pel)
   ;<  c=(list card)  bind:m  (http & 'POST' '/apps/kinora/api/admin/scan' '{}')
   (ex-equal !>((codes c)) !>(`(list @ud)`~[401]))
+::  a request of the owner with no x-kinora header is not from the app
+::
+++  bare
+  |=  [verb=@t url=@t]
+  =/  r  (req & verb url '{}')
+  (do-poke %handle-http-request !>([~.id r(header-list.request ~)]))
+++  test-no-header
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  a=(list card)  bind:m  (bare 'POST' '/apps/kinora/api/admin/scan')
+  ;<  ~  bind:m  (ex-equal !>((codes a)) !>(`(list @ud)`~[403]))
+  ;<  b=(list card)  bind:m  (bare 'DELETE' '/apps/kinora/api/admin/libraries/films')
+  ;<  ~  bind:m  (ex-equal !>((codes b)) !>(`(list @ud)`~[403]))
+  ;<  c=(list card)  bind:m  (bare 'POST' '/apps/kinora/api/play/x/progress')
+  ;<  ~  bind:m  (ex-equal !>((codes c)) !>(`(list @ud)`~[403]))
+  ::  only the stop of one player is let through, for sendBeacon
+  ;<  d=(list card)  bind:m  (bare 'POST' '/apps/kinora/api/play/x/stop')
+  ;<  ~  bind:m  (ex-equal !>(?=([%403 *] (codes d))) !>(|))
+  ;<  e=(list card)  bind:m  (bare 'POST' '/apps/kinora/api/play/x/more')
+  ;<  ~  bind:m  (ex-equal !>((codes e)) !>(`(list @ud)`~[403]))
+  ::  and with the header the same request is taken
+  ;<  f=(list card)  bind:m  (http & 'POST' '/apps/kinora/api/admin/scan' '{}')
+  (ex-equal !>(?=([%403 *] (codes f))) !>(|))
 ::  the film of one scan, left in place when the folder lists empty
 ::
 ++  test-empty
@@ -418,4 +443,44 @@
   ;<  i=(list card)  bind:m  sweep
   %+  ex-equal  !>((urls i))
   !>(`(list @t)`~['http://media.vere.internal/cancel' 'http://media.vere.internal/drop'])
+::  the limits of a friend, and the end of one share
+::
+++  test-host-friends
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  scanned
+  ;<  =vase  bind:m  get-save
+  =/  films  !<((map @t *) (slap vase [%wing ~[%films]]))
+  =/  iid=@t  -:(snag 0 ~(tap by films))
+  =/  lim=limits:sur  *limits:sur
+  ::  the film is 720 high: a lower limit says so and grants nothing
+  ;<  a=(list card)  bind:m  (hear %serve 'q1' ~pel [%open 's1' iid %play '{"whole":true}'] lim(height `500))
+  ;<  ~  bind:m  (ex-equal !>((served a)) !>(`(list result:sur)`[&+'{"why":"height"}']~))
+  ;<  ~  bind:m  (ex-equal !>((asks a)) !>(`(list [wire @t])`~))
+  ::  a want that is not the whole file is not served
+  ;<  b=(list card)  bind:m  (hear %serve 'q2' ~pel [%open 's1' iid %play '{}'] lim)
+  ;<  ~  bind:m  (ex-equal !>((served b)) !>(`(list result:sur)`[|+%offline]~))
+  ::  two friends hold a grant each
+  ;<  c=(list card)  bind:m  (hear %serve 'q3' ~pel [%open 's1' iid %play '{"whole":true}'] lim(height `720))
+  =/  l  (asks c)
+  ?>  ?=([* ~] l)
+  ;<  x=(list card)  bind:m  (driver -.i.l 200 (rap 3 '{"root":"' root '","grant_id":"g1","len":9,"ticket":"t"}' ~))
+  ;<  d=(list card)  bind:m  (hear %serve 'q4' ~nec [%open 's2' iid %play '{"whole":true}'] lim)
+  =/  l  (asks d)
+  ?>  ?=([* ~] l)
+  ;<  x=(list card)  bind:m  (driver -.i.l 200 (rap 3 '{"root":"' root '","grant_id":"g2","len":9,"ticket":"t"}' ~))
+  ::  the same friend opening again lets go of the grant it had
+  ;<  e=(list card)  bind:m  (hear %serve 'q5' ~pel [%open 's1' iid %play '{"whole":true}'] lim)
+  ;<  ~  bind:m  (ex-equal !>((urls e)) !>(`(list @t)`~['http://media.vere.internal/revoke' 'http://media.vere.internal/grant']))
+  =/  l  (asks e)
+  ?>  ?=([* * ~] l)
+  ;<  x=(list card)  bind:m  (driver -.i.t.l 200 (rap 3 '{"root":"' root '","grant_id":"g3","len":9,"ticket":"t"}' ~))
+  ::  the share of one ship ends: the other keeps its stream
+  ;<  f=(list card)  bind:m  (do-agent /gateway [~fed %kinora] %fact %kinora-update !>(`update:sur`[%revoke ~pel &]))
+  ;<  ~  bind:m  (ex-equal !>((urls f)) !>(`(list @t)`['http://media.vere.internal/revoke']~))
+  ;<  g=(list card)  bind:m  (hear %serve 'q6' ~nec [%more 's2' ''] lim)
+  ;<  ~  bind:m  (ex-equal !>(?=([[%& *] ~] (served g))) !>(&))
+  ;<  h=(list card)  bind:m  (hear %serve 'q7' ~pel [%more 's1' ''] lim)
+  (ex-equal !>((served h)) !>(`(list result:sur)`[|+%stopped]~))
 --
