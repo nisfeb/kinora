@@ -843,3 +843,33 @@ test.describe('[U53] the layout item', () => {
     })
   })
 })
+
+test.describe('[U6] an empty Home', () => {
+  const empty = async (page: any, friends: unknown[]) => {
+    await page.route('**/api/home', (r: any) => json(r, { rows: [] }))
+    await page.route('**/api/admin/friends', (r: any) => json(r, friends))
+  }
+  test('of an owner with an invitation links to Sharing', async ({ page }) => {
+    await owner(page)
+    await empty(page, [{ ship: '~pel', state: 'invited', libraries: 1, items: 3, downloads: false, height: null, since: 0 }])
+    await page.goto('/#/')
+    await expect(page.getByText('~pel has shared films with you')).toBeVisible()
+    await page.getByRole('link', { name: 'Open Sharing' }).click()
+    await expect(page).toHaveURL(/#\/owner\/sharing/)
+  })
+  test('of an owner without one tells to add a library', async ({ page }) => {
+    await owner(page)
+    await empty(page, [{ ship: '~pel', state: 'live', libraries: 1, items: 3, downloads: false, height: null, since: 0 }])
+    await page.goto('/#/')
+    await expect(page.getByRole('link', { name: 'Add a library' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Open Sharing' })).toHaveCount(0)
+  })
+  test('of another profile does not tell to add a library', async ({ page }) => {
+    await owner(page, 'guest')
+    await empty(page, [])
+    await page.goto('/#/')
+    await expect(page.getByRole('heading', { name: 'Nothing to watch yet' })).toBeVisible()
+    await expect(page.locator('main')).not.toContainText('library')
+    await expect(page.locator('main')).toContainText('Ask the owner')
+  })
+})

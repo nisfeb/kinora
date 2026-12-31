@@ -27,13 +27,23 @@ export function Hero({ c }: { c: Card }) {
 export function Home({ rooms, owner }: { rooms: RoomItem[]; owner?: boolean }) {
   const { data, error, reload } = useApi<{ rows: Row[] }>('/api/home')
   useRestore(!!data)
+  const empty = !!data && !data.rows.some(r => r.items.length)
+  // Only the owner can read the shares. An open invitation is the likely reason for an empty Home.
+  const friends = useApi<{ ship: string; state: string }[]>(empty && owner ? '/api/admin/friends' : null).data
+  const invited = friends?.filter(f => f.state === 'invited').map(f => f.ship)
   // The loading page draws a hero only if the last Home had one, so that the rows do not jump when the answer comes.
   const hero = data?.rows.flatMap(r => r.items).find(c => c.art.backdrop && !isMusic(c))
   useEffect(() => { if (data) sessionStorage.setItem('kinora.hero', hero ? '1' : '0') }, [data, !!hero])
   if (error && !data) return <section class="gate"><h1>Could not load</h1><p class="lede">{error.message}</p><button class="btn primary" onClick={reload}><Icon n="retry" />Try again</button></section>
   if (!data) return <>{sessionStorage.getItem('kinora.hero') !== '0' && <div class="hero sk-hero sk" />}<SkStrip wide /><SkStrip /><SkStrip /></>
   const rows = data.rows.filter(r => r.items.length)
-  if (!rows.length) return <section class="gate"><h1>Nothing to watch yet</h1><p class="lede">Once a library is added and scanned, it shows up here.</p>{owner && <a class="btn primary" href={href('owner', 'libraries')}>Add a library</a>}</section>
+  if (!rows.length) return (
+    <section class="gate"><h1>Nothing to watch yet</h1>
+      {invited?.length ? <p class="lede">{invited.join(', ')} {invited.length > 1 ? 'have' : 'has'} shared films with you. Accept {invited.length > 1 ? 'them' : 'it'} to see them here.</p>
+        : <p class="lede">{owner ? 'Once a library is added and scanned, it shows up here.' : 'Ask the owner to share films with this profile.'}</p>}
+      {invited?.length ? <a class="btn primary" href={href('owner', 'sharing')}>Open Sharing</a> : owner && <a class="btn primary" href={href('owner', 'libraries')}>Add a library</a>}
+    </section>
+  )
   return (
     <>
       {hero && <Hero c={hero} />}
