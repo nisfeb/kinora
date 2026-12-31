@@ -112,15 +112,17 @@ export function makeAccess(S, seed) {
   }
 
   // Who would see more or less after a list of actions: do them one after the other, look, and put everything
-  // back, as the agent does on a copy. Our own titles only, for each profile that is not an owner and each share.
+  // back, as the agent does on a copy. The titles of friends too for a profile, and our own only for a share.
   function would(list) {
     const clone = v => structuredClone(v)
     const keep = { folders: new Map([...folders].map(([k, f]) => [k, { ...f, items: new Set(f.items) }])), groups: clone([...groups]), profiles: clone(profiles.map(p => p.limits)), shares: clone([...(S.shares ?? [])]) }
-    const ours = () => [...items.values()].filter(i => !i.from && ['movie', 'show', 'artist', 'album', 'track'].includes(i.kind))
+    const titles = i => ['movie', 'show', 'artist', 'album', 'track'].includes(i.kind)
+    const ours = () => [...items.values()].filter(i => !i.from && titles(i))
+    const all = () => [...items.values()].filter(titles)
     const look = () => {
       lookup()
       const out = new Map()
-      for (const p of profiles) if (!p.owner) out.set('profiles/' + p.id, new Set(ours().filter(visibleOf(p.id)).map(i => i.ref)))
+      for (const p of profiles) if (!p.owner) out.set('profiles/' + p.id, new Set(all().filter(visibleOf(p.id)).map(i => i.ref)))
       for (const [s, v] of S.shares ?? []) { const ok = sees(effective(v.limits, mine(s, true))); out.set('ships/' + s, new Set(ours().filter(ok).map(i => i.ref))) }
       return out
     }

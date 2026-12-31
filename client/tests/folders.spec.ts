@@ -476,3 +476,11 @@ test('a group opened again before the list is fetched anew keeps the first save'
   await page.getByRole('button', { name: 'Edit Little' }).click()
   await expect(page.getByRole('dialog').getByRole('switch', { name: 'Nora' })).toHaveAttribute('aria-checked', 'true')
 })
+
+test('a title of a friend filed into a folder of a profile is named with the friend', async ({ page }) => {
+  await nora(page)
+  const r = await page.request.post('/api/admin/would', { headers: H, data: { actions: [{ 'folder-items': { fid: 'cozyfolder01', add: ['~pel:reef'] } }] } })
+  expect(r.status()).toBe(200)
+  const body = await r.json()
+  expect(JSON.stringify(body.profiles)).toContain('Reef Notes (from ~pel)')
+})
