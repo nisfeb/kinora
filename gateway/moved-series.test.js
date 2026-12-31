@@ -357,3 +357,47 @@ test('an episode loose in the root that is renamed and moved into a season folde
   assert.ok(s.eff(first).art?.thumb, 'and its picture');
   assert.deepEqual(s.shown(now), [], 'hidden still');
 });
+
+test('a double episode that becomes one episode, or one episode that becomes a double, is no move', async (t) => {
+  for (const [from, to] of [['Lodgers (2008)/Lodgers (2008) - S01E05-E06.mkv', 'Newcomers (2012)/Newcomers (2012) - S01E05.mkv'], ['Lodgers (2008)/Lodgers (2008) - S01E05.mkv', 'Newcomers (2012)/Newcomers (2012) - S01E05-E06.mkv']]) {
+    const s = setup(t);
+    s.put('Other (2001).mkv');
+    s.put(from);
+    s.put('Lodgers (2008)/Lodgers (2008) - S01E01.mkv');
+    await twice(s);
+    for (const i of s.at(from)) s.edits.set(i, { tags: ['mine'] });
+    s.moves.length = 0;
+    s.move(from, to);
+    await twice(s);
+    assert.deepEqual(s.moves, [], `${from} to ${to}`);
+  }
+});
+
+test('one title with two files that are renamed to two titles keeps its edit for both', async (t) => {
+  const s = setup(t);
+  s.put('Other (2001).mkv');
+  s.put('Twice (2002).mkv');
+  s.put('Twice (2002) - copy.mkv');
+  await twice(s);
+  const id = s.at('Twice (2002).mkv')[0];
+  assert.deepEqual(s.at('Twice (2002) - copy.mkv'), [id], 'one title');
+  s.edits.set(id, { tags: ['mine'] });
+  s.move('Twice (2002).mkv', 'Once (2003).mkv');
+  s.move('Twice (2002) - copy.mkv', 'Again (2004).mkv');
+  await twice(s);
+  assert.deepEqual(s.edits.get(s.at('Once (2003).mkv')[0])?.tags, ['mine']);
+  assert.deepEqual(s.edits.get(s.at('Again (2004).mkv')[0])?.tags, ['mine']);
+});
+
+test('an old edit with a rating does not take over a rating that the nfo of the new name has', async (t) => {
+  const s = setup(t);
+  s.put('Rated (2001).mkv');
+  s.put('Other (2003).mkv');
+  await twice(s);
+  s.edits.set(s.at('Rated (2001).mkv')[0], { rating: 'PG' });
+  s.move('Rated (2001).mkv', 'Rated Redux (2001).mkv');
+  writeFileSync(join(s.dir, 'Rated Redux (2001).nfo'), '<movie><title>x</title><mpaa>R</mpaa></movie>');
+  await twice(s);
+  assert.deepEqual(s.moves, []);
+  assert.equal(s.eff(s.at('Rated Redux (2001).mkv')[0]).rating, 'R');
+});

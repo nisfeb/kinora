@@ -146,11 +146,10 @@ function lostKeys(lid, known, files, gone) {
 // An episode that was sent as a film keeps that id, and with it the marks, the lists and the owner's edits: the key of
 // the film is an older key of the episode. The id then goes by the key of the episode, also when the file is renamed.
 // had: the ids that each file had at the last scan. A file that has one as this episode keeps it, whatever else went.
-// away: the old id of a title that moved, and the file that it moved to. Another file does not take the id: it is the id of the title that moved.
 // here: what the agent has now, as known also has the episodes that went (kept).
-function seriesKeys(lid, known, named, had, here, kept, away = new Map()) {
+function seriesKeys(lid, known, named, had, here, kept) {
   const { idOf } = holder(lid, known);
-  const sent = (keys, f) => keys.map(idOf).find((x) => known.has(x) && (!f || !away.has(x) || away.get(x) === f.path));
+  const sent = (keys) => keys.map(idOf).find((x) => known.has(x));
   const keysOf = (f, e) => {
     const made = (names) => {
       const k = episodeKeys(e, '', names);
@@ -176,7 +175,7 @@ function seriesKeys(lid, known, named, had, here, kept, away = new Map()) {
     const k = keysOf(f, e), own = [k.whole, ...k.epKeys].map(sent);
     // a film of its name that is there, or went just now, may be another one. The episode only starts with what hides that.
     const film = (x) => known.get(idOf(x)) === x && !kept[idOf(x)];
-    const was = had.get(f.id)?.find((x) => known.has(x) && !own.includes(x)) ?? sent(f.p.keys.filter((x) => !film(x)), f), key = known.get(was);
+    const was = had.get(f.id)?.find((x) => known.has(x) && !own.includes(x)) ?? sent(f.p.keys.filter((x) => !film(x))), key = known.get(was);
     return { f, e, k, film: key?.startsWith('m|') ? [key] : f.p.keys, was, maybe: was ? null : sent(f.p.keys.filter(film)) };
   });
   // an id stays with the episode that has it, so a file that sorts before that one is a version of it (see like)
@@ -851,8 +850,7 @@ export class Scanner extends EventEmitter {
     if (lib.kind !== 'music') {
       const sig = (r) => `${r.size} ${r.mtime}`;
       const group = (rs) => rs.reduce((m, r) => (m.get(sig(r))?.push(r) ?? m.set(sig(r), [r]), m), new Map());
-      // what lies in a folder that could not be read may be gone: a file that came with its size and time has its limits then
-      const went = group([...gone, ...[...old.keys()].filter((p) => !here.has(p) && under(p, failed))].map((p) => old.get(p)));
+      const went = group(gone.map((p) => old.get(p)));
       const waiting = new Map(); // path of the file: the rows that wait for it (a double episode has one for each item)
       for (const r of db.prepare('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`)) (waiting.get(JSON.parse(r.value).path) ?? waiting.set(JSON.parse(r.value).path, []).get(JSON.parse(r.value).path)).push(r);
       // The file that came may have been read at an earlier scan, while the old one lay in a folder that could not be read.
@@ -878,8 +876,7 @@ export class Scanner extends EventEmitter {
     }
     // a move whose new file is gone has nothing to wait for
     for (const r of db.prepare('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`)) {
-      const p = JSON.parse(r.value).path;
-      if (!here.has(p) && !under(p, failed)) db.prepare('DELETE FROM settings WHERE key = ?').run(r.key);
+      if (!here.has(JSON.parse(r.value).path)) db.prepare('DELETE FROM settings WHERE key = ?').run(r.key);
     }
     if (gone.length) {
       this.#tx(() => {
@@ -1151,7 +1148,6 @@ export class Scanner extends EventEmitter {
     if (kind === 'music') return buildMusic(lid, roots, rows, dirs, since, known);
     const recs = new Map();
     // the titles that moved and are not told yet: iid of the old one, and the file that went
-    const moves = this.#db.prepare('SELECT value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`).map((r) => JSON.parse(r.value)).filter((m) => !this.#db.prepare('SELECT 1 FROM file_items WHERE iid = ?').get(m.from)); // a title with a file is not gone: it did not move
     const get = (iid, init) => {
       let r = recs.get(iid);
       if (!r) recs.set(iid, (r = { iid, files: [], up: null, added: Infinity, art: {}, ...init }));
@@ -1200,7 +1196,7 @@ export class Scanner extends EventEmitter {
       for (const f of named) add(films, f.dir, f.p.keys[0]);
       eps = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`was.${lid}`)?.value ?? '{}');
       ever = new Map([...Object.entries(eps), ...known]); // an episode that comes back has its id again, and the limits on it
-      seriesKeys(lid, ever, named, had, known, eps, new Map(moves.map((m) => [m.from, m.path])));
+      seriesKeys(lid, ever, named, had, known, eps);
       bar = barOf(eps, named.filter((f) => f.p.type === 'movie'));
     }
     for (const { p } of named) lists.push(p.keys, ...(p.type === 'movie' ? [] : [p.seasonKeys, ...p.epKeys]));
