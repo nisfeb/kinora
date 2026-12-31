@@ -6,7 +6,7 @@
 //
 // Test hooks, not part of the API: POST /mock/approve (approve a pairing),
 // POST /mock/drop-sessions (forget every play session), POST /mock/revoke
-// (answer progress with 403), POST /mock/config {tmdbKey, agent, ffmpeg, wire} (what /api/admin/status and settings report).
+// (answer progress with 403), POST /mock/config {tmdbKey, agent, ffmpeg, wire, artProblems} (what /api/admin/status and settings report).
 // Rooms for watching together, and the hooks that make another member act: see mock/rooms.js.
 // start({music: true}) adds a music library, an invented catalog of artists, albums and tracks (docs/MUSIC.md). Its hooks:
 // GET /mock/peak (most sessions open at once), GET /mock/caps (the caps of the last play request), GET /mock/plays (tracks played to the end), and POST /mock/config {badTracks: [ids]}
@@ -232,14 +232,14 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
     }
     const tag = 'a1b2c3d4'
     const mine = k => adminState.mine.get(c.id)?.[k] ?? tag
-    if (c.art) { if (c.kind !== 'episode') out.art.poster = `/api/art/${c.ref}/poster/${mine('poster')}`; if (!isM(c) && c.kind !== 'episode') out.art.backdrop = `/api/art/${c.ref}/backdrop/${mine('backdrop')}`; if (c.kind === 'episode') out.art.thumb = `/api/art/${c.ref}/backdrop/${tag}` }
+    if (c.art) { if (c.kind !== 'episode') out.art.poster = `/api/art/${c.ref}/poster/${mine('poster')}`; if (!isM(c) && c.kind !== 'episode') out.art.backdrop = `/api/art/${c.ref}/backdrop/${mine('backdrop')}`; if (c.kind === 'episode') out.art.thumb = `/api/art/${c.ref}/thumb/${mine('thumb')}` }
     if (c.kind === 'episode') { const s = items.get(c.parent); out.show = items.get(s?.parent)?.title ?? null; out.season = s?.index ?? null }
     if (c.kind === 'show' || c.kind === 'season') out.unwatched = lastEpisodes().filter(e => inShow(e, c) && !watch.get(e.ref)?.done).length
     return out
   }
   const adminState = {
     pics: new Map(), mine: new Map(), ship: '~fed', items, profiles, pins, devices, pairs, sessions, meta, emit, card,
-    get tmdbKey() { return config.tmdbKey }, get agent() { return config.agent }, get ffmpeg() { return config.ffmpeg }, get wire() { return config.wire },
+    get tmdbKey() { return config.tmdbKey }, get agent() { return config.agent }, get ffmpeg() { return config.ffmpeg }, get wire() { return config.wire }, get artProblems() { return config.artProblems },
   }
   const admin = makeAdmin(adminState)
   const rooms = makeRooms({ ship: '~fed', emit, byRef, card, config })

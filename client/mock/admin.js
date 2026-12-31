@@ -181,6 +181,7 @@ export function makeAdmin(S) {
     }
     if (is('POST', /^\/scan$/)) return startScan(body)
     if (is('GET', /^\/scan$/)) return { ...scan, errors: [...scan.errors] }
+    if (is('GET', /^\/art\/problems$/)) return { missing: [], ended: [], ...S.artProblems }
     const am = /^\/items\/([^/]+)\/art(?:\/(\w+)(?:\/(choices|pick))?)?$/.exec(p)
     if (am) {
       const it = /^[a-z0-9_]{1,32}$/.test(am[1]) && items.get(am[1]) // no minimum: the invented ids are short

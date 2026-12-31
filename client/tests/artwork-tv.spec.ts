@@ -1,0 +1,59 @@
+import { expect, owner, test, tvMode } from './fixture'
+
+// The Pictures panel with the arrow keys, Enter and Back alone, at television size.
+const name = (page: any) => page.evaluate(() => {
+  const e = document.activeElement as HTMLElement
+  const r = e?.getBoundingClientRect()
+  return { id: e?.getAttribute('aria-label') || (e as HTMLInputElement)?.labels?.[0]?.textContent?.trim() || e?.textContent?.trim() || '', seen: !!r && r.width > 0 && r.bottom > 0 && r.top < innerHeight && e !== document.body }
+})
+// Walks focus with the arrows until it lands on a control, and checks focus is visible at every step.
+async function reach(page: any, want: RegExp) {
+  const trail: string[] = []
+  // press one arrow until focus stops moving, then turn to the next one
+  for (const key of ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft']) {
+    let last = ''
+    for (let i = 0; i < 40; i++) {
+      let n = await name(page)
+      for (let w = 0; w < 20 && !n.seen; w++) { await page.waitForTimeout(50); n = await name(page) } // a new dialog takes focus a moment after it opens
+      expect(n.seen).toBe(true)
+      if (want.test(n.id)) return
+      if (n.id + '|' + i === last) break
+      if (i && trail[trail.length - 1] === key.slice(5, 6) + n.id) break
+      trail.push(key.slice(5, 6) + n.id); last = n.id + '|' + i
+      await page.keyboard.press(key); await page.waitForTimeout(60)
+    }
+  }
+  throw new Error('focus never reached ' + want + ', trail ' + trail.join(' > '))
+}
+
+const ref = '~fed:lantern'
+const poster = (page: any) => page.locator('img[src*="/poster/"]').first()
+const src = async (page: any) => (await poster(page).getAttribute('src'))!.split('?')[0]
+
+test.beforeEach(async ({ page }) => { await tvMode(page); await owner(page); await page.request.post('/mock/config', { data: { tmdbKey: true } }) })
+
+test('the panel opens, a TMDB picture is chosen and Back closes it, with the arrows alone', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.goto('/#/i/' + encodeURIComponent(ref))
+  await expect(page.locator('.info h1')).toBeVisible()
+  const found = await src(page)
+  await page.getByRole('button', { name: 'Add to playlist' }).focus()
+  await page.keyboard.press('ArrowRight') // Edit details
+  await page.keyboard.press('ArrowRight')
+  expect((await name(page)).id).toBe('Pictures')
+  await page.keyboard.press('Enter')
+  const dlg = page.getByRole('dialog')
+  await expect(dlg).toBeVisible()
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: 'shots/artwork-tv-1920x1080.png' })
+  // Back closes it and focus returns to the button that opened it
+  await page.keyboard.press('Escape')
+  await expect(dlg).toHaveCount(0)
+  expect((await name(page)).id).toBe('Pictures')
+  await page.keyboard.press('Enter')
+  await expect(dlg).toBeVisible()
+  await reach(page, /Use TMDB poster/)
+  await page.keyboard.press('Enter')
+  await expect(dlg).toHaveCount(0)
+  await expect.poll(() => src(page)).not.toBe(found)
+})

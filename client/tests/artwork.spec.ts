@@ -1,4 +1,4 @@
-import { expect, owner, test } from './fixture'
+import { expect, owner, test, tvMode } from './fixture'
 
 // a 4x6 PNG, and text that is no picture
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAGCAIAAABrW6giAAAAEElEQVR4nGM4EcAARwyUcgATChpBPHqqaQAAAABJRU5ErkJggg==', 'base64')
@@ -73,3 +73,42 @@ for (const [w, h] of [[390, 844], [1366, 650], [1920, 1080]]) {
     expect(box!.x + box!.width).toBeLessThanOrEqual(w + 1)
   })
 }
+
+test('an episode has one picture of its own, and the new one shows at once', async ({ page }) => {
+  // the picture of an episode shows in the list of episodes of its show
+  const thumb = async () => {
+    await page.goto('/#/i/' + encodeURIComponent('~fed:harbors1'))
+    const t = page.locator('img[src*="harbors1e1/thumb/"]').first()
+    await expect(t).toBeVisible()
+    return (await t.getAttribute('src'))!.split('?')[0]
+  }
+  const open = async () => {
+    await page.goto('/#/i/' + encodeURIComponent('~fed:harbors1e1'))
+    await expect(page.locator('.info h1')).toBeVisible()
+    await page.getByRole('button', { name: 'Pictures' }).click()
+    return page.getByRole('dialog')
+  }
+  const found = await thumb()
+  const dlg = await open()
+  // no poster or backdrop tabs, and no TMDB chooser
+  await expect(dlg.getByRole('button', { name: 'Poster' })).toHaveCount(0)
+  await expect(dlg.getByRole('button', { name: 'Backdrop' })).toHaveCount(0)
+  await expect(dlg.getByText('Or choose one from TMDB')).toHaveCount(0)
+  await dlg.locator('input[type=file]').setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: PNG })
+  await expect(dlg.getByAltText('Preview of the new picture')).toBeVisible()
+  await dlg.getByRole('button', { name: 'Use this picture' }).click()
+  await expect(dlg).toHaveCount(0)
+  await expect.poll(thumb).not.toBe(found)
+  const mine = await thumb()
+  expect((await page.request.get(mine)).headers()['content-type']).toBe('image/png')
+  await (await open()).getByRole('button', { name: 'Go back to the found picture' }).click()
+  await expect.poll(thumb).toBe(found)
+})
+
+test('the Libraries page lists a picture that TMDB ended and one whose file is gone', async ({ page }) => {
+  await page.request.post('/mock/config', { data: { artProblems: { ended: [{ iid: 'lantern', kind: 'poster', title: 'Lantern', at: 1 }], missing: [{ iid: 'harbor', kind: 'backdrop', tag: 'aaaaaaaaaaaa', title: 'Harbor Lights' }] } } })
+  await page.goto('/#/owner/libraries')
+  const box = page.getByRole('group', { name: 'Picture problems' })
+  await expect(box).toContainText('Lantern (poster): the picture you chose from TMDB is gone')
+  await expect(box).toContainText('Harbor Lights (backdrop): the file of the picture you uploaded is missing')
+})
