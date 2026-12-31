@@ -79,6 +79,8 @@ function Start({ d, owner, close }: { d: Card; owner: boolean; close: () => void
   const [err, setErr] = useState('')
   const ships = owner && given.data && got.data
     ? [...new Set([...given.data.filter(s => s.accepted).map(s => s.ship), ...got.data.filter(f => f.state === 'live').map(f => f.ship)])] : null
+  // The friends come late. Focus goes to the first one then, not to Start.
+  useEffect(() => { if (ships?.length) document.querySelector<HTMLElement>('.pick [data-autofocus]')?.focus() }, [!!ships])
   const go1 = async () => {
     if (busy) return
     setBusy(true); setErr('')
@@ -104,12 +106,13 @@ function Start({ d, owner, close }: { d: Card; owner: boolean; close: () => void
           ))}
         </div>
       )}
+      {ships && ships.length > 0 && <p class="muted">A friend needs the Kinora gateway to see the invitation.</p>}
       <div class="pick" role="group" aria-label="Who can pause and seek">
         <button class="btn" aria-pressed={everyone} onClick={() => setEveryone(true)}>Everybody can steer</button>
         <button class="btn" aria-pressed={!everyone} onClick={() => setEveryone(false)}>Only me</button>
       </div>
       <p class="err" role="alert">{err}</p>
-      <button class="btn primary" data-autofocus={!ships?.length || undefined} disabled={busy} onClick={go1}><Icon n="play" />{busy ? 'Starting\u2026' : 'Start'}</button>
+      <button class="btn primary" data-autofocus={(!owner || (ships && !ships.length)) || undefined} disabled={busy} onClick={go1}><Icon n="play" />{busy ? 'Starting\u2026' : 'Start'}</button>
       <button class="btn" onClick={close}>Cancel</button>
     </Modal>
   )

@@ -61,3 +61,16 @@ test('search takes the focus on arrival, says what it found and recovers from an
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
+test('Watch together keeps the focus off Start while friends load, and says friends need the gateway (U60, G4)', async ({ page }) => {
+  await page.goto('/#/i/' + encodeURIComponent('~fed:vesper'))
+  let go = () => {}
+  const held = new Promise<void>(ok => { go = ok })
+  await page.route('**/api/admin/shares', async r => { await held; await r.fulfill({ json: [{ ship: '~zod', accepted: true }] }) })
+  await page.route('**/api/admin/friends', r => r.fulfill({ json: [] }))
+  await page.getByRole('button', { name: 'Watch together' }).click()
+  await expect(page.getByRole('dialog', { name: 'Watch together' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start' })).not.toBeFocused()
+  go()
+  await expect(page.getByRole('button', { name: '~zod' })).toBeFocused()
+  await expect(page.getByText(/friend needs the Kinora gateway/)).toBeVisible()
+})
