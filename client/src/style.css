@@ -65,6 +65,7 @@ html[data-tv] .skip { display: none; }
 .top nav { display: flex; gap: .3rem; flex: 1; overflow-x: auto; scrollbar-width: none; }
 .top nav a { display: inline-flex; align-items: center; gap: .4rem; padding: .45rem .85rem; border-radius: var(--rb); color: var(--muted); font: 500 .9rem/1.5 var(--mono); white-space: nowrap; }
 .top nav a:hover { color: var(--text); }
+.top nav a:last-child { margin-left: auto; } /* Search stays at the end while the library tabs come */
 .top nav a[aria-current] { color: var(--text); background: rgba(255, 255, 255, .1); }
 .top nav small { font-weight: 400; }
 .who .trigger { padding: 0; min-height: 0; background: none; }
@@ -72,7 +73,8 @@ html[data-tv] .skip { display: none; }
 .avatar { display: inline-grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: var(--c, var(--raise)); color: #fff; font: 700 1.1rem var(--sans); text-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
 @media (max-width: 700px) {
   .top { gap: .8rem; backdrop-filter: none; } /* a filter would make the fixed nav relative to the header */
-  .top nav { position: fixed; inset: auto 0 0 0; z-index: 12; padding: .5rem .6rem calc(.5rem + env(safe-area-inset-bottom)); background: #10111a; border-top: 1px solid var(--line); justify-content: space-around; align-items: flex-start; }
+  .top nav { position: fixed; inset: auto 0 0 0; z-index: 12; padding: .5rem .6rem calc(.5rem + env(safe-area-inset-bottom)); background: #10111a; border-top: 1px solid var(--line); justify-content: space-between; align-items: flex-start; }
+  .top nav a:last-child { margin-left: 0; }
   .top nav a svg { display: none; }
   .top nav a { flex-direction: column; gap: 0; padding: .3rem .6rem; min-height: 2.75rem; justify-content: center; font-size: .75rem; }
   .top .brandlink { flex: 1; }

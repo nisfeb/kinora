@@ -797,3 +797,20 @@ test('[U67] one save reads the lists again once', async ({ page }) => {
   expect(gets.filter(p => p.startsWith('/api/items/'))).toHaveLength(1)
   expect(gets.filter(p => p === '/api/libraries')).toHaveLength(1)
 })
+
+test('[U20] the Search link stays where it is when the library tabs arrive', async ({ page }) => {
+  await owner(page)
+  let release!: () => void
+  const gate = new Promise<void>(r => { release = r })
+  await page.route('**/api/libraries', async r => { await gate; await r.continue() })
+  await page.goto('/#/search')
+  const search = page.locator('.top nav a[aria-label="Search"]')
+  await expect(search).toBeVisible()
+  const before = await search.boundingBox()
+  expect(await page.locator('.top nav a').count()).toBe(2)
+  release()
+  await expect.poll(() => page.locator('.top nav a').count()).toBeGreaterThan(2)
+  const after = await search.boundingBox()
+  expect(after!.x).toBeCloseTo(before!.x, 0)
+  expect(Math.abs(after!.y - before!.y)).toBeLessThan(2) // the bar of a phone may grow by a line of small type
+})
