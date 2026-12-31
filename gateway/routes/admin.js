@@ -262,7 +262,7 @@ export function admin(ctx) {
     if (!('pin' in b)) return undefined;
     if (b.pin === null) return null;
     // not trimmed: the sign-in hashes the PIN as it was typed
-    if (typeof b.pin !== 'string' || b.pin.length < 4 || b.pin.length > 32 || !b.pin.trim()) throw bad('pin is not valid.');
+    if (typeof b.pin !== 'string' || b.pin.length < 4 || b.pin.length > 32 || b.pin.trim().length < 4) throw bad('pin is not valid.');
     return b.pin;
   }
 

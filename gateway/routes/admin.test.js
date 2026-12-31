@@ -388,9 +388,9 @@ test('F17 a pin keeps its spaces, so it is checked as it was typed', async () =>
   const r = await call(routes, 'PUT', '/api/admin/profiles/kid', { body: { pin: ' 1234 ' } });
   assert.equal(r.status, 200);
   assert.deepEqual(ctx.calls.at(-1), ['setPin', 'kid', ' 1234 ']);
-  assert.equal((await call(routes, 'PUT', '/api/admin/profiles/kid', { body: { pin: '   a' } })).status, 200, 'four characters are four characters');
   assert.equal((await call(routes, 'PUT', '/api/admin/profiles/kid', { body: { pin: '    ' } })).status, 400);
   assert.equal((await call(routes, 'PUT', '/api/admin/profiles/kid', { body: { pin: 'abc' } })).status, 400);
+  assert.equal((await call(routes, 'PUT', '/api/admin/profiles/kid', { body: { pin: '   a' } })).status, 400, 'spaces do not count toward the four');
 });
 
 test('F43 two folders of one library may not hold each other', async () => {
