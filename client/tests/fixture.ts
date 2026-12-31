@@ -30,3 +30,20 @@ export async function owner(page: Page, profile: string | null = 'owner') {
   if (profile) await page.request.post('/api/profile', { headers: { 'X-Kinora': '1' }, data: { id: profile } })
 }
 export const tvMode = (page: Page) => page.addInitScript(() => localStorage.setItem('kinora.layout', 'tv'))
+
+// To a button of a title page with the arrows alone. The buttons lie in rows, and where a row breaks depends on how many there are.
+export async function toButton(page: any, label: string) {
+  await expect(page.locator('.actions').getByRole('button', { name: label, exact: true })).toBeVisible()
+  await expect(page.locator('.actions :focus')).toHaveCount(1)
+  for (let i = 0; i < 12; i++) {
+    const key = await page.evaluate((label: string) => {
+      const at = document.activeElement!, to = [...document.querySelectorAll('.actions .btn')].find(e => (e.getAttribute('aria-label') || e.textContent)!.trim() === label)!
+      if (at === to) return ''
+      const a = at.getBoundingClientRect(), b = to.getBoundingClientRect()
+      return b.top >= a.bottom ? 'ArrowDown' : b.bottom <= a.top ? 'ArrowUp' : b.left > a.left ? 'ArrowRight' : 'ArrowLeft'
+    }, label)
+    if (!key) return
+    await page.keyboard.press(key)
+  }
+  throw new Error('the arrows never reached ' + label)
+}

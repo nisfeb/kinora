@@ -1,4 +1,4 @@
-import { expect, owner, test, tvMode } from './fixture'
+import { expect, owner, test, tvMode, toButton } from './fixture'
 
 // The Pictures panel with the arrow keys, Enter and Back alone, at television size.
 const name = (page: any) => page.evaluate(() => {
@@ -26,16 +26,6 @@ async function reach(page: any, want: RegExp) {
   throw new Error('focus never reached ' + want + ', trail ' + trail.join(' > '))
 }
 
-// Along the buttons of the page to Pictures, however many there are and wherever the line breaks.
-async function toPictures(page: any) {
-  for (let i = 0; i < 12 && (await name(page)).id !== 'Pictures'; i++)
-    await page.keyboard.press(await page.evaluate(() => {
-      const a = document.activeElement!.getBoundingClientRect(), b = [...document.querySelectorAll('.actions .btn')].find(e => e.textContent === 'Pictures')!.getBoundingClientRect()
-      return b.top >= a.bottom ? 'ArrowDown' : b.bottom <= a.top ? 'ArrowUp' : b.left > a.left ? 'ArrowRight' : 'ArrowLeft'
-    }))
-  expect((await name(page)).id).toBe('Pictures')
-}
-
 const ref = '~fed:lantern'
 const poster = (page: any) => page.locator('img[src*="/poster/"]').first()
 const src = async (page: any) => (await poster(page).getAttribute('src'))!.split('?')[0]
@@ -48,7 +38,7 @@ test('the panel opens, a TMDB picture is chosen and Back closes it, with the arr
   await expect(page.locator('.info h1')).toBeVisible()
   const found = await src(page)
   await page.getByRole('button', { name: 'Add to playlist' }).focus()
-  await toPictures(page)
+  await toButton(page, 'Pictures')
   await page.keyboard.press('Enter')
   const dlg = page.getByRole('dialog')
   await expect(dlg).toBeVisible()
@@ -71,7 +61,7 @@ test('left and right on the kind tabs change the tab and never trap the focus', 
   await page.goto('/#/i/' + encodeURIComponent(ref))
   await expect(page.locator('.info h1')).toBeVisible()
   await page.getByRole('button', { name: 'Add to playlist' }).focus()
-  await toPictures(page)
+  await toButton(page, 'Pictures')
   await page.keyboard.press('Enter')
   const dlg = page.getByRole('dialog')
   await expect(dlg).toBeVisible()
