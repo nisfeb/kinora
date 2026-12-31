@@ -72,7 +72,7 @@ test.describe('editing that sticks', () => {
   })
 
   test('tags are added and removed apart from the other fields, and the form says who stops seeing the title', async ({ page }) => {
-    const r = await page.request.post('/api/admin/profiles', { headers: H, data: { name: 'Zed', limits: { block: ['Heist'] } } })
+    const r = await page.request.post('/api/admin/profiles', { headers: H, data: { name: 'Zed', limits: { libs: null, block: ['Heist'] } } })
     expect(r.ok()).toBeTruthy()
     const sent = spy(page)
     let dlg = await open(page)
