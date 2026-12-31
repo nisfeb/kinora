@@ -216,6 +216,34 @@
   ;<  ~  bind:m  (ex-equal !>(!=(new (snag 0 del))) !>(&))
   ::  and its file is let go
   (ex-equal !>((turn (asks d) |=([* u=@t] u))) !>(`(list @t)`['http://media.vere.internal/drop']~))
+::  a folder that cannot be read keeps only the films that are in it
+::
+++  test-dark
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  =/  film=@t  '{"format":{"format_name":"mov,mp4","duration":"60.0"},"streams":[{"codec_type":"video","codec_name":"h264","width":1280,"height":720,"pix_fmt":"yuv420p"}]}'
+  ;<  ~  bind:m  scanned
+  ::  a second film, in a folder of its own
+  ;<  a=(list card)  bind:m  (http & 'POST' '/apps/kinora/api/admin/scan' '{}')
+  ;<  a=(list card)  bind:m
+    (driver /scan/6/list 200 '{"path":"/m","entries":[{"name":"Big Film (2001).mp4","size":9},{"name":"Sub","dir":true}],"more":false}')
+  ;<  a=(list card)  bind:m
+    (driver /scan/7/list 200 '{"path":"/m/Sub","entries":[{"name":"In (2003).mp4","size":7}],"more":false}')
+  ;<  a=(list card)  bind:m  (driver /scan/8/link 200 '{"root":"0v3","len":7}')
+  ;<  a=(list card)  bind:m  (driver /scan/9/probe 200 film)
+  ;<  ~  bind:m  (ex-equal !>((lent (acts a))) !>(1))
+  ::  the first film is gone, and the folder of the second does not open
+  ;<  a=(list card)  bind:m  (http & 'POST' '/apps/kinora/api/admin/scan' '{}')
+  ;<  a=(list card)  bind:m
+    (driver /scan/11/list 200 '{"path":"/m","entries":[{"name":"Other (2002).mp4","size":5},{"name":"Sub","dir":true}],"more":false,"skipped":1}')
+  ;<  a=(list card)  bind:m  (driver /scan/12/link 200 '{"root":"0v2","len":5}')
+  ;<  a=(list card)  bind:m  (driver /scan/13/probe 200 film)
+  ;<  a=(list card)  bind:m  (driver /scan/14/list 404 '{"error":"cannot open"}')
+  ;<  ~  bind:m
+    %+  ex-equal  !>((turn (acts a) |=(x=action:sur ?>(?=([%items * *] x) (lent del.x)))))
+    !>(`(list @ud)`~[1])
+  (ex-equal !>((turn (asks a) |=([* u=@t] u))) !>(`(list @t)`['http://media.vere.internal/drop']~))
 ::  a library that is removed and added again keeps the id of a film
 ::
 ++  test-same-id
@@ -275,7 +303,7 @@
     (driver /scan/5/list 200 '{"entries":[{"name":"Big Film (2001).mp4","size":9}],"more":false}')
   ;<  ~  bind:m  (ex-equal !>((asks e)) !>(`(list [wire @t])`~))
   (ex-equal !>((lent (acts e))) !>(0))
-::  names that are not text are counted, and then nothing is deleted
+::  names that are not text are counted
 ::
 ++  test-skipped
   %-  eval-mare

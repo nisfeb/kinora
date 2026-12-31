@@ -843,7 +843,7 @@
     (scan-ask %link ['path' s+path.f]~)
   ?^  dirs.scan  (scan-ask %list ['path' s+path.i.dirs.scan]~)
   scan-end
-::  what was not found again is gone, if every folder could be read
+::  what was not found again is gone, unless its folder could not be read
 ::
 ++  in-root
   |=  [root=@t path=@t]
@@ -873,10 +873,22 @@
   %+  lien  have
   |=  o=@t
   (lien dirs |=(d=@t |(=(o d) (in-root o d) (in-root d o))))
+::  nothing is known of what is in this folder. It is kept in old, as is the real
+::  path of a folder, where no file path starts with a question mark.
+::
+++  blind
+  |=  [=lid:sur here=@t]
+  ^+  hc
+  hc(whole.scan |, old.scan (~(put by old.scan) [lid (cat 3 '?' here)] ''))
 ++  scan-end
   ^+  hc
   =.  run.scan  |
-  ?.  whole.scan  hc
+  ::  folders that could not be read, with what is in them: see blind
+  =/  dark=(list [lid:sur @t])
+    %+  murn  ~(tap in ~(key by old.scan))
+    |=  [k=lid:sur p=@t]
+    ?.(=('?' (end 3 p)) ~ `[k (rsh 3 p)])
+  ?:  &(!whole.scan =(~ dark))  hc
   ::  a folder that lists as empty, such as a disk that is away, is not a reason to
   ::  forget its films, with their ids, history and edits. The gateway does the same.
   =/  live=(set lid:sur)  (silt (turn ~(tap in have.scan) |=([k=lid:sur *] k)))
@@ -889,7 +901,10 @@
   =/  lost=(list [i=iid:sur f=film])
     %+  skim  ~(tap by films)
     |=  [* f=film]
-    &((~(has in lids.scan) lid.f) !(~(has in have.scan) [lid.f path.f]))
+    ?&  (~(has in lids.scan) lid.f)
+        !(~(has in have.scan) [lid.f path.f])
+        !(lien dark |=([k=lid:sur r=@t] &(=(k lid.f) (in-root r path.f))))
+    ==
   =/  kept=(list [i=iid:sur f=film])  (skim lost |=([* f=film] (hold f live dead)))
   =/  gone=(list [i=iid:sur f=film])  (skip lost |=([* f=film] (hold f live dead)))
   =/  holds=(list lid:sur)  ~(tap in (silt (turn kept |=([* f=film] lid.f))))
@@ -919,7 +934,7 @@
     =/  [=lid:sur here=@t]  (snag 0 dirs.scan)
     =.  dirs.scan  (slag 1 dirs.scan)
     ?:  bad
-      =.  whole.scan  |
+      =.  hc  (blind lid here)
       scan-next:(scan-err (rap 3 here ': ' (str:web (get:web j 'error')) ~))
     ::  one folder is listed once, however many links lead to it. Its real path
     ::  is kept in old, where no file path starts with a hash.
@@ -928,11 +943,11 @@
     ?:  &(!=('' real) (~(has by old.scan) mark))  scan-next
     =?  old.scan  !=('' real)  (~(put by old.scan) mark '')
     =?  hc  (yes:web (get:web j 'more'))
-      =.  whole.scan  |
+      =.  hc  (blind lid here)
       (scan-err (cat 3 here ': some entries cannot be read, or there are too many'))
     =/  skipped=@ud  (nat:web (get:web j 'skipped'))
+    ::  a name that is not text never was in the catalog, so nothing goes with it
     =?  hc  !=(0 skipped)
-      =.  whole.scan  |
       (scan-err (rap 3 here ': ' (scot %ud skipped) ' names are not text, they are left out' ~))
     =/  all=(list json)  (arr:web (get:web j 'entries'))
     =|  [dirs=(list [lid:sur @t]) files=(list [lid:sur @t @ud])]
