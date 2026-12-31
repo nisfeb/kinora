@@ -1056,15 +1056,17 @@ export class Scanner extends EventEmitter {
       const rated = e.rating || e.clear?.includes('rating');
       return (!e.labels || (n.labels ?? []).every((l) => e.labels.includes(l))) && (!rated || !n.rating || n.rating === e.rating || (!!e.rating && n.rating === nr(e.rating))); // "NR / PG" is a match that was not sure, and the PG is the owner's
     };
+    const byPath = new Map(rows.map((r) => [r.path, r])), byId = new Map(items.map((i) => [i.id, i])), of = new Map();
+    if (rowsOf.length) for (const [f, iid] of links) (of.get(f) ?? of.set(f, []).get(f)).push(iid);
     const moving = rowsOf.map((r) => {
       const mv = JSON.parse(r.value);
-      const at = rows.find((x) => x.path === mv.path);
-      const to = at && links.filter((l) => l[0] === at.id).map((l) => l[1]);
+      const at = byPath.get(mv.path);
+      const to = at && (of.get(at.id) ?? []);
       const kind = known.get(mv.from)?.startsWith('m|') ? 'movie' : known.get(mv.from)?.startsWith('e|') ? 'episode' : null;
       const live = kind && prev.has(mv.from) && !hash.has(mv.from);
       const now = at && fp(at.info);
       const wait = () => (Date.now() - (mv.at ?? 0) < 86_400_000 ? 'hold' : 'void');
-      const item = to?.length === 1 && !prev.has(to[0]) && items.find((i) => i.id === to[0] && i.kind === kind);
+      const item = to?.length === 1 && !prev.has(to[0]) && byId.get(to[0])?.kind === kind && byId.get(to[0]);
       // a row of an earlier build has no size, time or info: void. A file that is not read yet waits. Another film is no move.
       const act = !live || !mv.fp || mv.size == null || mv.many ? 'void' : !now ? wait()
         : mv.size !== at.size || mv.mtime !== at.mtime || !alike(mv.fp, now) ? 'void'
@@ -1348,10 +1350,12 @@ export class Scanner extends EventEmitter {
       if (!before.get(k)?.has(iid)) note(k, iid, () => lineOf(iid)); // one that came back and is not on the ship yet has what hid it before
     }
     const leafs = [...recs.values()].filter((r) => r.files.length);
+    const leafsOf = new Map(); // each item: the leafs that it holds, or itself
+    for (const l of leafs) for (let r = l; r; r = r.up) (leafsOf.get(r) ?? leafsOf.set(r, []).get(r)).push(l);
     for (const r of recs.values()) if (fresh(r.iid) && (r.files.length || kind === 'show')) {
       // a show or season that is new as well takes its own part
       const fits = (l) => kind === 'movie' || !l.kind || l.kind === r.kind || [r.up, r.up?.up].some((u) => u?.kind === l.kind && !fresh(u.iid));
-      const from = leafs.filter((l) => l === r || l.up === r || l.up?.up === r).flatMap((l) => l.files).map((f) => [...before.get(sameFile(f.size, f.mtime, f.info)) ?? []].map(([iid, line]) => (iid === r.iid ? null : line().filter(fits))));
+      const from = (leafsOf.get(r) ?? []).flatMap((l) => l.files).map((f) => [...before.get(sameFile(f.size, f.mtime, f.info)) ?? []].map(([iid, line]) => (iid === r.iid ? null : line().filter(fits))));
       const sure = from.every((ways) => ways.length && ways.every((line) => !line || line.some((l) => l.sure && l.rating)));
       const mine = likes[r.iid] ??= [];
       if (!sure) for (const l of mine) delete l.sure;
@@ -1380,7 +1384,7 @@ export class Scanner extends EventEmitter {
         const ups = [r.up, r.up?.up].filter(Boolean);
         // a show or season that is new as well takes its own part, so the owner can open all of it at one place
         const takes = (l) => kind === 'movie' || (l.kind ?? 'episode') === r.kind || ups.some((u) => u.kind === l.kind && known.has(u.iid));
-        const files = r.files.length ? r.files : leafs.find((l) => l.up === r || l.up?.up === r).files.slice(0, 1);
+        const files = r.files.length ? r.files : leafsOf.get(r)[0].files.slice(0, 1);
         for (const e of files.map((f) => says.get(f)).filter(Boolean)) for (const [x, was] of new Set([...called(e)].flatMap((k) => names.get(k) ?? []))) {
           if (e.year && x.year && Math.abs(e.year - x.year) > 1) continue;
           const season = x.season === e.season, one = season && x.eps.some((n) => e.eps.includes(n));
