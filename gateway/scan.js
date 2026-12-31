@@ -782,6 +782,7 @@ export class Scanner extends EventEmitter {
     // That holds until one scan got to its end, also when the first was cut off.
     // A file that only moved keeps its date, or a new folder would make the whole library new.
     const mark = `first.${lid}`;
+    this.#still(lid);
     if (!old.size) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(mark, '1');
     const fresh = !!db.prepare('SELECT 1 FROM settings WHERE key = ?').get(mark);
     const here = new Set(files.map((f) => f.abs));
@@ -840,6 +841,7 @@ export class Scanner extends EventEmitter {
       this.#tx(() => keys.forEach((key, iid) => db.prepare('UPDATE pushed SET key = ? WHERE iid = ?').run(key, iid)));
     }
     if (gone.length) {
+      this.#still(lid);
       this.#tx(() => {
         trace(gone); // in one step with the delete, or a scan that stops here would lose it
         for (const p of gone) {
@@ -970,6 +972,7 @@ export class Scanner extends EventEmitter {
     if (turn < 3 && wait.length && (await this.#seen(lid, before))) return this.#send(lid, lib, roots, rows, dirs, failed, turn + 1);
     if (again || this.#owes.has(lid)) return wants;
     this.#tries = 0;
+    this.#still(lid);
     if (lib.kind === 'movie' && !wait.length) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`sent.${lid}`, JSON.stringify([...seen]));
     return wants;
   }

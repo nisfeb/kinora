@@ -2260,3 +2260,46 @@ test('an episode with another number keeps nothing that its show has by a file, 
   await twice(s);
   assert.deepEqual(hides(s, b), []);
 });
+
+test('a library that is removed at any moment of its scan leaves no row of what it had', async (t) => {
+  const left = [];
+  for (let n = 0, more = true; more; n++) {
+    const s = setup(t), a = 'Lodgers (2008) - S01E05.mkv', b = 'Shows/Lodgers (2008)/Season 1/Lodgers (2008) - S01E05 - Two.mkv';
+    s.put('Harbor Lights (2001).mkv');
+    for (const f of n % 2 ? [a, b] : []) s.put(f);
+    if (n % 2) await twice(s), s.edit(at(s, a)[0], { rating: 'R' });
+    if (n % 2) s.remove('Harbor Lights (2001).mkv'), s.move(b, 'x.mkv'), s.put('Paper Moon (1999).mkv');
+    let i = 0;
+    const drop = () => {
+      if (i++ !== n >> 1) return;
+      for (const q of ['art', 'file_items']) s.db.prepare(`DELETE FROM ${q}`).run();
+      for (const q of ['files', 'pushed', 'added', 'paths', 'libraries']) s.db.prepare(`DELETE FROM ${q} WHERE lid = 'l'`).run();
+      s.db.prepare("DELETE FROM settings WHERE key LIKE '%.l'").run();
+    };
+    const sc = s.scanner({ soon: 60_000, probe: async () => (drop(), { container: 'avi', duration: 90000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 640, height: 480 }, audio: [], subs: [], chapters: [] }),
+      edits: async () => (drop(), {}),
+      push: async (x) => { drop(); x.set?.forEach((y) => s.items.set(y.id, y)); x.del?.forEach((y) => s.items.delete(y)); drop(); } });
+    const run = sc.scan('l');
+    drop(); // while its folders are read
+    await run;
+    await sc.stop();
+    const rows = s.db.prepare("SELECT key FROM settings WHERE key LIKE '%.l'").all().map((r) => r.key);
+    if (i > n >> 1 && rows.length) left.push(`${n % 2 ? 'later' : 'first'} scan, moment ${n >> 1}: ${rows}`);
+    more = i > n >> 1 || !(n % 2);
+  }
+  assert.deepEqual(left, []);
+});
+
+for (const later of [false, true]) test(`a library that is removed while the folders of its ${later ? 'next' : 'first'} scan are read leaves no row either`, async (t) => {
+  const s = setup(t), sc = s.scanner({ soon: 60_000 });
+  s.put('Harbor Lights (2001).mkv');
+  s.put('Paper Moon (1999).mkv');
+  if (later) await twice(s), s.remove('Paper Moon (1999).mkv');
+  const run = sc.scan('l');
+  await new Promise(setImmediate);
+  for (const q of ['art', 'file_items', 'files', 'pushed', 'added', 'paths', 'libraries']) s.db.prepare(`DELETE FROM ${q}`).run();
+  s.db.prepare("DELETE FROM settings WHERE key LIKE '%.l'").run();
+  await run;
+  await sc.stop();
+  assert.deepEqual(s.db.prepare("SELECT key FROM settings WHERE key LIKE '%.l'").all(), []);
+});
