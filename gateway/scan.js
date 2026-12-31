@@ -977,6 +977,9 @@ export class Scanner extends EventEmitter {
       const lim = kind === 'movie' ? now(r.iid) ?? { rating: '?' } : nfo; // with the owner's edits, for a series among films
       for (let a = r.up; a; a = a.up) {
         a.added = Math.max(a.added, r.added);
+          // an episode that stays a film, with an NFO that some program wrote for an episode
+          const ep = await nfoAt(f.dir, `${f.base}.nfo`, 'episode');
+          if (ep) nfos.push({ rating: ep.rating, labels: ep.labels });
         // its frame may be the show's poster, so it must not be of one that is stricter than the show
         if (!lim?.rating && !lim?.labels?.length) a.first ??= r.art.thumb;
       }

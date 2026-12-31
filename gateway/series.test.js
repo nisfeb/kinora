@@ -656,3 +656,15 @@ test('a new episode that sorts before the one with the id of their film has the 
   assert.deepEqual([s.ep(1).labels, s.ep(3).labels, s.of('show')[0].labels], [['gore'], ['gore'], ['gore']]);
   assert.deepEqual(gone(s), []);
 });
+
+test('an episode that stays a film has the rating and labels of its own NFO, and of no other', async (t) => {
+  const s = setup(t), of = (title) => s.of('movie').find((i) => i.id === film(title));
+  s.put('Heat/Heat.mkv');
+  s.put('Heat/Heat S01E02 behind the scenes.mkv');
+  s.put('Heat/Heat S01E02 behind the scenes.nfo', NFO('episodedetails', '<title>x</title><mpaa>R</mpaa><tag>adult</tag>'));
+  s.put('Heat/movie.nfo', NFO('episodedetails', '<title>y</title><tag>gore</tag>'));
+  await s.scan();
+  const [extra, heat] = [of('heat s01e02 behind the scenes'), of('heat')];
+  assert.deepEqual([extra.rating, extra.labels, heat.rating, heat.labels], ['R', ['adult'], null, []]);
+  assert.notEqual(extra.title, 'x');
+});
