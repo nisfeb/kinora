@@ -33,10 +33,13 @@ try {
   const titles = async d => (await d.get('/api/items?limit=200')).items.filter(i => i.ref.startsWith('~fed:')).map(i => i.title)
   const sees = (d, want, not, ms = 20000) => until(`${want} and not ${not}`, async () => { const t = await titles(d); return want.every(x => t.includes(x)) && not.every(x => !t.includes(x)) }, ms)
   const refOf = async t => (await f.get('/api/items?limit=200')).items.find(i => i.title === t).ref
-  const share = async edit => {
+  // opens: the change shows ~pel more, so the form asks first
+  const share = async (edit, opens) => {
     await go(F, fed, 'owner/sharing'); await btn(F, 'Edit share with ~pel')
     const d = F.getByRole('dialog', { name: 'Edit share with ~pel' })
-    await edit(d); await d.getByRole('button', { name: 'Save share' }).click(); await d.waitFor({ state: 'hidden' })
+    await edit(d); await d.getByRole('button', { name: 'Save share' }).click()
+    if (opens) { await F.getByRole('alertdialog').getByText(opens).first().waitFor(); await sure(F, /^Save/) }
+    await d.waitFor({ state: 'hidden' })
   }
 
   await r.check('a library is added with the folder picker and scanned', async () => {
@@ -144,7 +147,7 @@ try {
     must(await F.locator('.st .dot.bad').count() === 0, 'something is missing')
   })
   await r.check('a removed library goes from the other ship too', async () => {
-    await share(d => sw(d, 'Limit by age rating', false)); await sees(c, ['Spare Reel'], [])
+    await share(d => sw(d, 'Limit by age rating', false), '~pel'); await sees(c, ['Spare Reel'], [])
     await go(F, fed, 'owner/libraries'); await btn(F, 'Remove Spare'); await sure(F, 'Remove library')
     await sees(c, ['Paper Moons'], ['Spare Reel'])
   })
