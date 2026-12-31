@@ -358,6 +358,23 @@ test.describe('item edit', () => {
     expect(c).toMatchObject({ year: 2012, rating: 'PG-13', labels: ['classic', 'restored'] })
   })
 
+  test('only what was changed is sent, and an emptied field as null', async ({ page }) => {
+    const sent: unknown[] = []
+    page.on('request', r => { if (r.method() === 'PUT' && r.url().includes('/api/admin/items/')) sent.push(r.postDataJSON()) })
+    await page.goto('/#/i/' + encodeURIComponent('~fed:marigold'))
+    const save = async (label: string, text: string) => {
+      await page.getByRole('button', { name: 'Edit details' }).click()
+      const dlg = page.getByRole('dialog')
+      await dlg.getByLabel(label).fill(text)
+      await dlg.getByRole('button', { name: 'Save' }).click()
+      await expect(dlg).toHaveCount(0)
+    }
+    await save('Title', 'Marigold Lane')
+    await save('Age rating', '')
+    await save('Labels', 'classic')
+    expect(sent).toEqual([{ title: 'Marigold Lane' }, { rating: null }, { labels: ['classic'] }])
+  })
+
   test('a failed save is said in words', async ({ page }) => {
     await page.goto('/#/i/' + encodeURIComponent('~fed:harbor'))
     await page.getByRole('button', { name: 'Edit details' }).click()

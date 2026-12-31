@@ -195,6 +195,8 @@ TV/Low Harbor/Season 01/Low Harbor - S01E02 - Title.mkv
 Music/The Lamplighters/First Light (2011)/03 - Harbor Song.flac
 ```
 
+A series inside a film library is still a show with seasons, when its files have `S01E02` in their names. It is listed in that library, next to the films, and follows the permissions of that library. The show and its seasons take the ratings and labels that all their episodes share, also those that you set by hand, a few seconds after you save them. A rating in the `tvshow.nfo` of such a series never opens an unrated episode to anyone, and a label there counts only when all episodes have it. When the episodes differ so much that no such limits are safe, they stay separate films. If the show has a rating or label of its own then, the series is hidden from everyone else. You still find it and can edit it, but it does not play until its episodes agree again.
+
 For music the tags inside the file come first, and the folder names fill in what the tags do not say.
 
 The folder is read as soon as you add it, and again every `scanMinutes`.

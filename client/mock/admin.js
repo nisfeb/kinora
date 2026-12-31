@@ -196,7 +196,7 @@ export function makeAdmin(S) {
         genres: strs('genres', 200, 300),
         collections: strs('collections', 30, 300),
       }
-      for (const [k, v] of Object.entries(edit)) if (v !== null) it[k] = v
+      for (const [k, v] of Object.entries(edit)) if (v !== null) it[k] = v // what was scanned is not kept here, so null changes nothing
       S.emit('library')
       return { ok: true }
     }

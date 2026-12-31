@@ -167,6 +167,26 @@ test('edits go to the agent with every key and are validated', async () => {
   assert.equal(ctx.pokes.length, n);
 });
 
+test('an edit keeps the fields that were edited before and are not named, and null undoes one', async () => {
+  const { ctx, routes } = setup();
+  const none = { title: null, sort: null, year: null, rating: null, labels: null, summary: null, genres: null, collections: null };
+  const edits = { m0000001: { ...none, title: 'Mine', sort: 'by hand', rating: 'R', labels: ['a'] } }, scry = ctx.ship.scry;
+  ctx.ship.scry = async (p) => (p === '/catalog' ? { items: [], libs: {}, edits } : scry(p));
+  const put = async (body) => {
+    assert.equal((await call(routes, 'PUT', '/api/admin/items/m0000001', { body })).status, 200);
+    return ctx.pokes.at(-1).edit.edit;
+  };
+  assert.deepEqual(await put({ year: 1999 }), { ...edits.m0000001, year: 1999 });
+  assert.deepEqual(await put({ rating: null }), { ...edits.m0000001, rating: null });
+  assert.deepEqual(await put({ labels: [] }), { ...edits.m0000001, labels: [] });
+  assert.deepEqual(await put({ title: null }), { ...edits.m0000001, title: null, sort: null });
+  // nothing is saved when it is not known what was there
+  const n = ctx.pokes.length;
+  ctx.ship.scry = async () => { throw new Error('no agent'); };
+  await assert.rejects(call(routes, 'PUT', '/api/admin/items/m0000001', { body: { year: 1999 } }), /no agent/);
+  assert.equal(ctx.pokes.length, n);
+});
+
 test('what a scan can find can be saved again as an edit, and blocked by its label', async () => {
   const { ctx, routes } = setup();
   const tags = (t, n) => Array.from({ length: n }, (_, i) => `<${t}>${i} ${'long '.repeat(40)}</${t}>`).join('');

@@ -44,6 +44,7 @@ export function makeCtx({ items = [], visible = {}, watch = {}, lists = {}, prof
       scry: async (p) => {
         if (p === '/shares') return shares;
         if (p === '/shelves') return {};
+        if (p === '/catalog') return { items: [], libs: {}, edits: {} };
         if (p === '/streams') return streams;
         if (p.startsWith('/visible-to/')) return { rev: 1, refs: ctx.preview ?? [] };
         throw new Error('no scry ' + p);

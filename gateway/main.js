@@ -67,11 +67,13 @@ export async function start(raw, { log = defaultLog } = {}) {
   };
   const scanner = ctx.scanner = new Scanner({ db, push, tmdb, probes: Number(process.env.KINORA_PROBES) || 4, have: (lid) => {
     if (!mirror.up) return null;
-    return mirror.libs().some((l) => l.ship === ship.name && l.lid === lid) && ((iid) => !!mirror.item(`${ship.name}:${iid}`));
+    return mirror.libs().some((l) => l.ship === ship.name && l.lid === lid) && ((iid) => mirror.item(`${ship.name}:${iid}`));
   } });
   scanner.on('scan', ({ running }) => {
     if (!running) art.prune().catch((e) => log('old artwork was not cleared', e));
   });
+
+  mirror.on('changed', () => scanner.recheck());
 
   // folders are scanned on a timer too, since watching a network share is unreliable
   const timer = config.scanMinutes > 0 && setInterval(() => {

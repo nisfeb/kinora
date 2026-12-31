@@ -39,6 +39,7 @@ export class FakeShip {
     items: new Map(),
     profiles: { owner: { name: 'Owner', color: '#336699', owner: true, limits: {} } },
     shelves: {},
+    edits: {}, // iid: the fields that the owner changed
     shares: {},
     watch: {},
     lists: {}, // pid -> { later, playlists } as /lists answers it
@@ -168,9 +169,16 @@ export class FakeShip {
   #apply(a) {
     const d = this.data;
     if (a.items) {
-      for (const i of a.items.set) d.items.set(i.id, i);
+      const set = a.items.set.map((i) => ({ ...i, ...d.edits[i.id] })); // the owner's edits stay
+      for (const i of set) d.items.set(i.id, i);
       for (const id of a.items.del) d.items.delete(id);
-      this.fact({ catalog: { rev: ++d.rev, libs: d.libs, set: a.items.set, del: a.items.del } });
+      this.fact({ catalog: { rev: ++d.rev, libs: d.libs, set, del: a.items.del } });
+    } else if (a.edit) {
+      const { iid, edit } = a.edit;
+      d.edits[iid] = Object.fromEntries(Object.entries(edit).filter(([, v]) => v !== null));
+      const i = { ...d.items.get(iid), ...d.edits[iid] }; // a field that goes back to what was scanned is not done here
+      d.items.set(iid, i);
+      this.fact({ catalog: { rev: ++d.rev, libs: d.libs, set: [i], del: [] } });
     } else if (a.library) {
       d.libs[a.library.lid] = a.library.library;
       this.fact({ catalog: { rev: ++d.rev, libs: d.libs, set: [], del: [] } });
@@ -240,7 +248,10 @@ export class FakeShip {
     if (!p) return null;
     const block = p.limits?.block ?? [];
     const ok = (i) => p.owner || !(i.labels ?? []).some((l) => block.includes(l));
-    const refs = [...this.data.items.values()].filter(ok).map((i) => `${this.name}:${i.id}`);
+    const own = this.data.items;
+    // as the agent: labels come down from the parents, and what has no parent is left out for the owner too
+    const all = (i) => ok(i) && (!i.parent || (own.has(i.parent) && all(own.get(i.parent))));
+    const refs = [...own.values()].filter(all).map((i) => `${this.name}:${i.id}`);
     for (const [ship, sh] of Object.entries(this.data.shelves)) {
       for (const i of sh.items ?? []) if (ok(i)) refs.push(`${ship}:${i.id}`);
     }
@@ -255,7 +266,7 @@ export class FakeShip {
     const seg = path.slice(0, -5).split('/').filter(Boolean).map(decodeURIComponent);
     switch (seg[0]) {
       case 'state': return send({ ship: this.name, version: 1, rev: d.rev });
-      case 'catalog': return send({ rev: d.rev, libs: d.libs, items: [...d.items.values()], edits: {} });
+      case 'catalog': return send({ rev: d.rev, libs: d.libs, items: [...d.items.values()], edits: d.edits });
       case 'shelves': return send(d.shelves);
       case 'profiles': return send(d.profiles);
       case 'shares': return send(d.shares);

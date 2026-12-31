@@ -247,9 +247,14 @@ export function admin(ctx) {
       genres: strs('genres', 200, 300),
       collections: strs('collections', 30, 300),
     };
+    // The agent puts an edit in the place of the whole old one. So what is not named here is sent again as it was, and
+    // null undoes the edit of a field.
+    // ponytail: this reads the whole catalog, and two saves of one item at once can lose a field. An agent that merges would do neither.
+    const was = (await ctx.ship.scry('/catalog')).edits?.[params.iid] ?? {};
+    for (const k of Object.keys(edit)) if (b[k] === undefined && !(k === 'sort' && b.title !== undefined)) edit[k] = was[k] ?? null;
     // A new title moves the item, unless its place was chosen by hand: "00002 old" becomes "00002 new".
     const [sort, key] = [it.sort ?? '', sortKey(it.title)];
-    if (edit.title && !edit.sort && sort) edit.sort = key && sort.endsWith(key) ? sort.slice(0, -key.length) + sortKey(edit.title) : sort;
+    if (has('title') && !edit.sort && sort) edit.sort = key && sort.endsWith(key) ? sort.slice(0, -key.length) + sortKey(edit.title) : sort;
     await poke(ctx, { edit: { iid: params.iid, edit } });
     return { ok: true };
   };

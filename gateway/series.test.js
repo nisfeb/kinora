@@ -1,0 +1,558 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { ageOf } from './ages.js';
+import { Scanner } from './scan.js';
+import { testDb } from './testdb.js';
+import { until } from './testing/fake-ship.js';
+
+const film = (title, year = '') => createHash('sha256').update(`l\0m|${title}|${year}`).digest('hex').slice(0, 16);
+const NFO = (tag, inner) => `<${tag}>${inner}</${tag}>`;
+
+function setup(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'kseries-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const db = testDb();
+  db.prepare('INSERT INTO libraries VALUES (?, ?, ?)').run('l', 'Films', 'movie');
+  db.prepare('INSERT INTO paths VALUES (?, ?)').run('l', dir);
+  // sent: what the scanner sent. items: that with the owner's edits, as the agent tells it.
+  const raw = new Map(), items = new Map(), edits = new Map();
+  const show = (iid) => (raw.has(iid) ? items.set(iid, { ...raw.get(iid), ...edits.get(iid) }) : items.delete(iid));
+  const s = {
+    db, items, raw, up: true, blink: 0, pushes: [],
+    edit: (iid, e) => (e ? edits.set(iid, e) : edits.delete(iid), show(iid)),
+    ep: (n) => s.of('episode').find((e) => e.index === n),
+    put(rel, text = 'x') {
+      mkdirSync(dirname(join(dir, rel)), { recursive: true });
+      writeFileSync(join(dir, rel), text);
+    },
+    // as if a gateway from before had sent these films
+    sent: (...ids) => ids.forEach((i) => {
+      db.prepare('INSERT INTO pushed (iid, lid, hash) VALUES (?, ?, ?)').run(i, 'l', 'old');
+      raw.set(i, { id: i, lib: 'l', kind: 'movie', parent: null, title: 'old', rating: null, labels: [] });
+      show(i);
+    }),
+    remove: (rel) => rmSync(join(dir, rel)),
+    lock: (rel, mode) => chmodSync(join(dir, rel), mode),
+    scanner: (over) => new Scanner({
+      ...over, db, soon: 20, keyframes: async () => [0],
+      probe: async () => ({ container: 'avi', duration: 90000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 640, height: 480 }, audio: [], subs: [], chapters: [] }),
+      have: () => (s.up && s.blink-- !== 1 ? (iid) => items.get(iid) ?? null : null),
+      push: async (a) => {
+        if (s.nack) throw new Error('nack');
+        s.pushes.push(a);
+        a.set?.forEach((i) => (raw.set(i.id, i), show(i.id)));
+        a.del?.forEach((i) => (raw.delete(i), show(i)));
+      },
+    }),
+    async scan(errors = 0, scanner = s.scanner()) {
+      const st = await scanner.scan('l');
+      assert.equal(st.errors.length, errors, st.errors.join());
+    },
+    of: (kind) => [...items.values()].filter((i) => i.kind === kind),
+    // "Show/season/episode" of every episode
+    tree: () => s.of('episode').map((e) => {
+      const n = items.get(e.parent);
+      return `${items.get(n.parent).title}/${n.index}/${e.index}`;
+    }).sort(),
+  };
+  return s;
+}
+
+test('a series in a film library is one show, whatever the case of its names', async (t) => {
+  const s = setup(t), top = 'The Odd Lodgers 1964 Complete [DVDRip]-GRP';
+  s.put(`${top}/The Odd Lodgers 1964 season 1/The Odd Lodgers S01E01.avi`);
+  s.put(`${top}/The Odd Lodgers 1964 season 1/The Odd Lodgers S01E02.avi`);
+  s.put(`${top}/The Odd Lodgers 1964 season 2/the odd lodgers s02e23.avi`);
+  s.put(`${top}/poster.jpg`);
+  s.put('Harbor Lights (2001)/Harbor Lights.mkv');
+  await s.scan();
+  assert.deepEqual(s.of('show').map((i) => [i.title, i.year, i.lib]), [['The Odd Lodgers', 1964, 'l']]);
+  assert.deepEqual(s.tree(), ['The Odd Lodgers/1/1', 'The Odd Lodgers/1/2', 'The Odd Lodgers/2/23']);
+  assert.ok([...s.items.values()].every((i) => i.lib === 'l'));
+  assert.deepEqual(s.of('movie').map((i) => i.id), [film('harbor lights', 2001)]);
+  assert.match(s.db.prepare("SELECT path FROM art WHERE iid = ? AND kind = 'poster'").get(s.of('show')[0].id).path, /poster\.jpg$/);
+});
+
+test('seasons with a year each are one show, and the film beside them stays a film', async (t) => {
+  const s = setup(t), top = 'The Reeds by the River - Complete Collection (DVDRip XviD)';
+  s.put(`${top}/The Reeds by the River 1984 - Series 1/The Reeds by the River S01E01 The Weir.avi`);
+  s.put(`${top}/The Reeds by the River 1984 - Series 1/The Reeds by the River S01E02 The Barge.avi`);
+  s.put(`${top}/The Reeds by the River 1985 - Series 2/The Reeds by the River S02E01 The Lock.avi`);
+  s.put(`${top}/The Reeds by the River 1983/The Reeds by the River.avi`);
+  await s.scan();
+  assert.deepEqual(s.of('show').map((i) => [i.title, i.year]), [['The Reeds by the River', 1984]]);
+  assert.deepEqual(s.tree(), ['The Reeds by the River/1/1', 'The Reeds by the River/1/2', 'The Reeds by the River/2/1']);
+  assert.ok(s.of('episode').some((e) => e.title === 'The Weir'));
+  assert.deepEqual(s.of('movie').map((i) => i.id), [film('the reeds by the river', 1983)]);
+});
+
+test('films beside a folder of episodes stay films, and a 16x9 is no episode', async (t) => {
+  const s = setup(t), top = 'Baker and Hound Film Collection';
+  s.put(`${top}/Baker and Hound in A Near Miss.avi`);
+  s.put(`${top}/Baker and Hound in The Wrong Socks 16x9.avi`);
+  s.put(`${top}/Bakers World Of Gadgets/Baker.And.Hounds.World.Of.Gadgets.S01E01.Nature.Calls.HDTV.XviD.avi`);
+  await s.scan();
+  assert.deepEqual(s.of('show').map((i) => i.title), ['Baker And Hounds World Of Gadgets']);
+  assert.deepEqual(s.of('episode').map((i) => i.title), ['Nature Calls']);
+  assert.deepEqual(s.of('movie').map((i) => i.id).sort(), [film('baker and hound in a near miss'), film('baker and hound in the wrong socks 16x9')].sort());
+});
+
+test('two series of one name in folders of their own stay two', async (t) => {
+  const s = setup(t);
+  s.put('Star Barge 1978/Star Barge S01E01.avi');
+  s.put('Star Barge 2004/Star Barge S01E01.avi');
+  await s.scan();
+  assert.deepEqual(s.of('show').map((i) => i.year).sort(), [1978, 2004]);
+});
+
+test('an episode that was sent as a film keeps its id, and so do the marks and edits on it', async (t) => {
+  const s = setup(t);
+  const one = film('lodgers s01e01'), two = film('lodgers s01e02e03');
+  s.sent(one, two);
+  s.put('Lodgers/S1/Lodgers S01E01.avi');
+  s.put('Lodgers/S1/Lodgers S01E02E03.avi');
+  s.put('Lodgers/S1/Lodgers S01E04E05.avi');
+  await s.scan();
+  const ids = () => s.of('episode').map((e) => [e.index, e.id]).sort((a, b) => a[0] - b[0]);
+  const was = ids();
+  assert.deepEqual(was.slice(0, 2), [[1, one], [2, two]]);
+  // The file that was sent is one item still. A second one would lack the owner's edits.
+  assert.deepEqual(was.map((e) => e[0]), [1, 2, 4, 5]);
+  await s.scan();
+  assert.deepEqual(ids(), was);
+});
+
+test('an episode never takes the id of a film that is still there', async (t) => {
+  const s = setup(t), id = film('lodgers', 1984);
+  s.sent(id);
+  s.put('A/Lodgers 1984/Lodgers S01E01.avi'); // was sent under the name of its folder
+  s.put('B/Lodgers (1984).avi');
+  await s.scan();
+  assert.equal(s.items.get(id).kind, 'movie');
+  assert.equal(s.of('episode').length, 1);
+});
+
+test('two episodes that were sent as one film stay two', async (t) => {
+  const s = setup(t), id = film('lodgers', 1984);
+  s.sent(id);
+  s.put('A/Lodgers 1984/Lodgers S01E01.avi');
+  s.put('B/Lodgers 1984/Lodgers S01E02.avi');
+  await s.scan();
+  assert.deepEqual(s.of('episode').map((e) => e.index).sort(), [1, 2]);
+  assert.ok(s.items.has(id));
+});
+
+test('what an NFO said about the films still holds for the episodes and their show', async (t) => {
+  const s = setup(t);
+  for (const n of [1, 2]) s.put(`Gore Hour/Gore Hour S01E0${n}.avi`);
+  s.put('Gore Hour/Gore Hour S01E01.nfo', NFO('movie', '<mpaa>R</mpaa><tag>gore</tag>'));
+  s.put('Gore Hour/Gore Hour S01E02.nfo', NFO('episodedetails', '<title>Two</title>'));
+  s.put('Gore Hour/Gore Hour.mkv');
+  s.put('Gore Hour/movie.nfo', NFO('movie', '<mpaa>R</mpaa><tag>gore</tag>'));
+  await s.scan();
+  const [a, b] = s.of('episode').sort((x, y) => x.index - y.index);
+  assert.deepEqual([a.rating, a.labels, b.title, b.rating, b.labels], ['R', ['gore'], 'Two', 'NR / R', ['gore']]);
+  // or a profile that may see no episode would learn the name of the show
+  for (const up of [...s.of('show'), ...s.of('season')]) assert.deepEqual([up.rating, up.labels], ['R', ['gore']]);
+});
+
+test('a new show waits while a season cannot be read, since its limits are not known', { skip: process.getuid?.() === 0 }, async (t) => {
+  const s = setup(t), ids = [film('gore hour s01e01'), film('gore hour s02e01')];
+  for (const n of [1, 2]) {
+    s.put(`Gore Hour/S${n}/Gore Hour S0${n}E01.avi`);
+    s.put(`Gore Hour/S${n}/Gore Hour S0${n}E01.nfo`, NFO('movie', '<mpaa>R</mpaa><tag>gore</tag>'));
+  }
+  await s.scan();
+  // back to what an older gateway had sent
+  s.db.exec('DELETE FROM pushed');
+  s.items.clear();
+  s.raw.clear();
+  s.sent(...ids);
+  s.lock('Gore Hour/S2', 0);
+  await s.scan(1).finally(() => s.lock('Gore Hour/S2', 0o755));
+  assert.deepEqual([...s.items.values()].map((i) => [i.kind, i.title]), [['movie', 'old'], ['movie', 'old']]);
+  await s.scan();
+  assert.deepEqual(s.tree(), ['Gore Hour/1/1', 'Gore Hour/2/1']);
+  assert.deepEqual(s.of('episode').map((e) => e.id).sort(), ids.sort());
+  assert.deepEqual(s.of('show').map((i) => [i.rating, i.labels]), [['R', ['gore']]]);
+});
+
+// who may see what, as desk/lib/kinora-policy.hoon has it
+function sees(s, { age, unrated = true, block = [], allow = [] }) {
+  const ok = (i) => {
+    let rating = null;
+    const labels = [], line = [];
+    for (let p = i; p; p = p.parent ? s.items.get(p.parent) : null) line.unshift(p);
+    if (line[0].parent) return false;
+    for (const p of line) {
+      labels.push(...p.labels.map((l) => l.toLowerCase()));
+      if (p.rating) rating = !rating || ageOf(p.rating) !== null ? p.rating : `${rating} / ${p.rating}`;
+    }
+    if (block.some((l) => labels.includes(l)) || (allow.length && !allow.some((l) => labels.includes(l)))) return false;
+    if (age === undefined) return true;
+    if (!rating) return unrated;
+    const known = Math.max(0, ...rating.split(' / ').map((r) => ageOf(r) ?? 0));
+    return known <= age && (unrated || ageOf(rating) !== null);
+  };
+  return new Set([...s.items.values()].filter(ok).map((i) => i.id));
+}
+const WHO = [undefined, 5, 13, 18].flatMap((age) => [true, false].flatMap((unrated) => [[], ['a'], ['b'], ['a', 'b']].flatMap((l) => [{ age, unrated, block: l }, { age, unrated, allow: l }])));
+// each item by itself, as a film is
+const asFilms = (s, ids) => ({ items: new Map(ids.map((i) => [i, { ...s.items.get(i), parent: null }])) });
+const poster = (s, i) => s.db.prepare("SELECT path FROM art WHERE iid = ? AND kind = 'poster'").get(i.id)?.path;
+
+test('whoever may see no episode sees no show, whatever the owner edited, and nobody gains an episode', async (t) => {
+  const s = setup(t), own = [{}, { rating: 'R' }, { rating: 'PG' }, { labels: ['a'] }, { labels: ['A', 'b'] }, { labels: ['b'], rating: 'R' }, { rating: 'NR / R' }, { labels: ['a'], rating: 'PG' }];
+  for (const n of ['S01E01', 'S01E02', 'S02E03']) s.put(`Lodgers/Lodgers ${n}.avi`);
+  await s.scan();
+  const ids = s.of('episode').map((e) => e.id);
+  let shows = 0, films = 0;
+  for (const a of own) for (const b of own) for (const c of own) {
+    [a, b, c].forEach((e, i) => s.edit(ids[i], e));
+    await s.scan();
+    s.of('show').length ? shows++ : films++;
+    const alone = asFilms(s, ids);
+    for (const who of WHO) {
+      const got = sees(s, who), said = JSON.stringify([a, b, c, who]);
+      for (const i of s.of('show')) if (got.has(i.id)) assert.ok(ids.some((e) => got.has(e)), said);
+      for (const i of s.of('season')) if (got.has(i.id)) assert.ok(s.of('episode').some((e) => e.parent === i.id && got.has(e.id)), said);
+      const film = sees(alone, who);
+      for (const e of ids) if (got.has(e)) assert.ok(film.has(e), said);
+      if (s.of('show').length) for (const e of ids) if (film.has(e)) assert.ok(got.has(e), `lost ${said}`);
+    }
+  }
+  assert.ok(shows > 100 && films > 20, `${shows} ${films}`);
+  for (const i of ids) assert.deepEqual([s.raw.get(i).rating, s.raw.get(i).labels], [null, []]); // an edit is never sent back
+});
+
+test('what an NFO says of the show makes no episode visible that was not so as a film', async (t) => {
+  const s = setup(t), ids = [1, 2].map((n) => film(`lodgers s01e0${n}`)), kid = { age: 5, unrated: false };
+  s.sent(...ids);
+  s.put('Lodgers/tvshow.nfo', NFO('tvshow', '<title>Lodgers</title><mpaa>TV-G</mpaa><tag>kids</tag>'));
+  for (const n of [1, 2]) s.put(`Lodgers/Lodgers S01E0${n}.avi`);
+  for (let n = 0; n < 2; n++) {
+    await s.scan();
+    assert.equal(s.of('episode').length, 2);
+    assert.equal(sees(s, kid).size, 0);
+    assert.equal(sees(s, { allow: ['kids'] }).size, 0);
+  }
+  // once the episodes say so themselves, they and their show are there
+  for (const i of ids) s.edit(i, { rating: 'TV-G', labels: ['kids'] });
+  await s.scan();
+  assert.equal(sees(s, { ...kid, allow: ['kids'] }).size, 4);
+});
+
+test('with an NFO of the show too, nobody gains an episode or learns of a show with none', async (t) => {
+  const own = [{}, { rating: 'R' }, { rating: 'PG' }, { labels: ['a'] }, { labels: ['A', 'b'] }, { rating: 'NR / R' }, { labels: ['a'], rating: 'PG' }];
+  for (const inner of ['<mpaa>TV-G</mpaa>', '<mpaa>R</mpaa>', '<mpaa>Not Rated</mpaa>', '<tag>a</tag>', '<mpaa>TV-G</mpaa><tag>a</tag><tag>b</tag>']) {
+    const s = setup(t);
+    s.put('Lodgers/tvshow.nfo', NFO('tvshow', `<title>Lodgers</title>${inner}`));
+    for (const n of ['S01E01', 'S01E02', 'S02E03']) s.put(`Lodgers/Lodgers ${n}.avi`);
+    await s.scan();
+    const ids = s.of('episode').map((e) => e.id);
+    let shows = 0;
+    for (const a of own) for (const b of own) for (const c of own) {
+      [a, b, c].forEach((e, i) => s.edit(ids[i], e));
+      await s.scan();
+      shows += s.of('show').some((i) => !i.parent);
+      const alone = asFilms(s, ids);
+      for (const who of WHO) {
+        const got = sees(s, who), said = JSON.stringify([inner, a, b, c, who]), film = sees(alone, who);
+        for (const e of ids) if (got.has(e)) assert.ok(film.has(e), said);
+        for (const i of s.of('show')) if (got.has(i.id)) assert.ok(ids.some((e) => got.has(e)), said);
+        for (const i of s.of('season')) if (got.has(i.id)) assert.ok(s.of('episode').some((e) => e.parent === i.id && got.has(e.id)), said);
+      }
+    }
+    assert.ok(shows > 50, `${inner} ${shows}`);
+  }
+});
+
+test('an extra beside its film is no show, and a series beside a film of its name is one', async (t) => {
+  const s = setup(t);
+  s.put('Heat (1995)/Heat (1995).mkv');
+  s.put('Heat (1995)/Heat S01E02 behind the scenes.mkv');
+  s.put('Rain (1996)/Rain (1996).mkv');
+  s.put('Rain (1996)/Rain (1996) S01E02 behind the scenes.mkv');
+  s.put('Lodgers/Lodgers.mkv');
+  for (const n of [1, 2]) s.put(`Lodgers/Lodgers S01E0${n}.avi`);
+  s.put('Barge/Season 1/Barge S01E01.avi'); // one episode alone, and a film of that name in another folder
+  s.put('Barge/Barge.mkv');
+  await s.scan();
+  assert.deepEqual(s.of('show').map((i) => i.title).sort(), ['Barge', 'Lodgers']);
+  // the ids that they had as films
+  assert.deepEqual(s.of('movie').map((i) => i.id).sort(), [film('heat', 1995), film('heat s01e02 behind the scenes'), film('rain', 1996), film('lodgers'), film('barge')].sort());
+  assert.equal(s.db.prepare('SELECT count(*) AS n FROM file_items WHERE iid = ?').get(film('rain', 1996)).n, 2);
+});
+
+test('an episode beside a film keeps its id when the other one goes and comes back', async (t) => {
+  for (const first of ['episode', 'film']) for (const top of ['Lodgers', 'Lodgers (1984)']) {
+    const s = setup(t), one = `${top}/Lodgers S01E01.avi`, two = `${top}/Lodgers S01E02.avi`;
+    if (first === 'film') s.sent(film('lodgers s01e01'), film('lodgers s01e02'));
+    for (const f of [`${top}/Lodgers.mkv`, one, two]) s.put(f);
+    const iid = () => s.db.prepare("SELECT iid FROM file_items JOIN files ON id = file WHERE path LIKE '%/' || ?").all(one).map((r) => r.iid);
+    const twice = async () => { await s.scan(); await s.scan(); return iid(); };
+    const was = await twice();
+    assert.equal(s.of('episode').length, 2);
+    if (first === 'film') assert.deepEqual(was, [film('lodgers s01e01')]);
+    s.remove(two);
+    assert.deepEqual(await twice(), was, `${first} ${top}, gone`);
+    s.put(two);
+    assert.deepEqual(await twice(), was, `${first} ${top}, back`);
+    assert.equal(s.of('episode').length, 2);
+    assert.equal(s.pushes.flatMap((p) => p.del ?? []).filter((i) => was.includes(i)).length, 0);
+  }
+});
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// the scanner of a gateway that runs on, and how many times it has read the folders and made the items
+async function living(t) {
+  const s = setup(t), sc = s.scanner(), runs = { scans: 0 };
+  sc.on('scan', (st) => { runs.scans += !st.running; });
+  t.after(() => sc.stop());
+  for (const n of [1, 2]) s.put(`Lodgers/Lodgers S01E0${n}.avi`);
+  return { s, sc, runs };
+}
+
+test('an edit of an episode reaches its show soon, once for several, and without a look at the disk', async (t) => {
+  const { s, sc, runs } = await living(t);
+  s.put('Lodgers/tvshow.nfo', NFO('tvshow', '<title>The Lodgers</title>'));
+  await s.scan(0, sc);
+  const ups = () => [...s.of('show'), ...s.of('season')], [a, b] = s.of('episode').map((e) => e.id);
+  sc.recheck();
+  await pause(60);
+  const n = s.pushes.length;
+  assert.ok(poster(s, s.of('show')[0]));
+  s.lock('Lodgers', 0); // nothing can be read there
+  s.edit(a, { labels: ['gore'] });
+  sc.recheck();
+  s.edit(b, { labels: ['gore'] });
+  sc.recheck();
+  await until(() => ups().every((i) => i.labels.length)).finally(() => s.lock('Lodgers', 0o755));
+  assert.deepEqual(ups().map((i) => [i.labels, poster(s, i)]), Array(2).fill([['gore'], undefined]));
+  assert.equal(s.of('show')[0].title, 'The Lodgers');
+  assert.equal(s.pushes.length, n + 1);
+  // what was sent for it, and any other news of the agent, starts nothing
+  for (let i = 0; i < 3; i++) {
+    sc.recheck();
+    await pause(40);
+  }
+  assert.deepEqual([s.pushes.length, runs.scans], [n + 1, 1]);
+});
+
+test('an edit before the first scan of this gateway leads to a scan', async (t) => {
+  const { s, sc, runs } = await living(t);
+  await s.scan();
+  sc.recheck(); // the agent is there
+  s.edit(s.of('episode')[0].id, { labels: ['gore'] });
+  s.edit(s.of('episode')[1].id, { labels: ['gore'] });
+  sc.recheck();
+  await until(() => s.of('show')[0].labels.includes('gore') && runs.scans === 1);
+});
+
+test('limits that could not be sent after an edit are sent at the next news of the agent', async (t) => {
+  const { s, sc } = await living(t);
+  await s.scan(0, sc);
+  for (const e of s.of('episode')) s.edit(e.id, { labels: ['gore'] });
+  s.nack = true;
+  sc.recheck();
+  await pause(60);
+  assert.deepEqual(s.of('show')[0].labels, []);
+  s.nack = false;
+  sc.recheck();
+  await until(() => s.of('show')[0].labels.includes('gore'));
+});
+
+test('a film that a broken scan found is not sent without its NFO by an edit', async (t) => {
+  const { s } = await living(t), st = { broken: false };
+  const sc = s.scanner({ tmdb: { title: () => { if (st.broken) throw new Error('broken'); }, art: () => null, season: () => null, fill: async () => ({}) } });
+  t.after(() => sc.stop());
+  await s.scan(0, sc);
+  s.put('New (2020)/New (2020).mkv');
+  s.put('New (2020)/movie.nfo', NFO('movie', '<mpaa>R</mpaa>'));
+  st.broken = true;
+  await s.scan(1, sc);
+  st.broken = false;
+  s.edit(s.of('episode')[0].id, { labels: ['gore'] });
+  sc.recheck();
+  await until(() => s.items.has(film('new', 2020)));
+  for (const i of s.pushes.flatMap((p) => p.set ?? [])) if (i.id === film('new', 2020)) assert.equal(i.rating, 'R');
+});
+
+test('a show that cannot be made anew opens no episode that lost its limits', { skip: process.getuid?.() === 0 }, async (t) => {
+  for (const [all, one, who] of [[{ labels: ['a'] }, { labels: [] }, { allow: ['a'] }], [{ rating: 'R' }, null, { age: 18, unrated: false }]]) {
+    const s = setup(t);
+    for (const n of ['1/Lodgers S01E01', '1/Lodgers S01E02', '2/Lodgers S02E01']) s.put(`Lodgers/${n}.avi`);
+    await s.scan();
+    const ids = s.of('episode').map((e) => e.id);
+    for (const i of ids) s.edit(i, all);
+    await s.scan();
+    assert.equal(sees(s, who).size, 6);
+    s.edit(ids[0], one);
+    s.lock('Lodgers/2', 0);
+    await s.scan(1).finally(() => s.lock('Lodgers/2', 0o755));
+    assert.ok(!sees(s, who).has(ids[0]), JSON.stringify(who));
+    await s.scan();
+    assert.ok(!sees(s, who).has(ids[0]) && sees(s, who).has(ids[1]));
+  }
+});
+
+test('when the agent was away for a moment in a scan, the series is made anew soon', async (t) => {
+  const { s, sc } = await living(t);
+  await s.scan(0, sc);
+  for (const e of s.of('episode')) s.edit(e.id, { labels: ['gore'] });
+  s.blink = 2;
+  await s.scan(0, sc);
+  assert.deepEqual(s.of('show')[0].labels, []);
+  await until(() => s.of('show')[0].labels.includes('gore')); // nothing else tells of it
+  // away for longer: as soon as it is back
+  for (const e of s.of('episode')) s.edit(e.id, null);
+  s.up = false;
+  await s.scan(0, sc);
+  await pause(60);
+  assert.deepEqual(s.of('show')[0].labels, ['gore']);
+  s.up = true;
+  sc.recheck();
+  await until(() => !s.of('show')[0].labels.length);
+});
+
+test('limits by the owner hold on every scan, and go when the edits go', async (t) => {
+  const s = setup(t), ids = [1, 2].map((n) => film(`lodgers s01e0${n}`));
+  s.sent(...ids);
+  for (const i of ids) s.edit(i, { labels: ['gore'], rating: 'R' });
+  for (const n of [1, 2]) s.put(`Lodgers/Lodgers S01E0${n}.avi`);
+  const ups = () => [...s.of('show'), ...s.of('season')].map((i) => [i.rating, i.labels, poster(s, i) ?? null]);
+  for (let n = 0; n < 3; n++) {
+    await s.scan();
+    assert.deepEqual(ups(), Array(2).fill(['R', ['gore'], null]));
+  }
+  // it was never sent without them
+  for (const i of s.pushes.flatMap((p) => p.set ?? [])) if (i.kind === 'show' || i.kind === 'season') assert.deepEqual([i.rating, i.labels], ['R', ['gore']]);
+  const n = s.pushes.length;
+  await s.scan();
+  assert.equal(s.pushes.length, n);
+  s.edit(ids[1], null);
+  await s.scan();
+  assert.deepEqual(ups().map((u) => u.slice(0, 2)), Array(2).fill([null, []]));
+  for (const u of ups()) assert.match(u[2], /S01E02/); // never a frame of the stricter one
+  s.edit(ids[0], null);
+  await s.scan();
+  assert.deepEqual(ids.map((i) => s.raw.get(i).labels), [[], []]);
+});
+
+test('without the agent nothing of a series is sent, and the films beside it are', async (t) => {
+  const s = setup(t), id = film('lodgers s01e01');
+  s.sent(id);
+  s.edit(id, { labels: ['gore'] });
+  s.put('Lodgers/Lodgers S01E01.avi');
+  s.put('Harbor Lights (2001).avi');
+  s.up = false;
+  await s.scan();
+  assert.deepEqual([...s.items.values()].map((i) => i.title).sort(), ['Harbor Lights', 'old']);
+  s.up = true;
+  await s.scan();
+  assert.deepEqual(s.of('show').map((i) => i.labels), [['gore']]);
+  s.edit(id, null);
+  s.up = false;
+  await s.scan();
+  assert.deepEqual(s.of('show').map((i) => i.labels), [['gore']]);
+  // gone for a moment while the items are made: what was not seen then is not taken for no limits
+  s.up = true;
+  s.blink = 2;
+  const n = s.pushes.length;
+  await s.scan();
+  assert.equal(s.pushes.length, n);
+  await s.scan();
+  assert.deepEqual(s.of('show').map((i) => i.labels), [[]]);
+});
+
+test('files that were versions of one film keep the limits that the owner put on it', async (t) => {
+  const s = setup(t), id = film('lodgers', 1984);
+  s.sent(id);
+  s.edit(id, { labels: ['gore'] });
+  for (const n of [1, 2]) s.put(`Lodgers (1984)/Lodgers - S01E0${n}.avi`); // both had the name of the folder
+  await s.scan();
+  assert.equal(s.ep(1).id, id);
+  assert.deepEqual([s.ep(2).labels, s.of('show')[0].labels], [['gore'], ['gore']]);
+  s.edit(id, null);
+  await s.scan();
+  assert.deepEqual([s.ep(1).labels, s.ep(2).labels, s.of('show')[0].labels], [[], [], []]);
+});
+
+test('a film id from the key of the films still matches, for a film and for an episode', async (t) => {
+  // written out, so that this fails when the key or the way that spellings are joined changes
+  const s = setup(t), ids = [film('howl s harbor', 2001), film('howl s lodgers s01e01'), film('lodgers', 1964)];
+  for (const n of ["Howl's Harbor (2001).avi", 'Howls Harbor (2001).mkv', "Howl's Lodgers S01E01.avi", 'Howls Lodgers S01E01.mkv', 'Lodgers 1964/Lodgers S01E02.avi']) s.put(n);
+  s.sent(...ids);
+  await s.scan();
+  assert.deepEqual(s.of('movie').map((i) => i.id), [ids[0]]);
+  for (const i of ids.slice(1)) assert.equal(s.items.get(i)?.kind, 'episode');
+  assert.deepEqual(s.pushes.flatMap((p) => p.del ?? []), []);
+});
+
+test('limits of the show itself are not lost when its episodes no longer agree', async (t) => {
+  const s = setup(t);
+  for (const n of [1, 2]) s.put(`Lodgers/Lodgers S01E0${n}.avi`);
+  await s.scan();
+  const show = s.of('show')[0].id, eps = s.of('episode').map((e) => e.id), all = { block: [] };
+  s.edit(show, { labels: ['x'] });
+  s.edit(eps[0], { labels: ['a'] });
+  s.edit(eps[1], { labels: ['b'] });
+  for (let n = 0; n < 3; n++) {
+    await s.scan();
+    assert.deepEqual([...sees(s, all)], []);
+    assert.equal(s.of('episode').length, 2); // the owner still has them
+  }
+  s.edit(eps[1], { labels: ['a'] });
+  await s.scan();
+  assert.equal(sees(s, all).size, 4);
+  assert.equal(sees(s, { block: ['x'] }).size, 0);
+  // without limits of its own, the series becomes films, and the limits that the scanner had put on it do not hide it
+  s.edit(show, null);
+  await s.scan();
+  assert.deepEqual(s.of('show')[0].labels, ['a']);
+  s.edit(eps[1], { labels: ['b'] });
+  await s.scan();
+  assert.deepEqual([s.of('show').length, s.of('movie').length], [0, 2]);
+  assert.deepEqual([...sees(s, { block: ['a'] })], [eps[1]]);
+});
+
+test('a new episode is hidden until the agent has told of it', async (t) => {
+  const s = setup(t);
+  s.put('Lodgers/tvshow.nfo', NFO('tvshow', '<title>Lodgers</title><mpaa>R</mpaa>'));
+  s.put('Lodgers/Lodgers S01E01.avi');
+  await s.scan();
+  s.put('Lodgers/Lodgers S01E02.avi');
+  await s.scan();
+  const n = s.pushes.flatMap((p) => p.set ?? []).filter((i) => i.index === 2);
+  assert.equal(n.length, 2);
+  assert.ok(!s.items.has(n[0].parent));
+  assert.equal(n[1].parent, s.of('season')[0].id);
+  assert.ok(!sees(s, { age: 13 }).size);
+});
+
+test('a show that cannot be made anew is hidden when its episodes got stricter', async (t) => {
+  const s = setup(t);
+  for (const n of ['1/Lodgers S01E01', '1/Lodgers S01E02', '2/Lodgers S02E01', '2/Lodgers S02E02']) s.put(`Lodgers/${n}.avi`);
+  await s.scan();
+  const eps = s.of('episode'), frame = poster(s, s.of('show')[0]), all = { block: [] };
+  s.lock('Lodgers/2', 0);
+  // the frame goes when its episode gets a limit
+  const of = eps.find((e) => frame.includes(`S0${s.items.get(e.parent).index}E0${e.index}`));
+  s.edit(of.id, { labels: ['gore'] });
+  await s.scan(1).finally(() => s.lock('Lodgers/2', 0o755));
+  assert.equal(poster(s, s.of('show')[0]), undefined);
+  assert.ok(sees(s, all).has(s.of('show')[0].id));
+  for (const e of eps) s.edit(e.id, { labels: ['gore'] });
+  for (let n = 0; n < 2; n++) {
+    s.lock('Lodgers/2', 0);
+    await s.scan(1).finally(() => s.lock('Lodgers/2', 0o755));
+    assert.ok(![...s.of('show'), ...s.of('season')].some((i) => sees(s, { block: ['gore'] }).has(i.id)));
+  }
+  await s.scan();
+  assert.equal(sees(s, all).size, 7);
+  assert.equal(sees(s, { block: ['gore'] }).size, 0);
+});

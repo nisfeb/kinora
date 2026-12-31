@@ -6,6 +6,7 @@ import * as fsp from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileTitle, isPromo, looseTitle, parseName, showTitle, skipDir, titleYear } from './names.js';
 import { cert, parseNfo } from './nfo.js';
+import { episodesIn, limitsKey, settle } from './series.js';
 
 const VIDEO = new Set(['.mkv', '.mp4', '.m4v', '.avi', '.mov', '.wmv', '.ts', '.m2ts', '.mpg', '.mpeg', '.webm', '.flv', '.ogv']);
 const AUDIO = new Set(['.mp3', '.m4a', '.aac', '.flac', '.ogg', '.oga', '.opus', '.wav', '.aiff', '.aif', '.wma', '.m4b']);
@@ -318,12 +319,15 @@ export class Scanner extends EventEmitter {
   #fs;
   #have;
   #tmdb;
+  #series = new Map(); // film library: { seen, again, roots, dirs, failed }, to make its series anew without its disk
+  #soon;
+  #timer = null;
   #hung = new Set(); // folders whose disk has not answered yet
 
   // probe and keyframes default to gateway/media. push({set, del, library}) sends to the agent.
   // have(lid) says what the agent has: null when that is not known, false for no such library,
-  // else a has(iid).
-  constructor({ db, push, have = () => null, probe, keyframes, probes = 4, limit = SLOW, fs = fsp, tmdb }) {
+  // else a get(iid), which gives the item with the owner's edits. That is never sent back: an edit would become permanent.
+  constructor({ db, push, have = () => null, probe, keyframes, probes = 4, limit = SLOW, soon = 2000, fs = fsp, tmdb }) {
     super();
     this.#db = db;
     this.#push = push;
@@ -334,6 +338,7 @@ export class Scanner extends EventEmitter {
     this.#keyframes = keyframes ?? ((p, i, sig) => import('./media/keyframes.js').then((m) => m.keyframes(p, i, sig)));
     this.#probes = probes;
     this.#limit = limit;
+    this.#soon = soon;
   }
 
   status() {
@@ -354,9 +359,48 @@ export class Scanner extends EventEmitter {
     return p;
   }
 
+  // To be called when the agent has news. The show and the poster of a series among films follow from the limits of its
+  // episodes, so an edit of one makes the series anew. All edits until then, or during a scan, need one run.
+  recheck() {
+    if (this.#timer || this.#ctl.signal.aborted) return;
+    const lids = this.#db.prepare("SELECT lid FROM libraries WHERE kind = 'movie'").all().map((r) => r.lid);
+    if (lids.filter((lid) => this.#stale(lid)).length) this.#later();
+  }
+
+  #later() {
+    this.#timer ??= setTimeout(() => {
+      this.#timer = null;
+      for (const lid of this.#series.keys()) this.#chain = this.#chain.then(() => this.#redo(lid)).catch((e) => this.#err(`${lid}: ${short(e)}`));
+    }, this.#soon).unref();
+  }
+
+  #stale(lid) {
+    const get = this.#have(lid), s = this.#series.get(lid);
+    if (!get) return false;
+    if (s) return s.again || [...s.seen].some(([iid, k]) => limitsKey(get(iid)) !== k);
+    // not scanned since the gateway started: what the agent has now is what later edits are compared with
+    const eps = this.#db.prepare('SELECT iid FROM pushed WHERE lid = ?').all(lid).filter((r) => get(r.iid)?.kind === 'episode');
+    this.#series.set(lid, { seen: new Map(eps.map((r) => [r.iid, limitsKey(get(r.iid))])) });
+    return false;
+  }
+
+  async #redo(lid) {
+    if (this.#ctl.signal.aborted || !this.#stale(lid)) return; // a scan came first
+    const s = this.#series.get(lid);
+    if (!s.dirs) return void this.scan(lid);
+    const lib = this.#db.prepare('SELECT name, kind FROM libraries WHERE lid = ?').get(lid);
+    if (!lib) return void this.#series.delete(lid);
+    await this.#send(lid, lib, s.roots, this.#rows(lid), s.dirs, s.failed);
+  }
+
+  #rows(lid) {
+    return this.#db.prepare('SELECT id, path, size, mtime, seen, info FROM files WHERE lid = ? AND error IS NULL ORDER BY path').all(lid);
+  }
+
   // Ends the running scan and refuses new ones.
   async stop() {
     this.#ctl.abort();
+    clearTimeout(this.#timer);
     let t; // a disk that does not answer must not keep the gateway from ending
     await Promise.race([this.#chain, new Promise((r) => (t = setTimeout(r, 5000)))]);
     clearTimeout(t);
@@ -451,10 +495,14 @@ export class Scanner extends EventEmitter {
     const files = [];
     const dirs = new Map();
     dirs.bad = []; // NFO files that could not be read: what they say stays as it was
+    const read = new Map(); // each is read once, since items are made more than once from what was found
     dirs.nfo = async (p) => {
+      if (read.has(p)) return read.get(p);
       const root = roots.find((r) => p.startsWith(r + sep));
       try {
-        return await this.#io(root, () => readNfo(p, (why) => this.#err(`${p.slice(root.length + 1)}: ${why}`)));
+        const n = await this.#io(root, () => readNfo(p, (why) => this.#err(`${p.slice(root.length + 1)}: ${why}`)));
+        read.set(p, n);
+        return n;
       } catch (e) {
         if (e.hung || sig.aborted) throw e;
         this.#err(`${p.slice(root.length + 1)}: ${short(e)}`);
@@ -481,6 +529,7 @@ export class Scanner extends EventEmitter {
     if (!files.length && old.size) return this.#err(`${lid}: no files found but there were some, library kept as it was`);
 
     // 2. Probe what is new or changed.
+    delete this.#series.get(lid)?.dirs; // it does not list the files that come now, should this scan break off
     this.#st.seen = 0;
     this.#st.total = files.length;
     const ups = [];
@@ -573,7 +622,7 @@ export class Scanner extends EventEmitter {
     db.prepare('DELETE FROM settings WHERE key = ?').run(mark);
 
     // 4. Make items, and send the ones that changed.
-    const rows = db.prepare('SELECT id, path, size, mtime, seen, info FROM files WHERE lid = ? AND error IS NULL ORDER BY path').all(lid);
+    const rows = this.#rows(lid);
     const wants = await this.#send(lid, lib, roots, rows, dirs, failed);
     if (!this.#tmdb || lib.kind === 'music') return;
     // 5. Films are there at once. What TMDB knows about them comes after.
@@ -584,7 +633,7 @@ export class Scanner extends EventEmitter {
   }
 
   // Makes the items of a library and sends the ones that changed. Gives the titles to look up.
-  async #send(lid, lib, roots, rows, dirs, failed) {
+  async #send(lid, lib, roots, rows, dirs, failed, turn = 0) {
     const db = this.#db;
     // A title keeps the date it first came with, so a better copy does not make it new, and neither does a disk that was
     // not mounted for a while. One that was gone for half a year may be new again.
@@ -592,7 +641,13 @@ export class Scanner extends EventEmitter {
     const dates = new Map(db.prepare('SELECT iid, at FROM added WHERE lid = ?').all(lid).map((r) => [r.iid, r.at]));
     const since = (iid, at) => Math.min(at, dates.get(iid) ?? at);
     const prev = new Map(db.prepare('SELECT iid, hash FROM pushed WHERE lid = ?').all(lid).map((r) => [r.iid, r.hash]));
-    const { items, art, links, wants } = await this.#build(lid, lib.kind, roots, rows, dirs, since, prev);
+    let down = false; // also when it was so for a moment only, since limits were not seen then
+    const now = (iid) => {
+      const get = this.#have(lid);
+      down ||= get === null;
+      return (get && get(iid)) || null;
+    };
+    const { items, art, links, wants } = await this.#build(lid, lib.kind, roots, rows, dirs, since, prev, now);
     this.#still(lid);
     // What lies in a folder that could not be read stays as it was, and so do its season and
     // show: made now, it would have no NFO, so no rating.
@@ -601,12 +656,25 @@ export class Scanner extends EventEmitter {
       const up = new Map(items.map((i) => [i.id, i.parent]));
       const paths = new Map(rows.map((r) => [r.id, r.path]));
       for (const [file, iid] of links) if (under(paths.get(file), failed) || dirs.bad.some((n) => nfoHolds(n, paths.get(file)))) for (let i = iid; i && !kept.has(i); i = up.get(i)) kept.add(i);
+      // a show that was never sent waits as a whole, since an episode without its parent is seen by nobody
+      for (const i of items) if (i.parent && kept.has(i.parent) && !prev.has(i.parent)) kept.add(i.id);
     }
+    // an agent that was installed anew has lost what was sent before
+    const have = this.#have(lid);
+    const digest = (i) => sha(JSON.stringify(i));
+    const bare = [];
+    const seen = new Map(), series = lib.kind === 'movie' && items.some((i) => i.kind === 'show');
+    const wait = series ? settle({ items, art, kept, prev, digest, now, down: down || have === null, bare, seen }) : [];
+    const again = series && (down || have === null);
+    if (lib.kind === 'movie') this.#series.set(lid, { seen, again, ...(series && { roots, dirs, failed }) });
+    if (again) this.#later(); // the agent may be back by now, and then nothing else tells of it
+    const before = new Map(wait.map((iid) => [iid, now(iid)]));
     this.#tx(() => {
       const da = db.prepare('DELETE FROM art WHERE iid = ?');
       for (const iid of prev.keys()) if (!kept.has(iid)) da.run(iid);
       const ia = db.prepare('INSERT OR REPLACE INTO art (iid, kind, tag, path) VALUES (?, ?, ?, ?)');
       art.forEach((a) => kept.has(a[0]) || ia.run(...a));
+      for (const b of bare) db.prepare("DELETE FROM art WHERE iid = ? AND kind = 'poster' AND path = ?").run(...b);
       db.prepare('DELETE FROM file_items WHERE file IN (SELECT id FROM files WHERE lid = ?)').run(lid);
       const il = db.prepare('INSERT OR IGNORE INTO file_items (file, iid) VALUES (?, ?)');
       links.forEach((l) => il.run(...l));
@@ -616,9 +684,7 @@ export class Scanner extends EventEmitter {
       const went = db.prepare('UPDATE added SET gone = ? WHERE iid = ? AND gone IS NULL');
       for (const iid of prev.keys()) if (!ids.has(iid)) went.run(Date.now(), iid);
     });
-    const hash = new Map(items.map((i) => [i.id, sha(JSON.stringify(i))]));
-    // an agent that was installed anew has lost what was sent before
-    const have = this.#have(lid);
+    const hash = new Map(items.map((i) => [i.id, digest(i)]));
     const set = items.filter((i) => !kept.has(i.id) && (prev.get(i.id) !== hash.get(i.id) || (have !== null && !(have && have(i.id)))));
     const del = [...prev.keys()].filter((k) => !hash.has(k));
     try {
@@ -639,11 +705,24 @@ export class Scanner extends EventEmitter {
       }
     } catch (e) {
       this.#err(`push: ${short(e)}`); // pushed was not updated for what failed, so the next scan sends it again
+      if (series) this.#series.get(lid).again = true;
+      return wants;
     }
+    if (turn < 3 && wait.length && (await this.#seen(lid, before))) return this.#send(lid, lib, roots, rows, dirs, failed, turn + 1);
     return wants;
   }
 
-  async #build(lid, kind, roots, rows, dirs, since, known) {
+  // Whether the agent tells of all these items anew, after they were sent. before: what it had until then.
+  async #seen(lid, before) {
+    for (let n = 0; n < 200 && !this.#ctl.signal.aborted; n++) {
+      const have = this.#have(lid);
+      if (have && [...before].every(([iid, was]) => have(iid) && have(iid) !== was)) return true;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return false; // the next scan goes on from here
+  }
+
+  async #build(lid, kind, roots, rows, dirs, since, known, now) {
     if (kind === 'music') return buildMusic(lid, roots, rows, dirs, since, known);
     const id = ider(lid, known);
     const recs = new Map();
@@ -674,24 +753,49 @@ export class Scanner extends EventEmitter {
     for (const f of files) f.p = parseName(f.path.slice(f.root.length + 1).split(sep).join('/'), kind, titles.get(f.dir)?.size > 1);
     const named = files.filter((f) => f.p);
     const as = kind === 'movie' ? sameFilms(named) : sameShows(named);
+    const showId = (p, q) => `${q(p.show)}|${p.year ?? ''}`;
+    const epId = (p, n, base) => {
+      const key = (q) => `e|${showId(p, q)}|${p.season}|${n != null ? `e${n}` : p.aired ? `d${p.aired}` : `t${q(p.title || base)}`}`;
+      return id(key(nk), key(nkOld));
+    };
+    const series = kind === 'movie' ? episodesIn(named, (e) => known.has(epId(e, e.eps[0]))) : new Map();
+    // films first, so that no episode takes the id of one
+    if (series.size) named.sort((a, b) => series.has(a) - series.has(b));
     for (const f of named) {
       const one = as.get(kind === 'movie' ? filmKey(f.p) : showKey(f.p));
-      const p = !one ? f.p : kind === 'movie' ? { ...f.p, title: one.title, year: one.year } : { ...f.p, show: one.title, year: one.year };
+      let p = !one ? f.p : kind === 'movie' ? { ...f.p, title: one.title, year: one.year } : { ...f.p, show: one.title, year: one.year };
       let leafs;
+      let was = null; // the id that an episode had, or would have, as a film
       if (p.type === 'movie') {
-        const mk = (q) => `m|${q(p.title)}|${p.year ?? ''}`;
-        leafs = [get(id(mk(nk), mk(nkOld)), { kind: 'movie', names: { title: p.title, year: p.year } })];
-        add(films, f.dir, leafs[0]);
-      } else {
-        const sk = (q) => `${q(p.show)}|${p.year ?? ''}`;
+        const { title, year } = p;
+        const mk = (q) => `m|${q(title)}|${year ?? ''}`;
+        const iid = id(mk(nk), mk(nkOld));
+        add(films, f.dir, iid);
+        if (series.has(f)) {
+          was = iid;
+          p = series.get(f);
+        } else leafs = [get(iid, { kind: 'movie', names: { title, year } })];
+      }
+      if (!leafs) {
+        const sk = (q) => showId(p, q);
         const show = get(id(`s|${sk(nk)}`, `s|${sk(nkOld)}`), { kind: 'show', added: 0, names: { title: p.show, year: p.year }, dirs: new Set() });
         if (p.top) show.dirs.add(join(f.root, p.top));
         const season = get(id(`n|${sk(nk)}|${p.season}`, `n|${sk(nkOld)}|${p.season}`), { kind: 'season', index: p.season, added: 0, names: { title: p.season === 0 ? 'Specials' : `Season ${p.season}` }, up: show });
-        const eps = p.eps.length ? p.eps : [null];
+        let eps = p.eps.length ? p.eps : [null];
+        const eid = (n) => epId(p, n, f.base);
+        // An episode that was sent as a film keeps that id, and with it the marks, the lists and the owner's edits.
+        // The whole file stays that one item: a second one would be without the limits that the owner put on it.
+        // ponytail: another copy with another name is a second item, for the same reason.
+        const first = was && recs.get(was);
+        const sent = was && known.has(was);
+        const keep = sent && !known.has(eid(eps[0])) && (!first || (first.up === season && first.index === eps[0]));
+        if (keep && eps.length > 1) {
+          p = { ...p, title: p.title || `Episodes ${eps[0]}-${eps.at(-1)}` };
+          eps = eps.slice(0, 1);
+        }
         leafs = eps.map((n) => {
-          const key = (q) => (n != null ? `e${n}` : p.aired ? `d${p.aired}` : `t${q(p.title || f.base)}`);
           const title = p.title || (n != null ? `Episode ${n}` : f.base);
-          return get(id(`e|${sk(nk)}|${p.season}|${key(nk)}`, `e|${sk(nkOld)}|${p.season}|${key(nkOld)}`), { kind: 'episode', index: n, names: { title, aired: p.aired }, up: season });
+          return get(keep ? was : eid(n), { kind: 'episode', index: n, names: { title, aired: p.aired }, up: season, like: sent && !keep ? was : null });
         });
       }
       for (const l of leafs) {
@@ -752,6 +856,15 @@ export class Scanner extends EventEmitter {
           r.art.backdrop ??= sidecar(f.dir, [`${f.base}-fanart`, `${f.base}-backdrop`, ...(own ? ['fanart', 'backdrop', 'background'] : [])]);
         } else {
           nfos.push(await nfoAt(f.dir, `${f.base}.nfo`, 'episode'));
+          if (kind === 'movie') {
+            // what held for the file as a film holds for it as an episode
+            const own = await nfoAt(f.dir, `${f.base}.nfo`, 'movie');
+            const all = own || f.dir === f.root ? null : await nfoAt(f.dir, 'movie.nfo', 'movie');
+            nfos.push(own ?? (all && { rating: all.rating && `NR / ${all.rating}`, labels: all.labels }));
+            // it was a version of this film, so what the owner put on that one held for it too
+            const like = r.like && now(r.like);
+            if (like) nfos.push({ rating: like.rating, labels: like.labels ?? [] });
+          }
           r.art.thumb ??= sidecar(f.dir, [`${f.base}-thumb`, f.base]);
         }
         tag ??= tagsOf(f.info);
@@ -771,10 +884,11 @@ export class Scanner extends EventEmitter {
       if (!f0.info.picture) r.art[k] ??= web(r.web, k, k === 'poster' ? 'w780' : 'w300');
       r.art[k] ??= { tag: sha(`auto:${f0.path}|${f0.size}|${f0.mtime}`).slice(0, 12), path: `auto:${f0.path}` };
       for (const key of Object.keys(r.art)) if (!r.art[key]) delete r.art[key];
+      const lim = kind === 'movie' ? now(r.iid) ?? { rating: '?' } : nfo; // with the owner's edits, for a series among films
       for (let a = r.up; a; a = a.up) {
         a.added = Math.max(a.added, r.added);
         // its frame may be the show's poster, so it must not be of one that is stricter than the show
-        if (!nfo?.rating && !nfo?.labels?.length) a.first ??= r.art.thumb;
+        if (!lim?.rating && !lim?.labels?.length) a.first ??= r.art.thumb;
       }
       r.meta = [nfo, tag];
     }
