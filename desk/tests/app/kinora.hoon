@@ -542,25 +542,45 @@
     ==
   =^  l  w  (go w fed t0 [%edit 'a1' e (sy ~['title' 'year' 'summary' 'labels' 'clear'])])
   =^  l  w  (go w fed t0 [%tag ~['a1'] (sy ~['Heist']) ~])
+  =^  l  w  (go w fed t0 [%art 'a1' %poster `'abcdef123456'])
   =/  scan
     |=  [t=@t y=@ud r=@t l=@t]
     ^-  item:sur
     =/  i  (mk 'a1' `r)
-    i(title t, year `y, summary t, labels (sy ~[l]))
+    i(title t, year `y, summary t, labels (sy ~[l]), studio t, tagline t)
   =/  open=limits:sur  lim
   =^  l  w  (go w fed t0 [%share pel open(unrated %.y) %.n])
+  =/  see
+    |=  w=world
+    (~(got by items:(~(got by shelves:(sav w pel)) fed)) 'a1')
   =^  l  w  (go w fed t0 [%items ~[(scan 'Scanned 2' 2.001 'R' 'Scanned')] ~])
+  =/  two  (see w)
   =^  l  w  (go w fed t0 [%items ~[(scan 'Scanned 3' 2.002 'NC-17' 'Third')] ~])
-  =/  s  (~(got by shelves:(sav w pel)) fed)
-  =/  i  (~(got by items.s) 'a1')
+  =/  i  (see w)
   =/  k  (~(got by edits:(sav w fed)) 'a1')
+  ::  one field goes back to what the scan found, and the others stay
+  =^  l  w  (go w fed t0 [%edit 'a1' e(year ~) (sy ~['year'])])
+  =/  back  (see w)
+  =/  kb  (~(got by edits:(sav w fed)) 'a1')
   ;:  weld
+    (ok %title-2 =('Mine' title.two))
+    (ok %year-2 =(`1.999 year.two))
+    (ok %studio-follows-scan-2 =('Scanned 2' studio.two))
     (ok %title =('Mine' title.i))
     (ok %year =(`1.999 year.i))
     (ok %summary =('My summary' summary.i))
     (ok %rating =(~ rating.i))
     (ok %labels =((sy ~['Mine' 'Heist']) labels.i))
+    (ok %studio-follows-scan =('Scanned 3' studio.i))
+    (ok %custom-poster-kept =(`'abcdef123456' (~(get by art.i) 'poster')))
+    (ok %tagline-follows-scan =('Scanned 3' tagline.i))
     (ok %edit-kept &(=(`'Mine' title.k) =((sy ~['Heist']) tags.k) =((sy ~[%rating]) clear.k)))
+    (ok %undone-year-is-the-newest-scan =(`2.002 year.back))
+    (ok %undone-keeps-title =('Mine' title.back))
+    (ok %undone-keeps-summary =('My summary' summary.back))
+    (ok %undone-keeps-rating =(~ rating.back))
+    (ok %undone-keeps-labels =((sy ~['Mine' 'Heist']) labels.back))
+    (ok %undone-edit-has-no-year &(?=(~ year.kb) =(`'Mine' title.kb)))
   ==
 ::  the scry that says who sees more judges the same pokes and stores nothing
 ::
