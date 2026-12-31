@@ -182,6 +182,8 @@ A **lot** is one blob to pull: `{"root":"<64 hex>","len":123,"grant":"<32 hex>",
 
 ## 5. Client to gateway
 
+A route or a field marked "Not built yet" is agreed, but no code of the gateway serves it. The lane in the mark adds it and takes the mark away. The lanes are in section 12 of `docs/FEATURES.md`.
+
 JSON over HTTP on the gateway's own port. The session is an `HttpOnly; SameSite=Strict` cookie named `kinora`. Every request other than GET needs the header `X-Kinora: 1`. Errors are `{"error":"<reason>","message":"<plain words>"}` with 400, 401, 403, 404, 409, 429 or 503. An item that the profile may not see is always 404 `missing`, the same as one that does not exist.
 
 ### Signing in
@@ -205,15 +207,15 @@ Owner powers need both an owner's device and an owner profile. A managed profile
 |---|---|
 | `GET /api/home` | `{"rows":[{"id","title","kind":"continue"\|"next"\|"recent"\|"friend"\|"later","items":[Card]}]}`. The row `recent-music`, "Recently added music", has albums, and a friend's albums go into that friend's row |
 | `GET /api/libraries` | `[{"ref":"~fed:movies","name","kind","from","count"}]`. `count` of a music library counts its artists |
-| `GET /api/items?lib=&kind=&genre=&label=&collection=&year=&unwatched=1&sort=title\|added\|year\|rating\|duration&dir=&offset=&limit=` | `{"total","items":[Card],"genres":[..],"years":[..],"collections":[..],"labels":[..]}`. Without `lib` or `kind` it lists films and shows only. With a music `lib` it lists artists. `kind` is one of `movie`, `show`, `artist`, `album` or `track`. `folder=<fid>` lists the titles of a folder, and `deep=1` adds those of the folders inside. `label` can be given several times and all must match. `labels` in the answer has only labels of visible titles. Albums sort by year and then title by default |
+| `GET /api/items?lib=&kind=&genre=&label=&collection=&year=&unwatched=1&sort=title\|added\|year\|rating\|duration&dir=&offset=&limit=` | `{"total","items":[Card],"genres":[..],"years":[..],"collections":[..],"labels":[..]}`. Without `lib` or `kind` it lists films and shows only. With a music `lib` it lists artists. `kind` is one of `movie`, `show`, `artist`, `album` or `track`. Albums sort by year and then title by default. **Not built yet: the "TMDB, related and people" lane.** `folder=<fid>` lists the titles of a folder, and `deep=1` adds those of the folders inside. `label` can be given several times and all must match. `labels` in the answer has only labels of visible titles |
 | `GET /api/items/<ref>` | Card, plus `parents` (the show or artist first), `children` (an album's tracks in order), `next` (for an episode the one after it, for a show or a season the one to play, which is the first when all are watched), `related`, and for a movie, episode or track `download`, true when the agent allows a load |
 | `GET /api/search?q=` | `{"items":[Card],"people":[{"name","items":[Card]}]}`. Of equal hits artists come first, then albums, then tracks. The people of tracks are not in `people` |
-| `GET /api/person?name=` | `{"name","items":[Card],"bio","born","died","place","photo"}`. The last five are null when unknown |
-| `GET /api/person/photo/<tag>?w=` | a photo, only of a person in a title that the profile may see |
-| `GET /api/folders` | `[{"fid","name","parent","count","art":[..]}]`, the folders that the profile may see, with up to four posters. `count` has only visible titles |
-| `POST /api/folders` `{"name","parent"}`, `PUT\|DELETE /api/folders/<fid>` | owner only. An unknown folder and a hidden one are both 404 `missing` |
-| `POST /api/folders/<fid>/items` `{"add","del"}` | owner only. Cut into pokes of 200 |
-| `GET\|POST\|DELETE /api/subs/<ref>` | owner only, for titles of our own ship. `GET ?lang=&version=` searches online, `POST {"lang","file","version"}` downloads one, `DELETE` removes one |
+| `GET /api/person?name=` | `{"name","items":[Card],"bio","born","died","place","photo"}`. The last five are null when unknown. **Not built yet: the "TMDB, related and people" lane.** Today the answer has only `name` and `items` |
+| `GET /api/person/photo/<tag>?w=` | **Not built yet: the "TMDB, related and people" lane.** A photo, only of a person in a title that the profile may see |
+| `GET /api/folders` | **Not built yet: the "Folders and groups" lane.** `[{"fid","name","parent","count","art":[..]}]`, the folders that the profile may see, with up to four posters. `count` has only visible titles |
+| `POST /api/folders` `{"name","parent"}`, `PUT\|DELETE /api/folders/<fid>` | **Not built yet: the "Folders and groups" lane.** Owner only. An unknown folder and a hidden one are both 404 `missing` |
+| `POST /api/folders/<fid>/items` `{"add","del"}` | **Not built yet: the "Folders and groups" lane.** Owner only. Cut into pokes of 200 |
+| `GET\|POST\|DELETE /api/subs/<ref>` | **Not built yet: the "Subtitles" lane.** Owner only, for titles of our own ship. `GET ?lang=&version=` searches online, `POST {"lang","file","version"}` downloads one, `DELETE` removes one |
 | `GET /api/art/<ref>/<kind>/<tag>?w=` | the image |
 | `POST /api/watched` `{"refs","done"}`, `POST /api/later` `{"ref","on"}` | |
 | `GET /api/lists`, `PUT /api/lists/<id>`, `DELETE /api/lists/<id>` | playlists with Cards. Items that the profile may not see are left out. |
@@ -245,13 +247,13 @@ Changing quality, audio, version or a burned-in subtitle is a new `POST /api/pla
 | `GET /libraries`, `POST /libraries` `{"name","kind","paths"}`, `PUT\|DELETE /libraries/<lid>` | |
 | `GET /folders?path=` | picker for folders on disk, directories only. The folders of section 1 are at `/api/folders`. `"more"` is true when the folder has more entries than were read |
 | `POST /scan` `{"lid"?}`, `GET /scan` | `{"running","lid","seen","total","errors":[..]}` |
-| `GET /items/<iid>`, `PUT /items/<iid>` | `{"scanned":item,"edit":edit}`, and an edit by the rule of section 2 |
-| `PUT\|DELETE /items/<iid>/art/<kind>` | the owner's picture. The body is the raw picture, JPEG, PNG or WebP of at most 20 MB, and not JSON |
-| `GET /items/<iid>/art/<kind>/choices`, `POST /items/<iid>/art/<kind>/pick` | TMDB's pictures for a title, and choosing one |
-| `GET\|PUT /items/<iid>/match` | search TMDB, and say which entry the title is |
-| `POST /tags` `{"refs","add","del"}` | tag several titles of ours |
-| `GET\|POST /groups`, `PUT\|DELETE /groups/<gid>` | |
-| `GET /access` | who has what in the end, for the warnings in the forms |
+| `GET /items/<iid>`, `PUT /items/<iid>` | `{"scanned":item,"edit":edit}`, and an edit by the rule of section 2. **Not built yet: the "Editing and tags" lane.** Today there is no `GET`, and `PUT` takes only `title`, `sort`, `year`, `rating`, `labels`, `summary`, `genres` and `collections`, and sends all eight each time |
+| `PUT\|DELETE /items/<iid>/art/<kind>` | **Not built yet: the "Artwork" lane.** The owner's picture. The body is the raw picture, JPEG, PNG or WebP of at most 20 MB, and not JSON |
+| `GET /items/<iid>/art/<kind>/choices`, `POST /items/<iid>/art/<kind>/pick` | **Not built yet: the "Artwork" lane.** TMDB's pictures for a title, and choosing one |
+| `GET\|PUT /items/<iid>/match` | **Not built yet: the "TMDB, related and people" lane.** Search TMDB, and say which entry the title is |
+| `POST /tags` `{"refs","add","del"}` | **Not built yet: the "Editing and tags" lane.** Tag several titles of ours |
+| `GET\|POST /groups`, `PUT\|DELETE /groups/<gid>` | **Not built yet: the "Folders and groups" lane.** |
+| `GET /access` | **Not built yet: the "Folders and groups" lane.** Who has what in the end, for the warnings in the forms |
 | `GET\|POST /profiles`, `PUT\|DELETE /profiles/<pid>` | body has `pin`: a string sets it, null clears it, absent leaves it |
 | `GET /shares`, `PUT\|DELETE /shares/<ship>`, `GET /shares/<ship>/preview` | shares that we give. The preview lists a season or an episode only when its show is not visible |
 | `GET /friends`, `POST /friends/<ship>` `{"accept":bool}` | shares that we get |
