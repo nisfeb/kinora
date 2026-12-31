@@ -28,13 +28,15 @@ function Opens({ lines, yes, onYes, onNo }: { lines: string[]; yes: string; onYe
 // Asks what the change would open. `go` runs at once if it opens nothing, or after the owner says yes.
 export function useOpens() {
   const [p, set] = useState<{ lines: string[]; go: () => void; yes: string } | null>(null)
+  const [err, setErr] = useState('')
   return {
     async guard(change: (d: World) => void, go: () => Promise<unknown>, yes: string, refs: string[] = []) {
+      setErr('')
       const w = await loadWorld(refs)
       const lines = gains(w, copy(w, change))
-      if (lines.length) set({ lines, go: () => { set(null); void go() }, yes }); else await go()
+      if (lines.length) set({ lines, go: () => { set(null); go().catch(e => { toast(e.message); setErr(e.message) }) }, yes }); else await go()
     },
-    node: p && <Opens lines={p.lines} yes={p.yes} onYes={p.go} onNo={() => set(null)} />,
+    node: <><Fail err={err} />{p && <Opens lines={p.lines} yes={p.yes} onYes={p.go} onNo={() => set(null)} />}</>,
   }
 }
 
