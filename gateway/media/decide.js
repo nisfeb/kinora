@@ -31,7 +31,7 @@ function audioCopy(a, caps) {
   }
 }
 
-export function decide(info, caps, { height = null, maxHeight = null, audio = null, sub = null, remote = false } = {}) {
+export function decide(info, caps, { height = null, maxHeight = null, audio = null, sub = null, remote = false, encode = false } = {}) {
   const v = info.video;
   if (!v) throw new Error('no video');
   caps = caps ?? {};
@@ -45,7 +45,7 @@ export function decide(info, caps, { height = null, maxHeight = null, audio = nu
   const a = info.audio[n] ?? null;
   const burn = Number.isInteger(sub) && info.subs[sub]?.kind === 'image' ? info.subs[sub] : null;
 
-  const vc = !small && !burn && videoCopy(v, caps);
+  const vc = !encode && !small && !burn && videoCopy(v, caps);
   const ac = !!a && audioCopy(a, caps);
   const limit = Math.min(hard, caps.maxHeight || Infinity);
   const out = { video: vc ? 'copy' : 'transcode', audio: a && { n, copy: ac }, height: !vc && limit < v.height ? Math.floor(limit / 2) * 2 : null, burn };

@@ -78,10 +78,11 @@ export function local(ctx) {
     try { kf = JSON.parse(r.keyframes ?? 'null'); } catch { /* none */ }
     if (!Array.isArray(kf) || !kf.length) kf = null;
 
-    const d = snd ? sound(info, w.caps, { audio: w.audio, remote }) : decide(info, w.caps, { height: w.height, maxHeight, audio: w.audio, sub: w.sub, remote });
+    const ask = { height: w.height, maxHeight, audio: w.audio, sub: w.sub, remote };
+    let d = snd ? sound(info, w.caps, { audio: w.audio, remote }) : decide(info, w.caps, ask);
     // a part of a copy runs from keyframe to keyframe, and is held in memory
     if (d.video === 'copy' && (!kf || (d.mode !== 'direct' && kf.some((k, i) => (kf[i + 1] ?? probed.video.duration ?? probed.duration) - k > MAX_GOP)))) {
-      if (d.mode !== 'direct') { d.video = 'transcode'; d.mode = 'transcode'; }
+      if (d.mode !== 'direct') d = decide(info, w.caps, { ...ask, encode: true }); // at the size of the screen
       kf = [0];
     }
     if (d.video === 'transcode') d.encoder = ENCODERS[setting('encoder', 'auto')] ?? await (encoder ??= detectEncoder());

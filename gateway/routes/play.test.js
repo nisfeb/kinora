@@ -339,6 +339,9 @@ test('a file with keyframes far apart is transcoded, not held in memory', async 
   const t = await build(mkv);
   t.ctx.db.prepare('UPDATE files SET info = json_set(info, \'$.video.duration\', 90000), keyframes = ?').run('[0,30000,60000]');
   assert.equal((await begin(t)).mode, 'transcode');
+  const small = await local(t.ctx).open(IID, wants({ caps: { ...caps, maxHeight: 90 } }));
+  assert.equal(small.play.video.height, 90, 'made at the size of the screen'); // it copies when it can, so the size was not set
+  small.release();
   t.ctx.db.prepare('UPDATE files SET keyframes = ?').run('[0,18000,36000,54000,72000]');
   assert.equal((await begin(t)).mode, 'remux');
   t.ctx.db.prepare('UPDATE files SET mtime = mtime + 1').run();
