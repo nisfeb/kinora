@@ -164,3 +164,31 @@ test('on a TV the controls, the title and the cues stay inside the safe margin o
   await expect.poll(async () => (await above()).equals(above0)).toBe(false)
   expect((await low()).equals(low0)).toBe(true)
 })
+
+const here = (page: any) => page.evaluate(() => { const e = document.activeElement as HTMLElement; return e === document.body ? 'BODY' : (e.getAttribute('aria-label') || e.textContent || '').trim() })
+
+test('Down from Play on a show page reaches the seasons before the cast (U25)', async ({ page }) => {
+  await tvMode(page)
+  await owner(page)
+  await page.goto('/#/i/' + encodeURIComponent('~fed:kestrel'))
+  await expect(page.locator('.below .person').first()).toBeVisible()
+  await page.locator('.info .actions a.primary').focus()
+  const seen: string[] = []
+  for (let i = 0; i < 4 && !(await page.evaluate(() => !!document.activeElement?.closest('.below'))); i++) {
+    await page.keyboard.press('ArrowDown')
+    seen.push(await page.evaluate(() => document.activeElement?.closest('.person') ? 'cast' : document.activeElement?.closest('.below') ? 'below' : 'info'))
+  }
+  expect(await page.evaluate(() => !!document.activeElement?.closest('.person'))).toBe(false)
+  await expect(page.locator('.below a.card').first()).toBeFocused()
+})
+
+test('Up from Pause reaches the seek bar, not the Back button (U28)', async ({ page }) => {
+  await tvMode(page)
+  await owner(page)
+  await page.goto('/#/play/' + encodeURIComponent('~fed:vesper') + '?at=0')
+  await expect.poll(() => page.evaluate(() => (window as any).__player?.currentTime ?? -1)).toBeGreaterThan(0.5)
+  await page.locator('.buttons .big').focus()
+  await page.keyboard.press('ArrowUp')
+  await expect(page.getByRole('slider', { name: 'Seek' })).toBeFocused()
+})
+

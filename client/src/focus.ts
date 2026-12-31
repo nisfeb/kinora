@@ -42,6 +42,11 @@ function step(dir: string) {
   // The music bar is fixed, so it is near everything. It is reached from the page only when nothing else is in that direction.
   const dock = (e: Element) => !!e.closest('[data-dock]')
   const near = (list: HTMLElement[]) => {
+  // Up and down go to the nearest row first, even if a farther row lines up better.
+  if (dir === 'ArrowUp' || dir === 'ArrowDown') {
+    const row = Math.min(...list.map(e => { const r = e.getBoundingClientRect(); const d = (r.top + r.height / 2 - cy) * (dir === 'ArrowUp' ? -1 : 1); return d < 1 ? Infinity : d }))
+    list = list.filter(e => { const r = e.getBoundingClientRect(); return (r.top + r.height / 2 - cy) * (dir === 'ArrowUp' ? -1 : 1) < row + 100 })
+  }
   let best: HTMLElement | null = null, bestScore = Infinity
   for (const e of list) {
     const r = e.getBoundingClientRect()

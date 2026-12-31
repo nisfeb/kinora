@@ -27,9 +27,11 @@ test('a remote starts a room, reaches Leave, and ends it', async ({ page, reques
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/room=/)
   await expect.poll(() => time(page)).toBeGreaterThan(1)
+  // the intro button sits between the seek bar and the top bar, so it goes first
+  await page.keyboard.press('s')
+  await expect(page.getByRole('button', { name: 'Skip intro' })).toHaveCount(0)
   await page.keyboard.press('ArrowUp')
-  await reach(page, /^Back$/, 'ArrowUp')
-  await reach(page, /^Leave/, 'ArrowRight')
+  await reach(page, /^Leave/, 'ArrowUp')
   await reach(page, /^End for everybody/, 'ArrowRight')
   await page.keyboard.press('Enter')
   await expect(page).not.toHaveURL(/#\/play\//)
@@ -54,8 +56,7 @@ test('a remote joins an invitation from Home, and a member who may not steer is 
   await expect.poll(() => time(page)).toBeGreaterThan(1)
   // steering is off: the arrows reach Leave, and the disabled buttons are passed over
   await page.keyboard.press('ArrowUp')
-  await reach(page, /^Back$/, 'ArrowUp')
-  await reach(page, /^Leave/, 'ArrowRight')
+  await reach(page, /^Leave/, 'ArrowUp')
   await page.keyboard.press('Enter')
   await expect(page).not.toHaveURL(/#\/play\//)
 })
@@ -75,6 +76,12 @@ test('a remote joins from the notice on another screen, and hides one that is no
   const toNotice = async (to: RegExp) => {
     await page.getByRole('searchbox').focus()
     await reach(page, to, 'ArrowDown')
+
+  // from the search box, up to the notice, and left to its Join
+  const toNotice = async () => {
+    await page.getByRole('searchbox').focus()
+    await page.keyboard.press('ArrowUp')
+    await reach(page, /^Join /, 'ArrowLeft')
   }
   await toNotice(/^Hide the invitation from ~bus/)
   await page.keyboard.press('Enter')

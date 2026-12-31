@@ -35,10 +35,9 @@ test('the owner area opens from the menu and its sections are reached by arrows'
   await enter(page, /^Profile$/)
   await enter(page, /^Owner area$/)
   await expect(page.getByRole('heading', { name: 'Libraries' })).toBeVisible()
-  // the section links sit above the page, so the way is: up to the header, left, and down onto a link
+  // the section links sit above the page, so the way is: up onto the row of links, then left
   await page.keyboard.press('ArrowUp')
   await page.keyboard.press('ArrowLeft')
-  await page.keyboard.press('ArrowDown')
   await expect.poll(async () => (await name(page)).id).toBe('Settings')
   await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft')
   await expect.poll(async () => (await name(page)).id).toBe('Devices')
