@@ -204,15 +204,21 @@ async function nfoIn(dirs, dir, name, type) {
   return n?.type === type ? n : null;
 }
 
-// others: the names of the other videos in the folder. A subtitle of a longer name is theirs.
-function subsFor(base, rec, others) {
-  const pre = `${fold(base)}.`;
-  const mine = (rec?.subs ?? []).filter((n) => fold(n).startsWith(pre));
-  // only a folder with subtitles needs the others, so a big folder of films costs nothing
-  const longer = mine.length ? others.map((o) => `${fold(o)}.`).filter((o) => o.length > pre.length && o.startsWith(pre)) : [];
-  return mine.filter((n) => !longer.some((o) => fold(n).startsWith(o))).sort().map((n) => {
+// The subtitles of each video in a folder, by its folded name. One goes to the longest name that it starts with.
+export function subsIn(bases, rec) {
+  const got = new Map(bases.map((b) => [fold(b), []]));
+  for (const n of rec?.subs ?? []) {
+    const f = fold(n);
+    for (let i = f.lastIndexOf('.'); i > 0; i = f.lastIndexOf('.', i - 1)) if (got.get(f.slice(0, i))?.push(n)) break;
+  }
+  return got;
+}
+
+function subsFor(base, names) {
+  const len = base.normalize('NFC').length + 1; // not of the folded name, which can be longer
+  return names.sort().map((n) => {
     const nn = n.normalize('NFC');
-    const words = nn.slice(pre.length, nn.lastIndexOf('.')).split('.');
+    const words = nn.slice(len, nn.lastIndexOf('.')).split('.');
     const tokens = words.map((w) => w.toLowerCase());
     // a code such as en, deu, pt-br or zh-hans. A language name such as English is the title.
     const flag = (t) => ['forced', 'sdh', 'hi', 'cc', 'default'].includes(t);
@@ -501,8 +507,10 @@ export class Scanner extends EventEmitter {
     const todo = [];
     const bases = new Map(); // folder: the names of its videos
     for (const f of files) (bases.get(dirname(f.abs)) ?? bases.set(dirname(f.abs), []).get(dirname(f.abs))).push(basename(f.abs, extname(f.abs)));
+    const subs = new Map([...bases].map(([d, names]) => [d, subsIn(names, dirs.get(d))]));
     for (const f of files) {
-      f.subs = JSON.stringify(subsFor(basename(f.abs, extname(f.abs)), dirs.get(dirname(f.abs)), bases.get(dirname(f.abs))));
+      const base = basename(f.abs, extname(f.abs));
+      f.subs = JSON.stringify(subsFor(base, subs.get(dirname(f.abs)).get(fold(base))));
       const o = old.get(f.abs);
       // a video whose keyframes could not be read is looked at again, or it is transcoded for good
       const info = lib.kind !== 'music' && o?.nokf ? JSON.parse(o.nokf) : null;

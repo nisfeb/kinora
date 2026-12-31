@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync, chmodSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { ageOf } from './ages.js';
-import { Scanner } from './scan.js';
+import { Scanner, subsIn } from './scan.js';
 import { testDb } from './testdb.js';
 
 const info = (extra = {}) => ({
@@ -1339,3 +1339,20 @@ test('F15 a remaster does not take the id of the album with one shared year', as
   assert.ok(s.of('album').some((a) => a.id === al.id && s.kids(a).length === 2), 'the first keeps its id and its two tracks');
 });
 
+
+test('a folder of films with subtitles is read in time that grows with its size', async () => {
+  const names = Array.from({ length: 6000 }, (_, i) => `Film number ${i} (2001)`);
+  const t0 = performance.now();
+  const got = subsIn(names, { subs: names.flatMap((n) => [`${n}.en.srt`, `${n}.fr.srt`]) });
+  assert.ok(performance.now() - t0 < 1500);
+  assert.ok([...got.values()].every((x) => x.length === 2));
+});
+
+test('a subtitle of a film with a Turkish name has its language', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('İstanbul (2010).mkv');
+  s.put('İstanbul (2010).en.srt');
+  await s.scanner.scan('l');
+  assert.equal(JSON.parse(s.db.prepare('SELECT subs FROM files').get().subs)[0].lang, 'en');
+});
