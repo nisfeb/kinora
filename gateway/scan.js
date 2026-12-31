@@ -626,7 +626,7 @@ export class Scanner extends EventEmitter {
     if (this.#ctl.signal.aborted) return;
     const s = this.#series.get(lid);
     if (!this.#stale(lid)) return void ((s?.again || this.#owes.has(lid)) && this.#later(true)); // the ship is away, or a scan came first
-    if (!s.dirs) return void this.scan(lid);
+    if (!s?.dirs) return void this.scan(lid); // no list of its files, or a scan cleared it while this waited
     await this.#shared(lid); // for those that #send leaves as they are
     const lib = this.#db.prepare('SELECT name, kind FROM libraries WHERE lid = ?').get(lid);
     if (!lib) return void this.#series.delete(lid);
