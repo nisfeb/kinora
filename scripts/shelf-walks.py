@@ -16,7 +16,7 @@ AGENT, WALK, EACH = 'desk/app/kinora.hoon', 'desk/tests/app/kinora-walk.hoon', 5
 
 
 def put(text, name, new):
-    text, n = re.subn(rf'^(\+\+  {name} +)[\d.]+', rf'\g<1>{new}', text, flags=re.M)
+    text, n = re.subn(rf'^(\+\+  {name} +)[\d.]+', f'\\g<1>{new:,}'.replace(',', '.'), text, flags=re.M)
     assert n == 1, name
     return text
 
@@ -35,7 +35,7 @@ def main():
     with ThreadPoolExecutor(jobs) as pool:
         for first, (rc, out) in zip(range(1, seeds + 1, EACH), pool.map(part, range(1, seeds + 1, EACH))):
             taken += sum(int(n.replace('.', '')) for n in re.findall(r'walked ([\d.]+)', out))
-            if rc:
+            if rc != 0:  # None is a timeout
                 bad += 1
                 print(f'seeds from {first}:', *(re.findall(r'"(seed \d.*)"', out) or [out[-1500:]]), sep='\n  ', flush=True)
     steps = seeds * int(re.search(r'^\+\+  steps +(\d+)', walk, re.M)[1])
