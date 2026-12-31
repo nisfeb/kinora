@@ -216,10 +216,13 @@ export function Player({ ref0, q, owner }: { ref0: string; q: URLSearchParams; o
     setS(r); setCount(null)
     // `at` was for this opening. After a reload the place comes from the server, or the film would start over.
     if (atParam !== null) history.replaceState(history.state, '', location.hash.replace(/([?&])at=[^&]*&?/, '$1').replace(/[?&]$/, ''))
-    // Another copy numbers its subtitles in its own way, so the one that was on is found by its language.
-    const cur = s?.play.subs.find(t => t.n === mm.subSel)
-    const on = change.sub == null ? (cur?.file ? r.play.subs.find(t => t.file === cur.file && t.lang === cur.lang)?.n ?? null : mm.subSel) : null, lang = change.version != null && s?.play.subs.find(t => t.n === on)?.lang
-    await attach(r, change.version == null ? on : (lang && r.play.subs.find(t => t.kind === 'text' && t.lang === lang)?.n) || null, gen)
+    // The numbers of the tracks change with another copy, and when one from the internet comes or goes. So the one that was on is found again
+    // by its file (from the internet), else in another copy by its language. Number 0 is a track too.
+    const cur = change.sub == null ? s?.play.subs.find(t => t.n === mm.subSel) : undefined
+    const same = cur?.file ? r.play.subs.find(t => t.file === cur.file && t.lang === cur.lang)?.n : undefined
+    const kept = change.version == null ? (cur?.file ? same : change.sub == null ? mm.subSel : null)
+      : same ?? (cur?.lang ? r.play.subs.find(t => t.kind === 'text' && t.lang === cur.lang)?.n : undefined)
+    await attach(r, kept ?? null, gen)
   }
 
   // The controls are inert while a stream opens, which takes the focus from the menu that asked for it.

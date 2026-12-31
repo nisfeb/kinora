@@ -209,3 +209,52 @@ test('a search keeps the form on the page, and the keyboard stays in it', async 
   await expect(lang).toBeFocused()
   await expect(lang).toHaveValue('fr')
 })
+
+// The other copy numbers its subtitles from 0, and has no track from the internet. `subs` is what its play lists.
+async function otherCopy(page: any, subs: object[]) {
+  let n = 0
+  await page.route('**/api/play', async (r: any) => {
+    if (r.request().method() !== 'POST') return r.continue()
+    const res = await r.fetch(), b = await res.json()
+    if (n++) b.play.subs = subs
+    return r.fulfill({ response: res, json: b })
+  })
+  return () => n
+}
+const shownLangs = (page: any) => page.evaluate(() => [...(window as any).__player.querySelectorAll('track')].filter((t: any) => t.track.mode === 'showing').map((t: any) => t.srclang))
+async function toOtherCopy(page: any) {
+  await page.mouse.move(50, 50)
+  await press(page, page.getByRole('button', { name: /^Version/ }))
+  await press(page, page.getByRole('menuitemradio').nth(1))
+}
+
+test('another copy keeps the language of a track from the internet, and a first track numbered 0 is found', async ({ page, csp }) => {
+  await on(page)
+  const ref = '~fed:vesper'
+  const found = (await (await page.request.get('/api/subs/' + encodeURIComponent(ref) + '?lang=en')).json()).results.map((r: any) => r.file)
+  await page.request.post('/api/subs/' + encodeURIComponent(ref), { headers: { 'X-Kinora': '1' }, data: { lang: 'en', file: found[0] } })
+  const opened = await otherCopy(page, [{ n: 0, lang: 'en', title: 'English', forced: false, kind: 'text' }, { n: 1, lang: 'fra', title: 'Francais', forced: false, kind: 'text' }])
+  await page.goto(play(ref))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.mouse.move(50, 50)
+  await press(page, page.getByRole('button', { name: /^Subtitles/ }))
+  await press(page, page.getByRole('menuitemradio', { name: 'EN · file ' + found[0] }))
+  await expect.poll(() => shownLangs(page)).toEqual(['en'])
+  await toOtherCopy(page)
+  await expect.poll(opened).toBe(2)
+  await expect.poll(() => shownLangs(page)).toEqual(['en']) // the first track of the other copy, number 0
+})
+
+test('another copy: a built-in track that is the first one, number 0, is still chosen', async ({ page, csp }) => {
+  await on(page)
+  const opened = await otherCopy(page, [{ n: 0, lang: 'eng', title: 'English', forced: false, kind: 'text' }])
+  await page.goto(play('~fed:vesper'))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.mouse.move(50, 50)
+  await press(page, page.getByRole('button', { name: /^Subtitles/ }))
+  await press(page, page.getByRole('menuitemradio', { name: /English/ }))
+  await expect.poll(() => shownLangs(page)).toEqual(['eng'])
+  await toOtherCopy(page)
+  await expect.poll(opened).toBe(2)
+  await expect.poll(() => shownLangs(page)).toEqual(['eng'])
+})
