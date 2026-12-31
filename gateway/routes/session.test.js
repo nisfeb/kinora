@@ -63,6 +63,7 @@ test('a sign-in that also connects the ship answers with the owner profile', asy
   const { call, fake, ship } = await app(t);
   const scry = ship.scry.bind(ship);
   ship.scry = async (path) => { if (path === '/profiles') await new Promise((r) => setTimeout(r, 400)); return scry(path); };
+  await fake.acked();
   fake.expireSessions();
   fake.killChannels();
   await until(() => ship.state === 'login');

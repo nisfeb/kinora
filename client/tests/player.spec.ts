@@ -150,7 +150,9 @@ test('a stream that always fails to decode ends in a dialog', async ({ page }) =
   await expect(page.getByRole('alertdialog')).toBeVisible()
 })
 
-test('a damaged part of the film ends in a dialog and is not asked for without end', async ({ page }) => {
+for (const slow of [1, 6]) test(`a damaged part of the film ends in a dialog and is not asked for without end (CPU ${slow} times slower)`, async ({ page }) => {
+  // a slow device takes another way: the media source closes, and hls.js opens it again by itself
+  if (slow > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: slow })
   const bad = Buffer.from(fs.readFileSync(path.resolve('mock/media/hls/1.m4s')))
   bad.fill(0, bad.indexOf('mdat') + 8)
   let hits = 0

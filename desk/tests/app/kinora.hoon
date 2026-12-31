@@ -503,7 +503,7 @@
     [t0 %items ~[al(lid 'music', kind %album) tr(lid 'music', kind %track, parent `'al')] ~]
   =/  s0  (~(got by shelves:(sav w pel)) fed)
   =/  e=edit:sur  *edit:sur
-  =^  l  w  (go w fed t0 [%edit 'al' e(rating `'G')])
+  =^  l  w  (go w fed t0 [%edit 'al' e(rating `'G') (sy ~['rating'])])
   =/  s1  (~(got by shelves:(sav w pel)) fed)
   =/  told
     %+  lien  (ups l pel)

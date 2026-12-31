@@ -93,6 +93,13 @@
   ^-  (quip card _this)
   ?.  ?=(%handle-http-request mark)  (on-poke:def mark vase)
   =+  !<([id=@ta req=inbound-request:eyre] vase)
+  ::  Eyre watches under the name that it pokes with. If another ship watches
+  ::  this path, a stranger guessed the id to answer in our name
+  ?:  ?&  !=(src.bowl our.bowl)
+          %+  lien  ~(val by sup.bowl)
+          |=([=ship =path] &(!=(ship src.bowl) =(path /http-response/[id])))
+      ==
+    `this
   =^  cards  state  abet:(take-http:hp id req)
   [cards this]
 ::  Eyre watches for a visitor too, under the visitor's name: a comet for a
@@ -780,13 +787,13 @@
     |=  k=@t
     ^-  json
     =/  all=(list (list @t))  (turn l |=(d=node (texts d k)))
-    (strs:ej (sort ~(tap in (silt `(list @t)`(zing all))) aor))
+    (strs:ej (order:web ~(tap in (silt `(list @t)`(zing all))) aor))
   =/  genres  (facet 'genres')
   =/  collections  (facet 'collections')
   =/  years=json
     :-  %a
     %+  turn
-      %+  sort  ~(tap in (silt (turn l |=(d=node (nat:web (in-node d 'year'))))))
+      %+  order:web  ~(tap in (silt (turn l |=(d=node (nat:web (in-node d 'year'))))))
       gth
     numb:ej
   =?  years  ?=([%a *] years)  a+(skip p.years |=(j=json =(n+'0' j)))

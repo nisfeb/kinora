@@ -38,7 +38,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   // Everything that must outlive a render and that callbacks read.
   const m = useRef({
     sid: '', hls: null as any, pos: 0, held: false, stay: false, opening: false, dur: 0, hide: 0, ticker: 0, seekT: 0, reopens: [] as number[], gen: 0,
-    pick: { height: null, audio: null, sub: null, version: null } as Pick, subSel: null as number | null, thumbs: null as Thumbs | null,
+    pick: { height: null, audio: null, sub: null, version: null } as Pick, subSel: null as number | null, thumbs: null as Thumbs | null, menu: null as HTMLElement | null,
   })
   const { data: card, error: cardError } = useApi<Detail>('/api/items/' + ref0)
   // What the cache held at the start may be old. The place to resume is read from the answer that came after it.
@@ -152,11 +152,12 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
           // hls.js retries these for a long time, so answer at once without waiting for a fatal error.
           if (d.type === Hls.ErrorTypes.NETWORK_ERROR && (code === 404 || code === 410)) return recover()
           if (d.type === Hls.ErrorTypes.NETWORK_ERROR && (code === 401 || code === 403)) return fail('This stream was stopped, or the video is no longer shared.')
-          if (!d.fatal) return
+          // hls.js puts back a media source that closed by itself, without end, and calls that not fatal. So count those too.
+          if (!d.fatal && d.details !== 'mediaSourceRequiresReset') return
           if (d.type === Hls.ErrorTypes.NETWORK_ERROR) {
             if (net++ < 2) h.startLoad()
             else fail('The video stopped loading. Check the connection and try again.')
-          } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && (media = playedFor(el) > 10 ? 1 : media + 1) <= 2) h.recoverMediaError()
+          } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && (media = playedFor(el) > 10 ? 1 : media + 1) <= 2) { if (d.fatal) h.recoverMediaError() }
           else fail('This video cannot be played in this browser.')
         })
         h.loadSource(r.url)
@@ -191,6 +192,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     if (!mm.sid) mm.stay = false
     else if (!mm.held) mm.stay = video.current!.paused
     mm.opening = true
+    mm.menu = document.activeElement?.closest('.menuwrap')?.querySelector<HTMLElement>('.trigger') || mm.menu
     setErr(''); setPhase('wait'); setUi(u => ({ ...u, busy: true }))
     let r: Session
     for (;;) {
@@ -216,6 +218,13 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     const on = change.sub == null ? mm.subSel : null, lang = change.version != null && s?.play.subs.find(t => t.n === on)?.lang
     await attach(r, change.version == null ? on : (lang && r.play.subs.find(t => t.kind === 'text' && t.lang === lang)?.n) || null, gen)
   }
+
+  // The controls are inert while a stream opens, which takes the focus from the menu that asked for it.
+  useEffect(() => {
+    if (phase !== 'ok') return
+    if (document.activeElement === document.body) m.current.menu?.focus()
+    m.current.menu = null
+  }, [phase])
 
   // First open: ask about resuming when there is something to resume.
   const started = useRef(false)
