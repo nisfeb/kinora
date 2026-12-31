@@ -7,8 +7,8 @@ The state of the bug hunt on the branch `fix/swarm`, started 2026-12-30, so that
 | 1. Find | done. 63 agents, then 33 more over the merged fixes (H1 to H24), then a last run over the newest commits (`.git/swarm/find4.js`) |
 | 2. UI and speed | done, 69 findings (U1 to U69) after merging. U1 is S5 |
 | 3. Verify | done |
-| 4. Fix | done but for what the last run finds. Every confirmed finding has a commit, except those under "Still open". Vere: 11 commits on its own `fix/swarm` |
-| 5. Check | gates, all tests and the measurements on the final head |
+| 4. Fix | done. Every confirmed finding has a commit, except those under "Still open". Vere: 11 commits on its own `fix/swarm` |
+| 5. Check | done, see "Checks on the final code" and "Speed after the fixes" |
 
 ## Still open
 
@@ -18,6 +18,32 @@ The state of the bug hunt on the branch `fix/swarm`, started 2026-12-30, so that
 - **F9.** Changing between the two modes starts the library over. It is in KNOWN.md.
 - **F52, withdrawn.** The fix shut out guests (gate m10), so it was taken back. A later round showed that the open watch could hear the answers for the owner (K3). Now such an answer is held back, and only one watch of a stranger stays.
 - **U14, U45, U54.** New features, listed for the owner and not built.
+
+## Checks on the final code
+
+On `2884897`, with the media Vere of the local branch `fix/swarm`. After it came one fix in the client (S8), one change of a test file and this document. The rows marked "last" ran again with them.
+
+| Check | Result |
+|---|---|
+| Client tests | 517 passed, 10 skipped, last |
+| Gateway tests | 495 of 495, last |
+| Hoon tests | 213 of 213, on `2ef4400` (no Hoon changed since) |
+| m1-local | 12 of 12 |
+| m2-remote | 12 of 12 |
+| m3-permissions | 18 of 18 |
+| m4-tracks | 42 of 42 |
+| m5-client | 33 of 33, last |
+| m6-owner | 13 of 13 |
+| m7-hard | 12 of 12 |
+| m7-upgrade | 9 of 9 |
+| m7-hour | 4 of 4, on `2f7ca61`. Memory stayed level, and the event logs grew by 0.5 and 0.8 MB in the hour |
+| m8-readme | 10 of 10 |
+| m9-music | 8 of 8 |
+| m9-skip | 2 of 2 |
+| m9-together | 12 of 12, and three more times on `2ef4400`. It failed once beside other heavy runs |
+| m10-nogateway | 17 of 17, last |
+
+The rounds of finders over the library, playback, client and the rest ended with two rounds in a row that found nothing above low. The Hoon agents had one such round. Their last round did not run, because a safeguard of the model stopped the finder.
 
 ## Speed before any fix
 
@@ -61,6 +87,42 @@ Without the gateway, on a real test ship with a few titles, measured by hand on 
 | converted | 1374 | 406/393/342 |
 | direct, from a friend | 931 | |
 
+## Speed after the fixes
+
+The same runs on `4155ded`, with one or two other test runs on the machine.
+
+| Titles | Screen | First cards | Paint | Library | Title page | Back | Search | Worst frame | >50 ms | Slowest tap | Jump | Copied start/near/far | Converted start/near/far |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 100 | laptop | 116 | 52 | 79 | 48 | 31 | 160 | 17 | 0 | 24 | 0.047 | 300/63/206 | 2180/61/1108 |
+| 100 | laptop slow | 1097 | 576 | 291 | 66 | 85 | 305 | 17 | 0 | 24 | 0.047 | 2868/2170/2166 | 4690/2746/3193 |
+| 100 | phone | 86 | 32 | 69 | 49 | 25 | 154 | 17 | 0 | 32 | 0 | 336/80/189 | 2132/57/1259 |
+| 100 | phone slow | 1064 | 564 | 291 | 63 | 88 | 320 | 17 | 0 | 32 | 0.08 | 2879/2163/2181 | 3751/1317/2115 |
+| 100 | tv | 91 | 44 | 65 | 58 | 40 | 160 | 17 | 0 | 56 | 0.052 | 289/73/222 | 2870/85/1178 |
+| 100 | tv slow | 1097 | 572 | 290 | 70 | 97 | 311 | 17 | 0 | 48 | 0.053 | 2878/2140/2180 | 6765/6022/4781 |
+| 5000 | laptop | 91 | 40 | 77 | 48 | 25 | 174 | 17 | 0 | 32 | 0.047 | 331/47/204 | 2197/54/1034 |
+| 5000 | laptop slow | 1103 | 568 | 293 | 67 | 91 | 342 | 17 | 0 | 24 | 0.047 | 2892/2144/2133 | 4751/2650/3019 |
+| 5000 | phone | 100 | 40 | 88 | 48 | 38 | 175 | 17 | 0 | 32 | 0 | 466/74/220 | 1801/60/878 |
+| 5000 | phone slow | 1128 | 580 | 309 | 71 | 103 | 349 | 17 | 0 | 32 | 0.08 | 2890/2171/2148 | 4042/1430/2186 |
+| 5000 | tv | 105 | 48 | 76 | 53 | 50 | 164 | 17 | 0 | 72 | 0.052 | 375/65/193 | 2502/78/1162 |
+| 5000 | tv slow | 1096 | 564 | 302 | 78 | 92 | 336 | 17 | 0 | 56 | 0.053 | 2896/2162/2149 | 7019/6028/5224 |
+| 20000 | laptop | 104 | 40 | 103 | 48 | 36 | 185 | 17 | 0 | 32 | 0.047 | 488/71/279 | 2682/90/1175 |
+| 20000 | laptop slow | 1055 | 564 | 313 | 99 | 96 | 341 | 17 | 0 | 32 | 0.047 | 2874/2165/2148 | 4785/2641/3089 |
+| 20000 | phone | 110 | 48 | 120 | 48 | 39 | 189 | 17 | 0 | 32 | 0 | 535/78/221 | 2018/40/980 |
+| 20000 | phone slow | 1101 | 576 | 302 | 69 | 114 | 334 | 17 | 0 | 32 | 0.08 | 2948/2146/2133 | 3839/1521/2178 |
+| 20000 | tv | 112 | 48 | 103 | 54 | 39 | 194 | 33 | 0 | 56 | 0.052 | 384/66/225 | 2605/75/1293 |
+| 20000 | tv slow | 1104 | 576 | 289 | 63 | 96 | 333 | 17 | 0 | 56 | 0.053 | 2847/2145/2133 | 6748/6026/4812 |
+
+Against the targets:
+
+- **Taps within 100 ms: met.** The slowest took 72 ms.
+- **Page changes within 300 ms: met on a normal line** (at most 120 ms). On the slow line a title page and Back take at most 114 ms. A library that was not opened before takes 289 to 313 ms there, of which 150 ms is the line itself. It took about 680 ms before.
+- **No scroll frame over 50 ms: met.** The worst took 33 ms.
+- **No layout jumps: met but for one case.** The very first visit of a browser to a Home with no backdrop moves once (0.05 to 0.08). Later visits do not move.
+- **Search:** 0.15 to 0.19 s, and 0.31 to 0.35 s on the slow line. Before it was 0.3 to 0.4 s, and up to 4.4 s.
+- **First load on the slow line:** cards after 1.1 s, before 1.6 s.
+- **Films on a normal line:** a copied film starts in 0.3 to 0.5 s and a far seek takes 0.2 to 0.3 s. Before that was 1.4 to 1.9 s and about 1.1 s on a laptop and a phone. A converted film starts in 1.8 to 2.9 s, about as before.
+- **Slower than before:** on the slow line, a near seek of a copied film on a phone takes 2.2 s and took 1.0 s. The phone now gets the film as it is and no longer a smaller converted one (S1).
+
 ## Findings from the measurements
 
 - **S1, high, reproduced.** The client sends the height of its screen as `caps.maxHeight` (`client/src/caps.ts`), and `decide` (`gateway/media/decide.js`) treats it as a hard limit. A laptop with a screen 900 or 768 pixels high makes the gateway re-encode every 1080p film that it could copy. That costs the owner's CPU, picture quality and time. With only the screen changed from 900 to 1080 pixels, at 100 titles, the first picture came after 391 ms instead of 1,868 ms and a far seek took 162 ms instead of 1,212 ms.
@@ -71,7 +133,7 @@ Without the gateway, on a real test ship with a few titles, measured by hand on 
 
 - **S6, medium.** The gateway sent nothing compressed, so on a slow line a search in 5,000 titles took 3 s and the library page 0.7 s. Lists and the app now go out with gzip.
 - **S7, medium.** The glow at the top of the page, which came with the new theme on `main`, was computed for the whole length of the page. On a TV screen the slowest tap went from 56 to over 100 ms with it, and a scroll had a frame of 83 ms. It is now painted in the top 26 rem only, and every pixel is the same. The test browser has no graphics card, so a real screen may have felt less of it.
-- **Not done.** Posters with a low priority made that search faster still (0.7 s, not 1.2 s). But in each of four runs two or three frames of a scroll took over 50 ms, against none or one without it. A smooth scroll is a target, so the priority stays as it was.
+- **S8, medium.** Posters of a result that had already left the page went on loading. They held the browser's six connections, so the next search waited for them. A TV on the slow line waited 2.5 s, and a TV with 5,000 titles 0.54 s even on a normal line. A picture now stops loading when its card leaves the page, and those searches take 0.35 and 0.17 s. A low priority for posters was tried first and dropped, because it made two or three frames of a scroll take over 50 ms.
 - **Accepted.** The first visit of a browser to a Home with no backdrop at all still moves by the height of the top bar, a score of 0.05 to 0.08. The page keeps room for the large picture, and it learns at that visit that there is none.
 
 ## Claims from the finders
