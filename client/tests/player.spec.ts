@@ -434,6 +434,23 @@ test('another version keeps the language of the subtitle, not its number', async
   await expect.poll(() => page.evaluate(() => [...(window as any).__player.querySelectorAll('track')].filter((t: any) => t.track.mode === 'showing').map((t: any) => t.srclang))).toEqual(['eng'])
 })
 
+test('C takes a burned in subtitle away when it puts a text one on', async ({ page }) => {
+  const bodies: any[] = []
+  page.on('request', r => { if (r.url().endsWith('/api/play') && r.method() === 'POST') bodies.push(r.postDataJSON()) })
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.mouse.move(50, 50)
+  await page.getByRole('button', { name: /^Subtitles/ }).click()
+  const opened = page.waitForResponse(r => r.url().endsWith('/api/play'))
+  await page.getByRole('menuitemradio', { name: /burned in/ }).click()
+  await opened
+  await expect(page.getByRole('button', { name: /^Subtitles/ })).toBeEnabled()
+  await page.waitForTimeout(300)
+  await page.keyboard.press('c')
+  await expect.poll(() => bodies.length).toBe(3)
+  expect(bodies[2].sub).toBeNull()
+})
+
 test('a title that is gone says so and offers no second try', async ({ page }) => {
   await page.goto(play('~fed:nothere'))
   const box = page.getByRole('alertdialog')

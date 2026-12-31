@@ -310,6 +310,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     if (!t.length) return
     const i = t.findIndex(x => x.n === m.current.subSel)
     select(i + 1 < t.length ? t[i + 1].n : i === -1 ? t[0].n : null)
+    if (m.current.pick.sub !== null) open(m.current.pos * 1000, { sub: null }) // the one in the picture goes
   }
 
   // Credits that nothing follows lead to the Up next card, so without a next title there is nothing to offer.
