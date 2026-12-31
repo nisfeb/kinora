@@ -9,6 +9,7 @@ import { ROOT, Gateway, addLibraries, report, sleep, until } from './lib.mjs'
 const FLEET = process.env.FLEET || join(homedir(), 'software/personal/hoon-development/fleet/fleet')
 const fleet = (...a) => execFileSync(FLEET, a, { env: { ...process.env, FLEET_WHO: 'kinora-loop' }, stdio: 'ignore', timeout: 300000 })
 const sh = (cmd, env = {}) => execFileSync('bash', ['-c', cmd], { cwd: ROOT, env: { ...process.env, ...env }, timeout: 300000 }).toString()
+// Without `folders`: the old agents do not know it, and in this one it must come back empty.
 const LIMITS = { libs: null, items: [], age: 13, unrated: false, allow: [], block: ['horror'], downloads: false, height: 1080, streams: 2, until: null }
 const r = report()
 
@@ -59,15 +60,20 @@ for (const [hash, subject] of commits) await r.check(`${hash} ${subject}`, async
     await c.post('/api/watched', { refs: [items[0].ref, items[1].ref], done: true })
     await c.post('/api/later', { ref: items[2].ref, on: true })
     await c.put('/api/lists/one', { name: 'One', items: [items[3].ref, items[4].ref] })
+    const film = items.find(i => i.kind === 'movie')
+    await c.put(`/api/admin/items/${film.ref.split(':')[1]}`, { title: 'Edited By Hand', rating: 'R', labels: ['by-hand'], summary: 'Mine.' })
     await sleep(1500)
     const was = await look(c)
-    const all = JSON.stringify(was); if (!/Kid/.test(all) || !/One/.test(all) || !/~pel/.test(all)) throw new Error('the old agent did not take it all')
+    const all = JSON.stringify(was); if (!/Kid/.test(all) || !/One/.test(all) || !/Edited By Hand/.test(all) || !/~pel/.test(all)) throw new Error('the old agent did not take it all')
     await gw.stop()
     sh('scripts/deploy.sh dur')
     await gw.start(); await until('the ship is read', async () => (await c.get('/api/me')).state === 'ok' && (await c.get('/api/items?limit=100')).total === items.length)
     const is = await look(c)
     const d = differ(was, is); if (d) throw new Error(`differs at ${d}`)
-    return `${items.length} titles, profile, share, list and history are the same`
+    const own = await c.get(`/api/items/${film.ref}`), it = own.item ?? own
+    if (it.title !== 'Edited By Hand' || it.summary !== 'Mine.' || !it.labels?.includes('by-hand')) throw new Error('the edit is not whole')
+    for (const p of [...is.profiles, ...is.shares]) if (!Array.isArray(p.limits.folders) || p.limits.folders.length) throw new Error('the upgrade granted a folder, or lost the field')
+    return `${items.length} titles, profile, share, edit, list and history are the same`
   } finally { await gw.stop(); rmSync(dir, { recursive: true, force: true }) }
 })
 fleet('down', 'kinora')

@@ -7,13 +7,14 @@ Run the fast suites on every change, and the gates before a milestone is called 
 ```sh
 VERE=<a vere binary> scripts/offline-tests.sh            # every Hoon suite
 VERE=<a vere binary> scripts/policy-mutants.py 16        # breaks the policy one place at a time
+VERE=<a vere binary> scripts/shape-check.sh              # what ships keep and send still has its old shape
 scripts/gateway-tests.sh                                 # the gateway, with a fake ship and real ffmpeg
 cd client && npm ci && npx tsc --noEmit && npm test     # the client, against a mock gateway. npm test also makes the mock media and builds the app
 ```
 
 `scripts/gateway-tests.sh` needs the test films from `fixtures/make.sh`, and refuses to run without them. `KINORA_NO_FIXTURES=1` runs it anyway, and then five tests are skipped.
 
-`scripts/offline-tests.sh desk/tests/app/kinora.hoon` runs one suite. Every mutant that `policy-mutants.py` prints is a rule that no test guards, so add the test.
+`scripts/offline-tests.sh desk/tests/app/kinora.hoon` runs one suite. `scripts/shape-check.sh` compares the saved states and the nouns that go to friends with those of a commit, by default the last one before state 6. Every mutant that `policy-mutants.py` prints is a rule that no test guards, so add the test.
 
 Put `scripts/capped` before anything that starts ffmpeg, node or a browser. It limits the command to 4 GB, so a runaway test dies alone. `CAP=8G` raises that.
 
@@ -25,6 +26,8 @@ scripts/capped node scripts/e2e/speed.mjs 5000 phone slow
 ```
 
 This runs the real client on the real gateway, with an invented catalog on a fake ship, and prints the times as JSON. Run one at a time, on an idle machine. The first run makes two ten-minute clips in `~/.cache/kinora-speed`.
+
+`node scripts/e2e/folders-speed.mjs dur` measures the agent itself on a test ship: one question about a title, and one change, with a granted folder of 5,000 titles. Put `desk/` on the ship first. It removes what it made.
 
 ## The test ships
 
