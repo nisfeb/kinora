@@ -10,6 +10,8 @@ const DAY = 86_400_000;
 const FRESH = 90 * DAY;
 const OLD = 150 * DAY; // still used when TMDB cannot be reached, not after this
 const MISS = 7 * DAY;
+// Each entry has its own span, 90 days plus or minus 15, so that what was asked in one run does not run out in one run.
+const fresh = (key) => FRESH + (createHash('sha256').update(String(key)).digest()[0] % 31 - 15) * DAY;
 const MAX_JSON = 8 << 20;
 const MAX_IMG = 25 << 20;
 const SLOTS = 4; // requests in flight, so that TMDB's limit of about 40 a second is far away
@@ -96,11 +98,14 @@ export class Tmdb {
   #quiet = 0; // on-demand questions wait until then after one failed
   #busy = 0;
   #queue = [];
+  #gap;
+  #at = 0; // when the next request may start
   #flight = new Map();
   #rev = 0; // up by one whenever what is kept changes
   #bad = 0; // failures in a row: one bad title must not keep the others from being asked
 
-  constructor({ db, key = '', api = 'https://api.themoviedb.org/3', img = 'https://image.tmdb.org/t/p', now = Date.now }) {
+  constructor({ db, key = '', api = 'https://api.themoviedb.org/3', img = 'https://image.tmdb.org/t/p', now = Date.now, gap = 100 }) {
+    this.#gap = gap; // between the starts of two requests, so that a long run is no burst
     this.#db = db;
     this.#key = key;
     this.#api = api;
@@ -165,9 +170,9 @@ export class Tmdb {
     return { status: r.status, wait: Number(r.headers.get('retry-after')) > 0 ? Number(r.headers.get('retry-after')) : 1, body: Buffer.concat(parts) };
   }
 
-  async #get(path, query, sig) {
+  async #get(path, query, sig, bg = false) {
     try {
-      const j = await this.#ask(path, query, sig);
+      const j = await this.#ask(path, query, sig, bg);
       this.#bad = 0;
       return j;
     } catch (e) {
@@ -176,10 +181,14 @@ export class Tmdb {
     }
   }
 
-  async #slot(f) {
-    if (this.#busy >= SLOTS) await new Promise((r) => this.#queue.push(r));
+  // bg: part of a long run. What the owner asks for goes before it.
+  async #slot(f, bg = false) {
+    if (this.#busy >= SLOTS) await new Promise((r) => (bg ? this.#queue.push(r) : this.#queue.unshift(r)));
     else this.#busy++;
     try {
+      const t = Math.max(Date.now(), this.#at);
+      this.#at = t + this.#gap;
+      if (t > Date.now()) await sleep(t - Date.now());
       return await f();
     } finally {
       const next = this.#queue.shift();
@@ -188,7 +197,7 @@ export class Tmdb {
     }
   }
 
-  async #ask(path, query, sig) {
+  async #ask(path, query, sig, bg = false) {
     const url = new URL(this.#api + path);
     for (const [k, v] of Object.entries(query)) if (v) url.searchParams.set(k, v);
     // the short key goes in the address, the long token in a header
@@ -198,7 +207,7 @@ export class Tmdb {
     for (let i = 0; ; i++) {
       let r;
       try {
-        r = await this.#slot(() => this.#fetch(url, headers, MAX_JSON, sig));
+        r = await this.#slot(() => this.#fetch(url, headers, MAX_JSON, sig), bg);
       } catch {
         throw stop('TMDB did not answer, it is asked again at the next scan');
       }
@@ -217,29 +226,29 @@ export class Tmdb {
     }
   }
 
-  async #title({ kind, title, year }, sig) {
+  async #title({ kind, title, year }, sig, bg = false) {
     const key = this.#name(kind, title, year);
     const r = this.#row(key);
     const there = r?.data?.p && this.#row(`by|${kind}|${r.data.p}`);
-    if (r && this.#now() - r.at < (r.data ? FRESH : MISS) && (!r.data || there?.data?.v === 2)) return [there?.data ?? null, false];
+    if (r && this.#now() - r.at < (r.data ? fresh(key) : MISS) && (!r.data || there?.data?.v === 2)) return [there?.data ?? null, false];
     const at = kind === 'movie' ? '/movie' : '/tv';
     let hit;
     // the year in a file name can be one off, so the second search goes without it
     for (const y of year ? [year, null] : [null]) {
-      const found = await this.#get(`/search${at}`, { query: title, [kind === 'movie' ? 'year' : 'first_air_date_year']: y }, sig);
+      const found = await this.#get(`/search${at}`, { query: title, [kind === 'movie' ? 'year' : 'first_air_date_year']: y }, sig, bg);
       if ((hit = match(found?.results, kind, title, year))) break;
     }
-    const [d] = hit ? await this.#byid(kind, hit.id, sig) : [null];
+    const [d] = hit ? await this.#byid(kind, hit.id, sig, false, bg) : [null];
     this.#put(key, d ? { p: hit.id } : null);
     return [d, Boolean(d || r?.data)];
   }
 
   // An entry that the owner chose, kept by its id. Asked for again when old, or when force.
-  async #byid(kind, id, sig, force = false) {
+  async #byid(kind, id, sig, force = false, bg = false) {
     const key = `by|${kind}|${id}`;
     const r = this.#row(key);
-    if (!force && r?.data?.v === 2 && this.#now() - r.at < FRESH) return [r.data, false];
-    const d = await this.#get(`${kind === 'movie' ? '/movie' : '/tv'}/${id}`, { append_to_response: 'credits,recommendations' }, sig);
+    if (!force && r?.data?.v === 2 && this.#now() - r.at < fresh(key)) return [r.data, false];
+    const d = await this.#get(`${kind === 'movie' ? '/movie' : '/tv'}/${id}`, { append_to_response: 'credits,recommendations' }, sig, bg);
     if (!d || d.adult === true || d.id !== id) return [null, false]; // an answer for another id is no answer
     const next = this.#put(key, { ...(kind === 'movie' ? film : series)(d), id });
     return [next, JSON.stringify(next) !== JSON.stringify(r?.data)];
@@ -259,13 +268,13 @@ export class Tmdb {
       .map((x) => ({ id: x.id, title: clean(x.title ?? x.name), year: yearOf(x.release_date ?? x.first_air_date), summary: clean(x.overview, 300) }));
   }
 
-  async #season(id, n, eps, sig) {
+  async #season(id, n, eps, sig, bg = false) {
     const key = `season|${id}|${n}`;
     const r = this.#row(key);
-    // a new episode is often listed before it has a summary or a picture
+    // a new episode is often listed before it has a summary or a picture, so such a season is asked again after a week
     const whole = [...eps].every((e) => r?.data?.eps[e]?.summary && r.data.eps[e].thumb);
-    if (r && this.#now() - r.at < (whole ? FRESH : DAY)) return false;
-    const d = await this.#get(`/tv/${id}/season/${n}`, {}, sig);
+    if (r && this.#now() - r.at < (whole ? fresh(key) : MISS)) return false;
+    const d = await this.#get(`/tv/${id}/season/${n}`, {}, sig, bg);
     const next = this.#put(key, d && season(d));
     return JSON.stringify(next) !== JSON.stringify(r?.data ?? null);
   }
@@ -295,9 +304,9 @@ export class Tmdb {
       while (next < todo.length && !end && !sig?.aborted && this.on) {
         const w = todo[next++];
         try {
-          const [d, isNew] = await (w.id ? this.#byid(w.kind, w.id, sig) : this.#title(w, sig));
+          const [d, isNew] = await (w.id ? this.#byid(w.kind, w.id, sig, false, true) : this.#title(w, sig, true));
           if (isNew) dirty = true;
-          if (d) for (const [n, eps] of w.seasons ?? []) if (await this.#season(d.id, n, eps, sig)) dirty = true;
+          if (d) for (const [n, eps] of w.seasons ?? []) if (await this.#season(d.id, n, eps, sig, true)) dirty = true;
         } catch (e) {
           error ??= e.stop ? e.message : 'the TMDB lookup failed';
           if (e.end) end = true;
@@ -351,7 +360,7 @@ export class Tmdb {
     if (!this.on || !Number.isInteger(id) || id < 1) return null;
     const key = `person|${id}`;
     const r = this.#row(key);
-    if (r && this.#now() - r.at < (r.data ? FRESH : MISS)) return r.data;
+    if (r && this.#now() - r.at < (r.data ? fresh(key) : MISS)) return r.data;
     if (this.#now() < this.#quiet) return r?.data ?? null;
     if (!this.#flight.has(key)) {
       const p = this.#get(`/person/${id}`, {}, AbortSignal.timeout(4000)).then((d) => this.#put(key, d && {

@@ -44,7 +44,7 @@ async function setup(t, { key = KEY, on = true, kind = 'movie' } = {}) {
   const server = createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     s.asked.push(u.pathname + (u.searchParams.get('query') ? `?${u.searchParams.get('query')}` : ''));
-    s.heads.push({ url: req.url, ...req.headers });
+    s.heads.push({ url: req.url, at: Date.now(), ...req.headers });
     if (s.hold) await s.hold;
     const st = s.status?.(u.pathname);
     if (st) return res.writeHead(st, { 'retry-after': '0.01' }).end('{}');
@@ -54,6 +54,7 @@ async function setup(t, { key = KEY, on = true, kind = 'movie' } = {}) {
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
+  s.base = base;
   const db = s.db = openDb(join(dir, 'data'));
   s.on = (v) => db.prepare("INSERT OR REPLACE INTO settings VALUES ('tmdb', ?)").run(String(v));
   if (on) s.on(true);
@@ -64,7 +65,7 @@ async function setup(t, { key = KEY, on = true, kind = 'movie' } = {}) {
     mkdirSync(dirname(join(s.root, rel)), { recursive: true });
     writeFileSync(join(s.root, rel), text);
   };
-  s.tmdb = new Tmdb({ db, key, api: `${base}/3`, img: `${base}/t/p`, now: () => s.time });
+  s.tmdb = new Tmdb({ db, key, api: `${base}/3`, img: `${base}/t/p`, now: () => s.time, gap: 0 });
   s.art = new Art({ db, dataDir: join(dir, 'data'), tmdb: s.tmdb });
   s.pushes = [];
   s.get_ = (i) => (s.items.has(i) ? { ...s.items.get(i), ...s.edits.get(i) } : null);
@@ -171,7 +172,7 @@ test('shows, seasons and episodes', async (t) => {
   assert.match(s.db.prepare('SELECT path FROM art WHERE iid = ?').get(eps[0].id).path, /^tmdb:w300\/e1\.jpg$/);
   assert.match(s.db.prepare('SELECT path FROM art WHERE iid = ?').get(eps[1].id).path, /^auto:/);
   s.asked.length = 0;
-  s.time += 2 * DAY;
+  s.time += 8 * DAY;
   await s.scan();
   assert.deepEqual(s.asked, ['/3/tv/5/season/1'], 'only the season with an episode still unknown');
 });
@@ -181,13 +182,13 @@ test('old data is asked for again, thrown away in the end, and at once when swit
   s.put('Harbor Lights (2001).mkv');
   await s.scan();
   const tag = s.get('movie').art.poster;
-  s.time += 100 * DAY;
+  s.time += 110 * DAY;
   s.asked.length = 0;
   await s.scan();
   assert.equal(s.asked.length, 2);
   assert.notEqual(s.get('movie').art.poster, tag, 'the picture is fetched again too');
   s.status = () => 500;
-  s.time += 100 * DAY;
+  s.time += 110 * DAY;
   assert.match((await s.scan()).errors[0], /error 500/);
   assert.notEqual(s.get('movie').summary, '', 'still there when TMDB fails');
   s.time += 60 * DAY;
@@ -237,7 +238,7 @@ test('one title that fails does not keep the others from being asked, and a serv
   assert.deepEqual((await s.scan()).errors, []);
   assert.equal(known(), 30, 'the failed one is asked again');
 
-  s.time += 100 * DAY;
+  s.time += 110 * DAY;
   s.asked.length = 0;
   s.status = () => 500;
   await s.scan();
@@ -841,9 +842,40 @@ test('only a 404 or 410 says that a picture is gone: an outage, a limit, a page 
   s.status = null;
   assert.equal(await say('tmdb:w1280/b7.jpg'), 'TMDB did not give the picture'); // 200 with a web page
   // no connection at all, and no key
-  const dead = new Tmdb({ db: s.db, key: KEY, api: 'http://127.0.0.1:1/3', img: 'http://127.0.0.1:1/t/p', now: () => s.time });
+  const dead = new Tmdb({ db: s.db, key: KEY, api: 'http://127.0.0.1:1/3', img: 'http://127.0.0.1:1/t/p', now: () => s.time, gap: 0 });
   const m = await dead.image('tmdb:w780/p7.jpg').then(() => 'ok', (e) => e.message);
   assert.notEqual(m, 'no such picture');
   const off = await setup(t, { on: false });
   assert.equal(await off.tmdb.image('tmdb:w780/p7.jpg').then(() => 'ok', (e) => e.message), 'TMDB is off');
+});
+
+test('requests start at least 100 ms apart, what the owner asks goes before a long run, and entries do not all run out on one day', async (t) => {
+  const s = await setup(t);
+  const base = s.heads.length;
+  const slow = new Tmdb({ db: s.db, key: KEY, api: `${s.base}/3`, img: `${s.base}/t/p`, now: () => s.time });
+  await Promise.all([1, 2, 3, 4, 5].map((i) => slow.search('movie', `gap ${i}`)));
+  const at = s.heads.slice(base).map((h) => h.at);
+  assert.equal(at.length, 5);
+  for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 80, `gap ${at[i] - at[i - 1]} ms`);
+  // the owner asks while a run waits for the server
+  s.asked.length = 0;
+  let free;
+  s.hold = new Promise((r) => { free = r; });
+  const bulk = (n) => slow.fill(Array.from({ length: 12 }, (_, i) => ({ kind: 'movie', title: `Bulk ${n} ${i}`, year: 2001, seasons: new Map() })));
+  const run = Promise.all([bulk(1), bulk(2)]); // eight lookups for four places
+  while (s.asked.length < 4) await new Promise((r) => setTimeout(r, 5));
+  const own = slow.search('movie', 'Owner');
+  await new Promise((r) => setTimeout(r, 50));
+  free();
+  await Promise.all([run, own]);
+  assert.ok(s.asked.indexOf('/3/search/movie?Owner') < 7, `the owner is number ${s.asked.indexOf('/3/search/movie?Owner')}`);
+  // titles asked for on one day do not all expire on one day
+  s.answers['/3/search/movie'] = (q) => ({ results: [{ id: 7, title: q.get('query'), release_date: '2001-03-04' }] });
+  const wants = Array.from({ length: 12 }, (_, i) => ({ kind: 'movie', title: `Span ${i}`, year: 2001, seasons: new Map() }));
+  await s.tmdb.fill(wants);
+  s.time += 90 * DAY;
+  s.asked.length = 0;
+  await s.tmdb.fill(wants);
+  const again = new Set(s.asked.filter((a) => a.startsWith('/3/search/movie'))).size;
+  assert.ok(again > 0 && again < 12, `${again} of 12 asked again`);
 });
