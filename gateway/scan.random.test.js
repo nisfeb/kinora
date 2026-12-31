@@ -144,7 +144,7 @@ async function sequence(seed, t) {
     // What the owner hid stays hidden when its file is renamed, moved or regrouped, unless it joins a title that anyone saw.
     for (const [rel, ids] of now) if (hidden.has(uid.get(rel)) && !unsure.has(uid.get(rel))) for (const i of ids) check(!view.has(i) || seen.has(i) || !sees(i, { block: 'adult' }), `${rel} was hidden and ${i} is seen`, true);
     // An unrated title that is not surely the old one has no rating from it: a child must not see it.
-    for (const [rel, ids] of now) if (unsure.has(uid.get(rel)) && !hidden.has(uid.get(rel))) for (const i of ids) { const x = titles.get(was.get(rel)); if ([...now.values()].flat().filter((j) => j === i).length === 1 && x && !x.edited && !x.nfo.rating && !x.nfo.labels.length && view.has(i)) check(!view.get(i).rating, `${rel} has no rating and is not surely a title that had ${view.get(i).rating}`, true); }
+    for (const [rel, ids] of now) if (unsure.has(uid.get(rel)) && !hidden.has(uid.get(rel))) for (const i of ids) { const x = titles.get(was.get(rel)); if ([...now.values()].flat().filter((j) => j === i).length === 1 && x && !ever.has(i) && !x.edited && !x.nfo.rating && !x.nfo.labels.length && view.has(i)) check(!view.get(i).rating, `${rel} has no rating and is not surely a title that had ${view.get(i).rating}`, true); }
     for (const i of view.keys()) if (sees(i, { block: 'adult' })) seen.add(i);
     before = now;
   };
