@@ -129,7 +129,7 @@ try {
         await tap(p.getByRole('navigation', { name: 'Owner sections' }).getByRole('link', { name: s })); await sleep(300); await shot(`owner-${s.toLowerCase()}`); await fits()
       }
     })
-    await check('sign out', async () => { await menu('Sign out'); await role('tab', 'I am the owner').waitFor() })
+    await check('sign out', async () => { await menu('Sign out'); await tap(p.getByRole('dialog').getByRole('button', { name: 'Sign out' })); await role('tab', 'I am the owner').waitFor() })
     await check('no errors in the page', () => must(!p.errors.length, p.errors.join('; ')))
     await p.context().close()
   }
