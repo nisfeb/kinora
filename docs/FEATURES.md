@@ -437,6 +437,8 @@ It touches files that every other lane reads, so nothing else starts on them unt
 | Subtitles | new `gateway/opensubtitles.js`, `gateway/routes/subs.js`, and `gateway/media/open.js`, `client/src/player.tsx` | the provider's terms, read by a person. Not the foundation |
 | Without the gateway | `desk/app/kinora-web.hoon`, `desk/lib/kinora-web.hoon`, their tests | foundation |
 
+The editing form must warn before a rating is cleared. An unrated title may become visible to a profile that allows unrated ones, or take a milder rating from its show.
+
 Route files need no list, because `gateway/main.js` loads every file in `gateway/routes`. Some other files get one or two lines from several lanes: `client/src/item.tsx` (the TMDB lane owns it, and folders, tags and subtitles each add one component from their own file), `client/src/app.tsx`, `client/src/route.ts`, and `folder=` and `label=` in `browse.js`. The TMDB lane owns `browse.js` and adds these two filters first. The others add only their own line and merge one after another.
 
 The foundation, the folders lane and artwork upload each need a security review, since they decide who sees what or read hostile files. Pictures come last, as asked.

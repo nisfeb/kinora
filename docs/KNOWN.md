@@ -47,6 +47,7 @@
 - Rooms: several invited ships that take turns can still hold a room for longer than 15 s, since the allowance is per ship. The starter can end the room.
 - Rooms: a gap between 0.15 and 2 s is closed at 5% speed, so it can take up to 40 s. Two tabs of one browser share one seat. Going with Back from one room to another of the same film stays in the first. On Safari a paused room may start with a short sound.
 - Rooms: a right to a film that ends by time alone is noticed at the next event.
+- Rooms: an invited ship gets the id of a title without a check that it may see it.
 - `scripts/e2e` prints only the first line of an error.
 - A file whose keyframe scan times out or fails is played by transcoding, and its keyframes are read again at each scan until they work.
 - Two overlapping opens in the player are handled but have no test.
