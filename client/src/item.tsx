@@ -3,6 +3,7 @@ import { api, Card, Detail, fmtRun, fmtTime, forget, img, isMusic, isTrack, SHIP
 import { isTv, useRestore } from './focus'
 import { Face, TmdbCredit } from './person'
 import { PlayButtons, TrackList } from './musicui'
+import { AddToFolder } from './folders'
 import { AddToPlaylist, refsOf } from './playlists'
 import { href } from './route'
 import { WatchTogether } from './together'
@@ -121,8 +122,10 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
             )}
             {(!music || isTrack(d)) && <button class="btn" aria-pressed={done} onClick={() => toggle('done')}><Icon n="check" />{done ? 'Watched' : 'Mark watched'}</button>}
             <AddToPlaylist d={d} />
+            <AddToFolder owner={!!owner} refs={d.kind === 'movie' || d.kind === 'show' || d.kind === 'artist' || d.kind === 'album' ? [d.ref] : []} />
             {owner && !d.from && !SHIP && <button class="btn" onClick={openEdit}>Edit details</button>}
             {owner && !d.from && !SHIP && (d.kind === 'movie' || d.kind === 'show') && <button class="btn" onClick={openMatch}>Fix TMDB match</button>}
+            {owner && !d.from && !SHIP && <button class="btn" onClick={() => import('./owner/artwork').then(m => m.openArtwork(d), () => toast('Could not load the picture panel. Try again.'))}>Pictures</button>}
             {target && resume && <a class="btn" href={href('play', target.ref) + '?at=0'}>From the start</a>}
           </div>
         </div>

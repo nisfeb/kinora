@@ -223,6 +223,18 @@ test('every menu of the player opens inside the screen', async ({ page }) => {
   }
 })
 
+test('full screen stays at the right edge when it is alone on a second line', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'one line has room for all')
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.mouse.move(50, 50)
+  // without these three the first line is full with all but the last
+  await page.evaluate(() => document.querySelectorAll<HTMLElement>('.buttons > *').forEach(e => { if (e.querySelector('[aria-label=Version], [aria-label=Chapters], [aria-label=Speed]')) e.style.display = 'none' }))
+  const row = (await page.locator('.buttons').boundingBox())!, b = (await page.getByRole('button', { name: 'Full screen' }).boundingBox())!
+  expect(b.y).toBeGreaterThan(row.y + 40)
+  expect(Math.abs(row.x + row.width - b.x - b.width)).toBeLessThan(2)
+})
+
 test('a tap on the video of a phone hides the controls and does not pause', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'a pointer click pauses')
   await page.goto(play('~fed:vesper', '?at=0'))

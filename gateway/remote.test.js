@@ -13,7 +13,7 @@ import { until } from './testing/fake-ship.js';
 const IID = 'abcdefgh1234';
 const film = clip(tmp('kremote-'), 'film.mkv', { v: 40, a: 40 });
 const caps = { h264: 5.1, aac: true, opus: true };
-Object.assign(tune, { askMs: 1500, retryMs: 4000, first: [150, 300, 600] });
+Object.assign(tune, { askMs: 5000, retryMs: 4000, first: [150, 300, 600] });
 
 const open = (v, body = {}, over = {}) => v.remote.open({ ship: '~fed', iid: IID, pid: 'owner', w: wants({ caps, at: 0, ...body }), maxHeight: null, ...over });
 

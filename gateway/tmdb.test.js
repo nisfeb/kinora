@@ -812,3 +812,23 @@ test('two renames in a row while the ship is away keep the history', async (t) =
   assert.equal(left(s), undefined);
   assert.equal(s.items.has(from), false);
 });
+
+test('only a 404 or 410 says that a picture is gone: an outage, a limit, a page or no key do not', async (t) => {
+  const s = await setup(t);
+  const say = (p) => s.tmdb.image(p).then(() => 'ok', (e) => e.message);
+  assert.equal(await say('tmdb:w780/p7.jpg'), 'ok');
+  assert.equal(await say('tmdb:w780/p8.jpg'), 'no such picture'); // 404 from the fake
+  s.answers['/t/p/w780/p9.jpg'] = () => JPG;
+  for (const [status, want] of [[410, 'no such picture'], [503, 'TMDB did not give the picture'], [429, 'TMDB did not give the picture'], [500, 'TMDB did not give the picture']]) {
+    s.status = () => status;
+    assert.equal(await say('tmdb:w780/p9.jpg'), want, String(status));
+  }
+  s.status = null;
+  assert.equal(await say('tmdb:w1280/b7.jpg'), 'TMDB did not give the picture'); // 200 with a web page
+  // no connection at all, and no key
+  const dead = new Tmdb({ db: s.db, key: KEY, api: 'http://127.0.0.1:1/3', img: 'http://127.0.0.1:1/t/p', now: () => s.time });
+  const m = await dead.image('tmdb:w780/p7.jpg').then(() => 'ok', (e) => e.message);
+  assert.notEqual(m, 'no such picture');
+  const off = await setup(t, { on: false });
+  assert.equal(await off.tmdb.image('tmdb:w780/p7.jpg').then(() => 'ok', (e) => e.message), 'TMDB is off');
+});

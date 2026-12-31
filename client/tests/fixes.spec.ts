@@ -520,8 +520,10 @@ test.describe('look', () => {
     await page.locator('input[type=search]').focus()
     await page.keyboard.press('Shift+Tab')
     await page.keyboard.press('Tab')
-    const ring = await page.locator('input[type=search]').evaluate(e => getComputedStyle(e).outlineStyle)
-    expect(ring).not.toBe('none')
+    // one ring, around the whole box
+    const ring = (s: string) => page.locator(s).evaluate(e => getComputedStyle(e).outlineStyle)
+    expect(await ring('.searchbox')).toBe('solid')
+    expect(await ring('.searchbox input')).toBe('none')
   })
 
   test('reduced motion stops the avatar zoom and the switch slide', async ({ page }) => {
@@ -809,7 +811,7 @@ test('[U20] the Search link stays where it is when the library tabs arrive', asy
   const search = page.locator('.top nav a[aria-label="Search"]')
   await expect(search).toBeVisible()
   const before = await search.boundingBox()
-  expect(await page.locator('.top nav a').count()).toBe(2)
+  expect(await page.locator('.top nav a').count()).toBe(3) // Home, Folders and Search
   release()
   await expect.poll(() => page.locator('.top nav a').count()).toBeGreaterThan(2)
   const after = await search.boundingBox()
@@ -919,4 +921,11 @@ test('a title without a space does not make a page wider than the screen', async
     await expect(page.getByText(name).first()).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth), at).toBeLessThanOrEqual(page.viewportSize()!.width)
   }
+})
+
+test('the glow behind a page is painted at its top only', async ({ page }) => {
+  await owner(page)
+  await page.goto('/#/')
+  // Without a size, every tile of a long page computes it, which made taps slow on a TV.
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundSize)).toMatch(/^100% \d+(\.\d+)?px,/)
 })

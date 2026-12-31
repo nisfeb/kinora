@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { api, ApiError, Library, SHIP, listen, Me, onEvent, useApi, wipe } from './api'
 import { applyLayout, getLayout, installKeys, Layout, remember, setLayout, tvAgent } from './focus'
 import { Brand, Notice, Picker, SignIn, SignOutAsk } from './gate'
+import { FoldersPage, useFolders } from './folders'
 import { Home } from './home'
 import { stop } from './music'
 import { Bar } from './musicui'
@@ -38,6 +39,7 @@ function OwnerRoute({ me }: { me: Me }) {
 function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => void; signOut: () => void }) {
   const r = useRoute()
   const libs = useApi<Library[]>('/api/libraries').data
+  const folders = useFolders().data // an error, or a ship with no gateway, is no folders
   const { rooms, reload: reloadRooms } = useRooms()
   const [layout, setL] = useState(getLayout())
   const me1 = me.profiles?.find(p => p.id === me.profile)
@@ -75,6 +77,7 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
         <nav aria-label="Main">
           <a href="#/" aria-current={top === '' ? 'page' : undefined}>Home</a>
           {libs?.filter(l => !(SHIP && l.kind === 'music')).map(l => <a key={l.ref} href={href('lib', l.ref)} aria-current={top === 'lib' && r.path[1] === l.ref ? 'page' : undefined}>{l.name}{l.from && <small> {l.from}</small>}</a>)}
+          {folders && (folders.length > 0 || isOwner) && !SHIP && <a href={href('folders')} aria-current={top === 'folders' ? 'page' : undefined}>Folders</a>}
           <a href="#/search" aria-current={top === 'search' ? 'page' : undefined} aria-label="Search"><Icon n="search" /><span class="lbl">Search</span></a>
         </nav>
         <Menu class="who" label="Profile" value={null} plain trigger={me1 ? <Avatar name={me1.name} color={me1.color} /> : <Icon n="tv" />}
@@ -106,6 +109,7 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
           top === 'playlists' ? <PlaylistsPage /> :
           top === 'playlist' && r.path[1] ? <PlaylistPage key={r.path[1]} id={r.path[1]} /> :
           top === 'i' ? <ItemPage key={r.path[1]} ref0={r.path[1]} owner={isOwner} /> :
+          top === 'folders' ? <FoldersPage key={r.path[1] ?? ''} fid={r.path[1]} q={r.q} owner={isOwner && !SHIP} /> :
           top === 'owner' && isOwner ? <OwnerRoute me={me} /> :
           top === 'search' ? <Search q={r.q} /> :
           top === 'p' ? <Person name={r.path[1]} /> :

@@ -373,7 +373,8 @@ export class Tmdb {
   // The bytes of a picture named by art(). Throws when there is none.
   async image(path) {
     const m = /^tmdb:([wh]\d{2,4})(\/.+)$/.exec(path);
-    if (!this.on || !m || !PIC.test(m[2])) throw new Error('no such picture');
+    if (!this.on) throw new Error('TMDB is off');
+    if (!m || !PIC.test(m[2])) throw new Error('no such picture');
     // a page of posters must not wait fifteen seconds for each one
     if (this.#now() < this.#down) throw new Error('TMDB does not answer');
     let r;
@@ -383,7 +384,9 @@ export class Tmdb {
       this.#down = this.#now() + 60_000;
       throw e;
     }
-    if (r.status !== 200 || r.body[0] !== 0xff || r.body[1] !== 0xd8) throw new Error('no such picture');
+    // only TMDB saying so is 'no such picture'. An outage, a limit or a page that is not a picture is not an answer about the file.
+    if (r.status === 404 || r.status === 410) throw new Error('no such picture');
+    if (r.status !== 200 || r.body[0] !== 0xff || r.body[1] !== 0xd8) throw new Error('TMDB did not give the picture');
     return r.body;
   }
 }

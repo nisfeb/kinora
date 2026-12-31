@@ -1,11 +1,12 @@
 // Artwork files. A tag names one image: a file beside the media, "auto:<video>",
 // which is an embedded picture or a frame of the video, or "tmdb:<picture>".
 import { execFile } from 'node:child_process';
-import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 // A client can only ask for these widths, so the cache has a fixed size per image.
 export const WIDTHS = [160, 320, 480, 720, 1080, 1920];
+export const TMDB_KEEP = 150 * 86_400_000; // TMDB lets its data be kept for six months, and a copy is not kept longer than this
 
 const TAG = /^[0-9a-f]{12}$/;
 
@@ -32,6 +33,7 @@ export class Art {
   #ffmpeg;
   #derived;
   #scaled;
+  #custom;
   #busy = new Map();
   #failed = new Map(); // tag to the time it may be tried again
   #slot = pool(2);
@@ -45,6 +47,7 @@ export class Art {
     this.#ffmpeg = ffmpeg;
     this.#derived = join(dataDir, 'art');
     this.#scaled = join(dataDir, 'cache', 'img');
+    this.#custom = join(dataDir, 'custom', 'art'); // the owner's pictures, never pruned
   }
 
   #ff(args, opts = {}) {
@@ -105,10 +108,23 @@ export class Art {
     return p;
   }
 
+  // The owner's picture for a tag: a JPEG that was uploaded, or the path of a TMDB picture that was chosen.
+  async #mine(tag) {
+    const jpg = join(this.#custom, `${tag}.jpg`);
+    if (await stat(jpg).then((s) => s.isFile(), () => false)) return { path: jpg };
+    try {
+      const c = JSON.parse(await readFile(join(this.#custom, `${tag}.tmdb`), 'utf8'));
+      if (!(Date.now() - c.at < TMDB_KEEP)) return null; // TMDB's data may not be kept longer: the found picture shows
+      return typeof c.path === 'string' && c.path.startsWith('tmdb:') ? { path: c.path } : null;
+    } catch {
+      return null;
+    }
+  }
+
   // Path of the image for a tag, or null.
   async file(tag) {
     if (typeof tag !== 'string' || !TAG.test(tag) || this.#failed.get(tag) > Date.now()) return null;
-    const row = this.#db.prepare('SELECT path FROM art WHERE tag = ? LIMIT 1').get(tag);
+    const row = this.#db.prepare('SELECT path FROM art WHERE tag = ? LIMIT 1').get(tag) ?? (await this.#mine(tag));
     if (!row) return null;
     if (!/^(?:auto|tmdb):/.test(row.path)) return (await stat(row.path).then((s) => s.isFile(), () => false)) ? row.path : null;
     try {
@@ -143,9 +159,21 @@ export class Art {
     }
   }
 
+  // Removes the copies of a picture, the full one and the scaled ones, as the terms of TMDB ask.
+  async forget(tag) {
+    if (!TAG.test(tag)) return;
+    await rm(join(this.#derived, `${tag}.jpg`), { force: true });
+    for (const f of await readdir(this.#scaled).catch(() => [])) if (f.startsWith(`${tag}-`)) await rm(join(this.#scaled, f), { force: true });
+  }
+
+  get tmdb() {
+    return this.#tmdb;
+  }
+
   // Removes cached images whose tag no longer exists. The scanner's owner may call it after a scan.
   async prune() {
     const live = new Set(this.#db.prepare('SELECT tag FROM art').all().map((r) => r.tag));
+    for (const n of await readdir(this.#custom).catch(() => [])) live.add(n.slice(0, 12)); // the owner's pictures keep their copies
     for (const dir of [this.#derived, this.#scaled]) {
       for (const n of await readdir(dir).catch(() => [])) {
         if (!live.has(n.slice(0, 12))) await rm(join(dir, n), { force: true });

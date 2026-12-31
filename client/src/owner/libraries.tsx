@@ -110,6 +110,24 @@ function LibForm({ lib, done, onClose }: { lib: Lib | null; done: () => void; on
   )
 }
 
+type Problem = { iid: string; kind: string; title?: string | null; at?: number }
+
+// The owner's pictures that need a look: a file that is gone, or a choice that TMDB ended.
+function ArtProblems() {
+  const { data } = useApi<{ missing: Problem[]; ended: Problem[] }>('/api/admin/art/problems')
+  if (!data || !(data.missing.length || data.ended.length)) return null
+  const name = (p: Problem) => `${p.title ?? 'An item'} (${p.kind})`
+  return (
+    <div class="panel bad" role="group" aria-label="Picture problems">
+      <h3>{data.missing.length + data.ended.length} picture{data.missing.length + data.ended.length > 1 ? 's' : ''} need a look</h3>
+      <ul>
+        {data.ended.map(p => <li key={'e' + p.iid + p.kind}>{name(p)}: the picture you chose from TMDB is gone from TMDB, so the found picture shows. Choose another under Pictures on the item.</li>)}
+        {data.missing.map(p => <li key={'m' + p.iid + p.kind}>{name(p)}: the file of the picture you uploaded is missing, so the found picture shows. Upload it again under Pictures on the item.</li>)}
+      </ul>
+    </div>
+  )
+}
+
 export function Libraries() {
   const { data, error, reload } = useApi<Lib[]>('/api/admin/libraries')
   const [scan, setScan] = useScan()
@@ -147,6 +165,7 @@ export function Libraries() {
           <details><summary>Details</summary><ul>{scan.errors.map((e, i) => <li key={i}><code>{e}</code></li>)}</ul></details>
         </div>
       )}
+      <ArtProblems />
       {error && !data && <Err e={error} retry={reload} />}
       {data && !data.length && <Empty>No libraries yet. Add one to start.</Empty>}
       <ul class="cards">

@@ -2,6 +2,8 @@ import http from 'node:http';
 import { open, realpath, stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
+import { gzip, gzipSync } from 'node:zlib';
 import { Unavailable } from './ship.js';
 
 export class HttpError extends Error {
@@ -41,31 +43,55 @@ function hostOk(h, extra) {
   return n[0] === '[' || /^\d{1,3}(\.\d{1,3}){3}$/.test(n) || !n.includes('.') || /\.(local|lan|home\.arpa)$/.test(n) || extra.includes(n);
 }
 
+// Lists shrink to a tenth and the app itself to a third, which is most of the wait on a slow line. The session cookie is
+// SameSite=Strict, so no other site can guess at a secret by the length of an answer.
+const GZ = { level: 4 };
+const squeeze = promisify(gzip);
+const takesGzip = (req) => /(^|,)\s*gzip\s*(,|$|;\s*q=(1|0?\.0*[1-9]))/i.test(req.headers['accept-encoding'] ?? '');
+
 export function json(res, status, data) {
-  const body = JSON.stringify(data);
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(body) });
+  let body = Buffer.from(JSON.stringify(data));
+  res.setHeader('vary', 'accept-encoding');
+  if (body.length > 1000 && takesGzip(res.req)) {
+    body = gzipSync(body, GZ); // ponytail: 1 ms for 100 KB in the way of others, not worth a wait
+    res.setHeader('content-encoding', 'gzip');
+  }
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': body.length });
   res.end(body);
 }
 
-function compile([method, pattern, need, handler]) {
+function compile([method, pattern, need, handler, raw]) {
   const names = [];
   const src = pattern.split(/(:\w+)/).map((s) =>
     s[0] === ':' ? (names.push(s.slice(1)), '([^/]+?)') : s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('');
-  return { method, re: new RegExp(`^${src}$`), names, need, handler };
+  return { method, re: new RegExp(`^${src}$`), names, need, handler, raw };
 }
 
 export function serve(ctx, routes) {
   const table = routes.map(compile);
   const extra = (ctx.config.hosts ?? []).map((h) => h.toLowerCase());
+  // A body must arrive within `body` ms. A raw route (an upload) gets `upload` ms in all, and is cut off when
+  // nothing arrives for `idle` ms. Node's own requestTimeout has one value for all, so it is off.
+  const lim = { body: 30_000, upload: 600_000, idle: 30_000, ...ctx.config.limits };
   const server = http.createServer((req, res) => {
-    handle(ctx, table, extra, req, res).catch((e) => fail(ctx, res, e));
+    if (!req.complete) req.limit = limit(req, res, lim.body);
+    handle(ctx, table, extra, req, res, lim).catch((e) => fail(ctx, res, e));
   });
-  server.requestTimeout = 30_000;
+  server.requestTimeout = 0;
   server.listen(ctx.config.port, ctx.config.host);
   return server;
 }
 
-async function handle(ctx, table, extra, req, res) {
+// Ends the request when its body has not arrived in ms. Gives a function that stops the clock.
+function limit(req, res, ms) {
+  const t = setTimeout(() => req.destroy(), ms).unref();
+  const stop = () => clearTimeout(t);
+  req.once('end', stop);
+  res.once('close', stop);
+  return stop;
+}
+
+async function handle(ctx, table, extra, req, res, lim) {
   res.setHeader('x-content-type-options', 'nosniff');
   res.setHeader('referrer-policy', 'no-referrer');
   res.setHeader('content-security-policy', CSP);
@@ -107,8 +133,17 @@ async function handle(ctx, table, extra, req, res) {
   if (hit.need === 'owner' && !who.owner && who.device.owner) ctx.mirror?.profiles(); // the ship is away: say that instead
   if (hit.need === 'owner' && !who.owner) throw new HttpError(403, 'forbidden', 'Only the owner can do that.');
 
-  const body = read ? undefined : beacon ? {} : await readBody(req);
-  const out = await hit.handler({ req, res, params, query: Object.fromEntries(url.searchParams), body, who });
+  // a raw route reads its own body, after the checks above, and may take long if it keeps coming
+  if (hit.raw && !read && !req.complete) {
+    req.limit?.();
+    limit(req, res, lim.upload);
+    req.socket.setTimeout(lim.idle, () => req.destroy());
+    const done = () => req.socket.setTimeout(0);
+    req.once('end', done);
+    res.once('close', done);
+  }
+  const body = read ? undefined : beacon || hit.raw ? {} : await readBody(req);
+  const out = await hit.handler({ req, res, params, query: url.searchParams, body, who });
   if (res.headersSent || res.writableEnded) return;
   json(res, 200, out ?? {});
 }
@@ -180,11 +215,15 @@ export async function sendFile(req, res, path, type) {
   try {
     const st = await fh.stat();
     if (!st.isFile()) throw new HttpError(404, 'missing', 'Not found.');
+    const text = /^text\/|javascript|json|svg/.test(type) && st.size > 1000 && st.size < MAX_BODY;
+    const small = text && !req.headers.range && takesGzip(req);
+    if (text) res.setHeader('vary', 'accept-encoding');
+    // The two forms have the same meaning but not the same bytes, so the tag of the small one is weak.
     const etag = `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
     const modified = st.mtime.toUTCString();
-    res.setHeader('etag', etag);
+    res.setHeader('etag', small ? 'W/' + etag : etag);
     res.setHeader('last-modified', modified);
-    res.setHeader('accept-ranges', 'bytes');
+    if (!small) res.setHeader('accept-ranges', 'bytes'); // a range is of the file as it is
     if (res.getHeader('cache-control') === 'no-store') res.setHeader('cache-control', 'no-cache');
 
     const inm = req.headers['if-none-match'];
@@ -195,6 +234,11 @@ export async function sendFile(req, res, path, type) {
     }
 
     res.setHeader('content-type', type);
+    if (small) {
+      const body = await squeeze(await fh.readFile(), GZ);
+      res.writeHead(200, { 'content-encoding': 'gzip', 'content-length': body.length });
+      return res.end(body);
+    }
     let start = 0, end = st.size - 1, status = 200;
     const ifRange = req.headers['if-range'];
     if (req.headers.range && (ifRange === undefined || ifRange === etag || ifRange === modified)) {
