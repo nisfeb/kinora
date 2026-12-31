@@ -504,6 +504,64 @@
     (ok %edit-kept (~(has by kept) 'a1'))
     (ok %gone-with-the-library =(~ edits:(sav w fed)))
   ==
+::  an edit by hand wins over every later scan, field by field, and so does a
+::  rating that was cleared. The scans bring another title, year, summary,
+::  labels and rating each time.
+::
+++  test-edit-survives-a-rescan
+  =/  w  base
+  =/  e=edit:sur  *edit:sur
+  =.  e
+    %=  e
+      title  `'Mine'  year  `1.999  summary  `'My summary'
+      labels  `(sy ~['Mine'])  clear  (sy ~[%rating])
+    ==
+  =^  l  w  (go w fed t0 [%edit 'a1' e (sy ~['title' 'year' 'summary' 'labels' 'clear'])])
+  =^  l  w  (go w fed t0 [%tag ~['a1'] (sy ~['Heist']) ~])
+  =/  scan
+    |=  [t=@t y=@ud r=@t l=@t]
+    ^-  item:sur
+    =/  i  (mk 'a1' `r)
+    i(title t, year `y, summary t, labels (sy ~[l]))
+  =^  l  w  (go w fed t0 [%items ~[(scan 'Scanned 2' 2.001 'R' 'Scanned')] ~])
+  =^  l  w  (go w fed t0 [%items ~[(scan 'Scanned 3' 2.002 'NC-17' 'Third')] ~])
+  =/  s  (~(got by shelves:(sav w pel)) fed)
+  =/  i  (~(got by items.s) 'a1')
+  =/  k  (~(got by edits:(sav w fed)) 'a1')
+  ;:  weld
+    (ok %title =('Mine' title.i))
+    (ok %year =(`1.999 year.i))
+    (ok %summary =('My summary' summary.i))
+    (ok %rating =(~ rating.i))
+    (ok %labels =((sy ~['Mine' 'Heist']) labels.i))
+    (ok %edit-kept &(=(`'Mine' title.k) =((sy ~['Heist']) tags.k) =((sy ~[%rating]) clear.k)))
+  ==
+::  the scry that says who sees more judges the same pokes and stores nothing
+::
+++  would-path
+  |=  j=@t
+  ^-  path
+  ~[%x %would (crip (skip (slag 2 (trip (scot %ux j))) |=(c=@ =(c '.'))))]
+++  test-would-says-who-gains
+  =/  w  base
+  =^  l  w  (go w fed t0 [%items ~[(mk 'bbbbbbbb' `'R')] ~])
+  =/  j  (jsn w fed (would-path '{"edit":{"iid":"bbbbbbbb","edit":{"rating":"PG"}}}'))
+  ?>  ?=([%o *] j)
+  =/  sh  (~(got by p.j) 'ships')
+  ?>  ?=([%o *] sh)
+  =/  pe  (~(got by p.sh) '~pel')
+  ?>  ?=([%o *] pe)
+  =/  ga  (~(got by p.pe) 'gain')
+  ?>  ?=([%o *] ga)
+  =/  bad  (jsn w fed (would-path '{"tag":{"iids":["zzzzzzzz"],"add":["x"],"del":[]}}'))
+  ?>  ?=([%o *] bad)
+  ;:  weld
+    (ok %pel-gains =(`json`n+~.1 (~(got by p.ga) 'count')))
+    (ok %gain-is-named =(`json`a+~[s+'~fed:bbbbbbbb'] (~(got by p.ga) 'refs')))
+    (ok %no-profile =(`json`o+~ (~(got by p.j) 'profiles')))
+    (ok %nothing-stored =(~ edits:(sav w fed)))
+    (ok %a-crash-is-an-error (~(has by p.bad) 'error'))
+  ==
 ++  test-drop-library-leaves-the-limits
   ::  a later library with the same id is not shared by what was allowed before
   =/  w  base

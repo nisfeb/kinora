@@ -239,6 +239,16 @@
     %+  turn  ~(tap in (visible:pol (lim-to:hp u.who) our.bowl eff:hp now.bowl))
     |=(i=iid:sur [our.bowl i])
   ::
+      [%x %would @ ~]
+    ::  one action as hex (the last character first, so it reads as a cord)
+    =/  n  (rush i.t.t.path hex)
+    ?~  n  ~
+    =/  j  (de-json:html `@t`u.n)
+    ?~  j  ~
+    =/  a  (mule |.((action:dejs:js u.j)))
+    ?:  ?=(%| -.a)  ~
+    (jr:hp (would:hp p.a))
+  ::
       [%x %may @ @ @ @ ~]
     =/  [* * pid=@ta s=@ta id=@ta w=@ta ~]  path
     =/  host  (slaw %p s)
@@ -382,6 +392,66 @@
   ?~  height.lim  height.u.sh
   ?~  height.u.sh  height.lim
   `(min u.height.lim u.height.u.sh)
+::  what an action would change for each profile and friend. The real +act
+::  runs on a copy of the state and the two are compared, so nothing is stored
+::  and nothing is sent. It judges our own titles only, and a title of a
+::  friend's is not in it. For an edit or a tag only the changed titles and
+::  what is below them are judged, and for anything else every title.
+::
+++  would
+  |=  a=action:sur
+  ^-  json
+  =/  r  (mule |.(+:(act a)))
+  ?:  ?=(%| -.r)  (pairs:ej ~[['error' s+'refused']])
+  =/  nw  .(state p.r)
+  =/  ids=(list iid:sur)
+    ?+  -.a  ~(tap in (~(uni in ~(key by items)) ~(key by items:nw)))
+      %edit  (reach (sy ~[iid.a]))
+      %tag   (reach (silt iids.a))
+    ==
+  =/  was  (eff-of ids)
+  =/  is   (eff-of:nw ids)
+  =/  cut
+    |=  l=(list iid:sur)
+    ^-  json
+    %-  pairs:ej
+    :~  ['count' (numb:ej (lent l))]
+        ['refs' a+(turn (scag 20 l) |=(i=iid:sur (ref:ej [our.bowl i])))]
+    ==
+  =/  row
+    |=  [b=limits:sur n=limits:sur]
+    ^-  (unit json)
+    =/  x  (visible:pol b our.bowl was now.bowl)
+    =/  y  (visible:pol n our.bowl is now.bowl)
+    =/  gain  (sort ~(tap in (~(dif in y) x)) aor)
+    =/  lose  (sort ~(tap in (~(dif in x) y)) aor)
+    ?:  &(?=(~ gain) ?=(~ lose))  ~
+    `(pairs:ej ~[['gain' (cut gain)] ['lose' (cut lose)]])
+  %-  pairs:ej
+  :~  :-  'profiles'
+      :-  %o
+      %-  malt
+      %+  murn  ~(tap in (~(uni in ~(key by profiles)) ~(key by profiles:nw)))
+      |=  p=pid:sur
+      ^-  (unit [@t json])
+      ?:  |((is-owner p) (is-owner:nw p))  ~
+      =/  u  (row (lim-of p) (lim-of:nw p))
+      ?~(u ~ `[p u.u])
+      :-  'ships'
+      :-  %o
+      %-  malt
+      %+  murn  ~(tap in (~(uni in ~(key by shares)) ~(key by shares:nw)))
+      |=  s=ship
+      ^-  (unit [@t json])
+      =/  u  (row (lim-to s) (lim-to:nw s))
+      ?~(u ~ `[(scot %p s) u.u])
+  ==
+::  the titles of a set and every title below them
+::
+++  reach
+  |=  hit=(set iid:sur)
+  ^-  (list iid:sur)
+  ~(tap in (~(gas in hit) (under hit)))
 ::  items with the owner's edits on top. +eff-of reads only what the
 ::  named items need, which is all a poke or a check does.
 ::
