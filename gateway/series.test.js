@@ -1635,6 +1635,37 @@ test('an id of an older gateway goes to no other title, since the owner may have
   }
 });
 
+test('an episode that leaves a film keeps what hid that film, also when the id goes to a milder one', async (t) => {
+  const s = setup(t), id = film('lodgers', 1984), files = [1, 2].map((n) => `Lodgers (1984)/Lodgers - S01E0${n}`);
+  for (const f of files) {
+    s.had(`${f}.avi`, id);
+    s.put(`${f}.nfo`, NFO('episodedetails', '<mpaa>TV-Y</mpaa>'));
+  }
+  Object.assign(s.raw.get(id), { rating: 'R', labels: ['xmas'] }); // what a file that is gone said
+  s.edit(id, { tags: ['mine'] });
+  for (let n = 0; n < 3; n++) {
+    await s.scan();
+    const e = s.of('episode').find((i) => i.id !== id);
+    assert.deepEqual([e.rating, [...e.labels].sort()], ['R', ['mine', 'xmas']], `scan ${n}`);
+  }
+  // what the owner said there is followed, so it goes with the edit
+  s.edit(id, null);
+  await s.scan();
+  assert.deepEqual(s.of('episode').find((i) => i.id !== id).labels, ['xmas']);
+});
+
+test('an episode that leaves a film follows the edits of the owner on it, and keeps none of them', async (t) => {
+  const s = setup(t), id = film('lodgers', 1984);
+  for (const n of [1, 2]) s.had(`Lodgers (1984)/Lodgers - S01E0${n}.avi`, id);
+  s.edit(id, { rating: 'R', labels: ['gore'] });
+  await twice(s);
+  const other = () => { const e = s.of('episode').find((i) => i.id !== id); return [e.rating, e.labels]; };
+  assert.deepEqual(other(), ['R', ['gore']]);
+  s.edit(id, null);
+  await twice(s);
+  assert.deepEqual(other(), [null, []]);
+});
+
 test('an id of an older gateway stays with its title when the file is another copy or has moved', async (t) => {
   const id = (k) => createHash('sha256').update(`l\0${k}`).digest('hex').slice(0, 16);
   const start = (keys) => {
