@@ -30,8 +30,20 @@ export const skipDir = (name, kind, top = false) =>
 
 const seasonOf = (d) => (/^specials?$/i.test(d) ? 0 : SEASON.test(d) ? +SEASON.exec(d)[1] : null);
 
+// A scan asks for the same few names for every file. What they gave is kept until the scan ends.
+const kept = [];
+const keep = (f) => {
+  const got = new Map();
+  kept.push(got);
+  return (s, x = false) => {
+    const k = `${x} ${s}`;
+    return got.get(k) ?? got.set(k, f(s, x)).get(k);
+  };
+};
+export const forget = () => kept.forEach((m) => m.clear());
+
 // "Harbor.Lights.2001.1080p.BluRay-GRP" gives {title: "Harbor Lights", year: 2001}
-export function titleYear(s, episode = false) {
+export const titleYear = keep((s, episode) => {
   const tags = (x) => x.replace(/\[[^\]]*\]/g, ' ');
   s = s.replace(/\{edition-[^}]*\}/gi, ' ').trim();
   // a leading group is a title ("[REC]") when nothing but a year is left without it
@@ -61,8 +73,8 @@ export function titleYear(s, episode = false) {
     }
   }
   const title = s.slice(0, cut).replace(/[\s\-–._(\[]+$/, '').replace(/^[\s\-._]+/, '').replace(/\s+/g, ' ');
-  return { title, year };
-}
+  return Object.freeze({ title, year }); // one for all who ask
+});
 
 // "Show (1995) - Title" without the year, when text follows it.
 const noYear = (s) => s.replace(/(?<=\S)[\s._-]+(?:\((?:19|20)\d\d\)|\[(?:19|20)\d\d\]|(?:19|20)\d\d)(?=[\s._-]+(?!\d{3,4}[pi])[^\s._-])/, '');
@@ -89,10 +101,10 @@ function sameFilm(file, folder) {
 export const fileTitle = (path) => titleYear(path.split('/').pop().replace(EXT, '')).title.toLowerCase().replace(PART, '');
 
 // The same title in another spelling: "Howls Moving Castle" for "Howl's Moving Castle", or without "The".
-export const looseTitle = (s) => {
+export const looseTitle = keep((s) => {
   const t = s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f'’]/g, '').replace(/&/g, ' and ').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim(); // kana voicing and vowel signs tell titles apart
   return t.replace(/^(?:the|an?) (?=.)/, '') || s.toLowerCase();
-};
+});
 
 // "The Expanse - Complete Season 2 S02" is a folder with a part of "The Expanse".
 export const showTitle = (s) => s.replace(/(?<=\S)[\s\-–:,(]+(?:(?:the )?complete\b.*|(?:seasons?|series) \d.*|s\d{1,2}(?:\b.*)?)$/i, '');

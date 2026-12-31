@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
-import { fileTitle, isPromo, looseTitle, parseName, showTitle, skipDir, titleYear } from './names.js';
+import { fileTitle, forget, isPromo, looseTitle, parseName, showTitle, skipDir, titleYear } from './names.js';
 import { cert, nr, parseNfo } from './nfo.js';
 import { episodesIn, limitsKey, settle } from './series.js';
 
@@ -150,7 +150,16 @@ function lostKeys(lid, known, files, gone) {
 function seriesKeys(lid, known, named, had, here, kept) {
   const { idOf } = holder(lid, known);
   const sent = (keys) => keys.map(idOf).find((x) => known.has(x));
+  const made = new Map();
+  // asked for twice, and made anew only when the show got another name between (see oneName)
   const keysOf = (f, e) => {
+    const m = made.get(f);
+    if (m && m.show === e.show && m.year === e.year) return m.keys;
+    const keys = keysFor(f, e);
+    made.set(f, { show: e.show, year: e.year, keys });
+    return keys;
+  };
+  const keysFor = (f, e) => {
     const made = (names) => {
       const k = episodeKeys(e, '', names);
       return { ...k, whole: wholeOf(e, k.epKeys) };
@@ -574,7 +583,7 @@ export class Scanner extends EventEmitter {
     this.#late = failed;
     this.#timer = setTimeout(() => {
       this.#timer = null;
-      for (const lid of this.#series.keys()) this.#chain = this.#chain.then(() => this.#redo(lid)).catch((e) => this.#err(`${lid}: ${short(e)}`));
+      for (const lid of this.#series.keys()) this.#chain = this.#chain.then(() => this.#redo(lid)).catch((e) => this.#err(`${lid}: ${short(e)}`)).finally(forget);
     }, failed ? Math.min(this.#soon * 2 ** this.#tries++, RETRY) : this.#soon).unref();
   }
 
@@ -676,6 +685,7 @@ export class Scanner extends EventEmitter {
         }
       }
     } finally {
+      forget();
       this.#st.running = false;
       this.#tick(true);
     }
