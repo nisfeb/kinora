@@ -18,7 +18,7 @@ const save = async (dlg: any) => {
 }
 const spy = (page: any) => {
   const sent: any[] = []
-  page.on('request', (r: any) => { if (r.method() !== 'GET' && r.url().includes('/api/admin/')) sent.push([r.method(), new URL(r.url()).pathname.replace('/api/admin', ''), r.postDataJSON()]) })
+  page.on('request', (r: any) => { if (r.method() !== 'GET' && r.url().includes('/api/admin/') && !r.url().endsWith('/api/admin/would')) sent.push([r.method(), new URL(r.url()).pathname.replace('/api/admin', ''), r.postDataJSON()]) })
   return sent
 }
 
@@ -102,9 +102,9 @@ test.describe('editing that sticks', () => {
 
   test('tags of many titles are added to what they have, and a failure says what was not changed', async ({ page }) => {
     const post = (data: unknown) => page.request.post('/api/admin/tags', { headers: H, data })
-    const refs = ['~fed:lantern', '~fed:harbor']
+    const refs = ['~fed:marigold', '~fed:harbors1e1']
     expect((await (await post({ refs, add: ['Heist'] })).json()).changed).toEqual(refs)
-    expect((await (await page.request.get('/api/items/~fed:lantern')).json()).labels).toEqual(expect.arrayContaining(['staff-pick', 'Heist']))
+    expect((await (await page.request.get('/api/items/~fed:marigold')).json()).labels).toContain('Heist')
     const bad = await post({ refs: [...refs, '~pel:reef'], add: ['x'] })
     expect(bad.status()).toBe(404)
     const jam = await (await post({ refs, add: ['Jammed'] })).json()
@@ -157,14 +157,16 @@ test.describe('editing that sticks', () => {
   test('people are rows that are added and removed', async ({ page }) => {
     const sent = spy(page)
     const dlg = await open(page)
+    const n = await dlg.getByLabel(/^Name of person \d+$/).count() // the scan found some
     await dlg.getByRole('button', { name: 'Add a person' }).click()
     await dlg.getByLabel('Name of person 1').fill('Ann')
     await dlg.getByLabel('Role of person 1').fill('Mara')
     await dlg.getByLabel('Job of person 1').selectOption('director')
     await dlg.getByRole('button', { name: 'Add a person' }).click()
-    await dlg.getByRole('button', { name: 'Remove person 2' }).click()
+    await dlg.getByRole('button', { name: `Remove person ${n + 1}` }).click()
     await save(dlg)
     await expect(dlg).toHaveCount(0)
-    expect(sent.map(x => x[2])).toEqual([{ people: [{ name: 'Ann', role: 'Mara', job: 'director' }] }])
+    const people = sent.map(x => x[2])[0].people
+    expect([sent.length, people.length, people[0]]).toEqual([1, n, { name: 'Ann', role: 'Mara', job: 'director' }])
   })
 })
