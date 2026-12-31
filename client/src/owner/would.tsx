@@ -7,7 +7,7 @@ import { adm } from './common'
 export type Side = { count: number; titles: { ref: string; title: string }[] }
 type Row = { gain: Side; lose: Side }
 export type Answer = { covers: string; profiles: Record<string, Row>; ships: Record<string, Row>; order?: ('edit' | 'tags')[] }
-export type Ask = { state: 'idle' } | { state: 'loading' } | { state: 'failed'; message: string } | { state: 'done'; answer: Answer }
+export type Ask = { state: 'idle' } | { state: 'loading' } | { state: 'failed'; message: string; code?: string } | { state: 'done'; answer: Answer }
 export type Question = { path: string; body: unknown }
 
 // Asks after a pause, once for each question, and again when it changes. No question is idle.
@@ -39,7 +39,7 @@ export function useWould(q: Question | null) {
     const t = setTimeout(() => {
       adm<Answer>(q.path, 'POST', q.body).then(
         r => live && setSt({ key, ask: { state: 'done', answer: r } }),
-        e => live && setSt({ key, ask: { state: 'failed', message: (e as Error).message } }))
+        e => live && setSt({ key, ask: { state: 'failed', message: (e as Error).message, code: (e as { code?: string }).code } }))
     }, 400)
     return () => { live = false; clearTimeout(t) }
   }, [key])
@@ -63,9 +63,11 @@ export function lines(a: Answer, names: Record<string, string>, pick: 'gain' | '
 }
 
 // What a save must be asked about, or null when the answer is known and nobody sees more.
-export function guard(ask: Ask, names: Record<string, string>): { title: string; text: string; yes: string } | null {
+// blind is set when nothing is known, and then saving is the owner's call.
+export function guard(ask: Ask, names: Record<string, string>): { title: string; text: string; yes: string; blind?: boolean } | null {
   if (ask.state === 'idle') return null
-  if (ask.state !== 'done') return { title: 'Cannot tell who this changes', text: 'The ship has not said who would see more or fewer titles after this change. Saving may let someone see a title that you meant to keep from them.', yes: 'Save anyway' }
+  if (ask.state === 'failed' && ask.code === 'too-big') return { title: 'Too many titles to check at once', text: 'The ship cannot check this many titles in one question, so it cannot say who would see more of them. Saving may let someone see a title that you meant to keep from them. To have it checked, tag fewer titles at a time.', yes: 'Save anyway', blind: true }
+  if (ask.state !== 'done') return { title: 'Cannot tell who this changes', text: 'The ship has not said who would see more or fewer titles after this change. Saving may let someone see a title that you meant to keep from them.', yes: 'Save anyway', blind: true }
   const g = lines(ask.answer, names, 'gain')
   return g.length ? { title: 'This lets people see more', text: g.join(' '), yes: 'Save and let them see it' } : null
 }
@@ -82,7 +84,7 @@ export function useSure(gate: Gate | null) {
     open: () => set(gate),
     close: () => set(null),
     yes: (save: () => Promise<unknown> | void) => {
-      if (gate && sure && gate.text !== sure.text && gate.title !== 'Cannot tell who this changes') { set(gate); return }
+      if (gate && sure && gate.text !== sure.text && !gate.blind) { set(gate); return }
       return Promise.resolve(save()).then(() => set(null))
     },
   }

@@ -304,6 +304,7 @@ export function makeAdmin(S) {
       const e = it && parseEdit(obj(b.edit), it)
       const t = b.tags === undefined ? null : tagPlan(b.tags)
       if (!it && !t) throw bad('Name a change.')
+      if (t && t.its.length > 400) throw err(400, 'too-big', 'Too many titles to check.')
       const doEdit = () => applyEdit(it, e), doTags = () => { for (const i of t.its) tagIt(i, t.add, t.del) }
       const ids = [...(it ? [it.id] : []), ...(t ? t.its.map(i => i.id) : [])]
       const out = would(ids, () => { if (it) doEdit(); if (t) doTags() })

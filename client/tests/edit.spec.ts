@@ -30,6 +30,13 @@ test.describe('editing that sticks', () => {
     let dlg = await open(page)
     const found = await dlg.getByLabel('Title', { exact: true }).inputValue()
     await expect(dlg.getByRole('button', { name: /Use the found/ })).toHaveCount(0)
+    // "Found" is said only for a value that was found, and the hint is not run into it
+    await expect(dlg.locator('#ef-title-help')).toHaveText(/^Found\.\s*$/)
+    await expect(dlg.locator('#ef-summary-help')).toHaveText(/^Found\./)
+    const year = dlg.locator('#ef-year-help')
+    await expect(year).toHaveText('Found. Between 1800 and 2200. Empty shows no year.')
+    await expect(year.locator('.hint')).toHaveText('Between 1800 and 2200. Empty shows no year.')
+    await expect(dlg.locator('#ef-collections-help')).toHaveText(/^Nothing found\. Separated by commas\.$/)
     await dlg.getByLabel('Title', { exact: true }).fill('Marigold Lane')
     await dlg.getByLabel('Studio', { exact: true }).fill('My Studio')
     await save(dlg)
@@ -241,6 +248,19 @@ test.describe('editing that sticks', () => {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Save anyway' }).click()
     await expect(dlg).toHaveCount(0)
     expect(sent.map(x => x[2])).toEqual([{ studio: 'Elsewhere' }])
+  })
+
+  test('when there are too many titles to check, the confirm says so', async ({ page }) => {
+    await page.route('**/api/admin/would', r => r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'too-big', message: 'Too many titles to check.' }) }))
+    const sent = spy(page)
+    const dlg = await open(page)
+    await dlg.getByLabel('Studio', { exact: true }).fill('Many')
+    await expect(dlg.getByText('Cannot tell who this changes.')).toBeVisible()
+    await dlg.getByRole('button', { name: 'Save' }).click()
+    const ask = page.getByRole('alertdialog', { name: 'Too many titles to check at once' })
+    await expect(ask).toContainText('cannot check this many titles')
+    await ask.getByRole('button', { name: 'Cancel' }).click()
+    expect(sent).toEqual([])
   })
 
   test('a scanned year out of range does not block a save, and a bad one that you type is named at its field', async ({ page }) => {

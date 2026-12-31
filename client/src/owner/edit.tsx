@@ -175,11 +175,11 @@ function Form({ d, got, onClose }: { d: Detail; got: Loaded; onClose: () => void
     const was = found(f)
     const shown = f.k === 'people' ? ((sc.people.length ? sc.people.length + ' people' : '')) : was
     return (
-      <span class="help" id={'ef-' + f.k + '-help'}><strong>{mine ? 'Yours' : 'Found'}</strong>
+      <span class="help" id={'ef-' + f.k + '-help'}><strong>{mine ? 'Yours' : shown ? 'Found.' : 'Nothing found.'}</strong>
         {mine && !reset.has(f.k) && (shown || f.k === 'year' || f.k === 'rating') ? <> {'\u2013'} the scan found {shown ? <q>{shown}</q> : 'nothing'}. </> : ' '}
         {yours(f.k) && !reset.has(f.k) && <button type="button" class="btn" aria-label={`Use the found ${f.label.toLowerCase()}`} onClick={() => back(f)}>Use the found one</button>}
         {reset.has(f.k) && 'The found one comes back when you save. '}
-        {f.help}
+        {f.help && <span class="hint">{f.help}</span>}
       </span>
     )
   }
