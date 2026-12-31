@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -189,6 +189,8 @@ test('a new show waits while a season cannot be read, since its limits are not k
   s.items.clear();
   s.raw.clear();
   s.sent(...ids);
+  s.db.exec('DELETE FROM file_items'); // its files had these films
+  ids.forEach((id, n) => s.db.prepare("INSERT INTO file_items SELECT id, ? FROM files WHERE path LIKE ?").run(id, `%S0${n + 1}E01.avi`));
   s.lock('Gore Hour/S2', 0);
   await s.scan(1).finally(() => s.lock('Gore Hour/S2', 0o755));
   assert.deepEqual([...s.items.values()].map((i) => [i.kind, i.title]), [['movie', 'old'], ['movie', 'old']]);
@@ -622,9 +624,8 @@ test('a copy that was a film keeps its id beside an episode that was always one'
   s.put('Lodgers/Lodgers S01E01.avi');
   await s.scan();
   const [a] = at(s, 'Lodgers/Lodgers S01E01.avi');
-  s.sent(b);
+  s.had('Lodgers/Lodgers S01E01 The Attic.mkv', b);
   s.edit(b, { labels: ['gore'] });
-  s.put('Lodgers/Lodgers S01E01 The Attic.mkv');
   await twice(s);
   assert.deepEqual([at(s, 'Lodgers/Lodgers S01E01.avi'), at(s, 'Lodgers/Lodgers S01E01 The Attic.mkv'), gone(s)], [[a], [b], []]);
   assert.deepEqual(s.items.get(b).labels, ['gore']);
@@ -1610,4 +1611,51 @@ test('an episode that stays a film has the rating and labels of its own NFO, and
   const [extra, heat] = [of('heat s01e02 behind the scenes'), of('heat')];
   assert.deepEqual([extra.rating, extra.labels, heat.rating, heat.labels], ['R', ['adult'], null, []]);
   assert.notEqual(extra.title, 'x');
+});
+
+test('an id of an older gateway goes to no other title, since the owner may have opened it', async (t) => {
+  const id = (k) => createHash('sha256').update(`l\0${k}`).digest('hex').slice(0, 16);
+  for (const [kind, other, file, old] of [
+    // the folder gave the name, and the file that had the item is gone
+    ['movie', 'Other (2001).mkv', 'Tin Whistle S01/Tin Whistle S01E05.mkv', ['m|tin whistle s01|']],
+    ['show', 'Other/Season 1/Other - S01E01.mkv', 'Shows/Paper Moon/Season 1/Paper Moon - S01E01.mkv', ['s|shows|', 'n|shows||1', 'e|shows||1|e1']],
+  ]) {
+    const s = setup(t), was = old.map(id);
+    s.db.prepare('UPDATE libraries SET kind = ?').run(kind);
+    s.had(other, id(kind === 'movie' ? 'm|other|2001' : 'e|other||1|e1'));
+    s.sent(...was);
+    for (const i of was) s.edit(i, { rating: 'G' });
+    s.put(file);
+    await twice(s);
+    const [ep] = at(s, file), season = s.items.get(ep).parent, show = s.items.get(season).parent;
+    for (const i of [ep, season, show]) {
+      assert.ok(!was.includes(i), `${kind}: ${s.items.get(i).kind} has the id of another title`);
+      assert.equal(s.items.get(i).rating, null, `${kind}: ${s.items.get(i).kind}`);
+    }
+  }
+});
+
+test('an id of an older gateway stays with its title when the file is another copy or has moved', async (t) => {
+  const id = (k) => createHash('sha256').update(`l\0${k}`).digest('hex').slice(0, 16);
+  const start = (keys) => {
+    const s = setup(t);
+    s.db.exec("UPDATE libraries SET kind = 'show'");
+    s.had('Other/Season 1/Other - S01E01.mkv', id('e|other||1|e1'));
+    s.sent(...keys.map(id));
+    return s;
+  };
+  const ids = (s, file) => { const [e] = at(s, file), n = s.items.get(e).parent; return [s.items.get(n).parent, n, e]; };
+  // a better copy under the name of the title itself, while the first one is gone
+  const own = ['s|birch|', 'n|birch||1', 'e|birch||1|e1'], a = start(own);
+  a.put('Birch/Season 1/Birch - S01E01 1080p.mkv');
+  await twice(a);
+  assert.deepEqual(ids(a, 'Birch - S01E01 1080p.mkv'), own.map(id));
+  // the same file in another place, moved while the gateway was being replaced
+  const old = ['s|shows|', 'n|shows||1', 'e|shows||1|e1'], b = start(old), from = 'Shows/Birch/Season 1/Birch - S01E01.mkv', to = 'Shows/Birch/S01/Birch - S01E01.mkv';
+  b.had(from, id(old[2]));
+  const { path } = b.db.prepare("SELECT path FROM files WHERE path LIKE '%Birch%'").get(), st = statSync(path);
+  b.db.prepare('UPDATE files SET mtime = ?, info = ? WHERE path = ?').run(Math.floor(st.mtimeMs), JSON.stringify({ duration: 90000 }), path);
+  b.move(from, to);
+  await twice(b);
+  assert.deepEqual(ids(b, to), old.map(id));
 });

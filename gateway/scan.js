@@ -1065,9 +1065,14 @@ export class Scanner extends EventEmitter {
       if (kind === 'movie') p.keys = [p, p.own].flatMap((x) => [nk, nkOld].map((q) => `m|${q(x.title)}|${x.year ?? ''}`));
       else Object.assign(p, episodeKeys(p, f.base, [{ show: p.show, year: one?.plain ? null : p.year }, ...(one ? [{ show: one.title, year: one.year }] : []), p.own, ...(p.wasShow ? [p.wasShow] : [])]));
     }
-    let ever = known, bar, eps = {};
+    let ever = known, bar = () => false, eps = {};
     const had = new Map(); // the items of each file at the last scan
     for (const l of this.#db.prepare('SELECT file, iid FROM file_items JOIN files ON id = file WHERE lid = ?').all(lid)) (had.get(l.file) ?? had.set(l.file, []).get(l.file)).push(l.iid);
+    const went = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`gone.${lid}`)?.value ?? '{}');
+    // An id that an older gateway sent has no key, and the ship may have the owner's edits under it. It stood for the files
+    // that it had, so a title with none of those does not get it by an older name, such as that of a folder.
+    const were = (f) => [...had.get(f.id) ?? [], ...Object.keys(went[sameFile(f.size, f.mtime, f.info)]?.was ?? {})];
+    const stood = (f, id, leaf = true) => known.get(id) !== null || !had.size || were(f).some((x) => (leaf ? x === id : known.get(x) === null));
     if (kind === 'movie') {
       for (const f of named) add(films, f.dir, f.p.keys[0]);
       eps = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`was.${lid}`)?.value ?? '{}');
@@ -1076,7 +1081,9 @@ export class Scanner extends EventEmitter {
       bar = barOf(eps, named.filter((f) => f.p.type === 'movie'));
     }
     for (const { p } of named) lists.push(p.keys, ...(p.type === 'movie' ? [] : [p.seasonKeys, ...p.epKeys]));
-    const ids = idsOf(lid, ever, lists, bar);
+    const of = new Map(); // the files of each key
+    for (const f of named) for (const [k] of f.p.type === 'movie' ? [f.p.keys] : [f.p.keys, f.p.seasonKeys, ...f.p.epKeys]) (of.get(k) ?? of.set(k, []).get(k)).push(f);
+    const ids = idsOf(lid, ever, lists, (key, id) => bar(key, id) || (makeId(lid, key) !== id && !of.get(key).some((f) => stood(f, id, !/^[sn]/.test(key)))));
     for (const f of named) {
       const p = f.p;
       let leafs;
@@ -1139,7 +1146,6 @@ export class Scanner extends EventEmitter {
     // A file that was hidden stays hidden, whatever the reason that its item is a new one: another name, another kind, a
     // copy, or a folder that is away. A new item has all that hid its files before, and a new show what hid their shows.
     // This is the only match that is sure, and only when each file of the item was seen by a rating.
-    const went = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`gone.${lid}`)?.value ?? '{}');
     const lineOf = (x) => {
       const line = [];
       for (let i = now(x); i; i = now(i.parent)) line.push({ from: i.id, kind: i.kind, rating: i.rating ?? null, labels: i.labels ?? [], sure: true });
