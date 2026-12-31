@@ -498,6 +498,13 @@
       [%share pel wide %.n]
       (kid wide)
   ==
+::  a folder can hold thousands of titles, and a question can come each second
+::
+++  test-the-gateway-gets-no-list-of-titles
+  =/  w  (dos base ~[[%folder f1 'Kids' ~] [%folder-items f1 ~[(fr 'a1')] ~] [%share pel (fold-ers ~[f1]) %.n]])
+  =^  l  w  (go w pel t0 [%ask 'q1' %owner fed %open 's1' 'a1' %play '{}'])
+  (ok %no-items =((ups l fed) ~[[%serve 'q1' pel [%open 's1' 'a1' %play '{}'] shut]]))
+::
 ++  test-a-strict-group-on-every-path
   =/  w  wide-world
   =/  w1  (do w [%group g1 strict])

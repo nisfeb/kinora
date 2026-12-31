@@ -991,7 +991,8 @@
   |=  [who=ship id=@t o=op:sur lim=limits:sur]
   ^-  qs
   =.  serving  (~(put by serving) [who id] o)
-  [(tell [%serve id who o lim]) state]
+  ::  the gateway needs the height, and the titles of a folder can be thousands
+  [(tell [%serve id who o lim(items ~)]) state]
 ::  the gateway answered. Judge again, because things change in between.
 ::
 ++  recheck

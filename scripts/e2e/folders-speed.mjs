@@ -62,8 +62,6 @@ try {
     out[`folders-for:${p}`] = await median(() => scry(`/folders-for/${p}`), 5)
   }
   await poke({ share: { ship: FRIEND, limits: limits({ folders: [FID] }), comet: false } }, { unshare: { ship: FRIEND } })
-  // %serve hands these to the gateway with every question of a friend
-  out.serveLimitsKB = Math.round(JSON.stringify((await scry('/access')).ships[FRIEND]).length / 1024)
   out.access = await median(() => scry('/access'), 5)
   out.edit = await median((i) => poke({ edit: { iid: iid(i), edit: { title: `New ${i}` } } }, { edit: { iid: iid(i), edit: { title: null } } }), 5)
   out.tag200 = Math.round(await ms(() => poke({ tag: { iids: lots(N)[0].map(iid), add: ['speed'], del: [] } }, { tag: { iids: lots(N)[0].map(iid), add: [], del: ['speed'] } })))
