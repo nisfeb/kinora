@@ -189,6 +189,23 @@ test('a vanished mount or an empty folder that had files deletes nothing', async
   assert.equal(s.items.size, 2);
 });
 
+test('one of two folders that is empty now keeps the whole library', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  const second = join(s.dir, 'second');
+  mkdirSync(second);
+  s.db.prepare('INSERT INTO paths VALUES (?, ?)').run('l', second);
+  s.put('A (2001).mkv');
+  writeFileSync(join(second, 'B (2002).mkv'), 'x');
+  await s.scanner.scan('l');
+  assert.equal(s.items.size, 2);
+  rmSync(join(second, 'B (2002).mkv')); // a drive that is gone leaves an empty mountpoint
+  const st = await s.scanner.scan('l');
+  assert.match(st.errors.join(), /no files found/);
+  assert.equal(s.pushes.at(-1).del.length, 0);
+  assert.equal(s.items.size, 2);
+});
+
 test('an unreadable folder keeps the files that were in it', { skip: process.getuid?.() === 0 }, async (t) => {
   const s = setup();
   t.after(() => {
