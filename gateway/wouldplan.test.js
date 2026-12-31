@@ -171,3 +171,21 @@ test('a title that is gone is named in the refusal, so the caller can leave it o
   assert.deepEqual(r.refs, ['~fed:gonegone1', '~fed:gonegone2']);
   assert.equal(seen.length, 0, 'nothing was asked of the ship');
 });
+
+test('a person who gains in two parts and in more than 20 titles is counted in full, and 20 are named', async () => {
+  const { ctx, routes, seen, ref } = setup(300);
+  const old = ctx.ship.scry;
+  ctx.ship.scry = async (p) => {
+    if (!p.startsWith('/would/')) return old(p);
+    const add = asked(p)[0]['folder-items'].add;
+    seen.push(asked(p));
+    return { profiles: { kid: { gain: { count: add.length, refs: add.slice(0, 20) }, lose: none } }, ships: {} };
+  };
+  const refs = Array.from({ length: 300 }, (_, i) => ref(i));
+  const r = await would(routes, [{ 'folder-items': { fid: F('a'), add: refs, del: [] } }]);
+  assert.equal(r.status, 200);
+  assert.ok(seen.length > 1);
+  assert.equal(r.body.profiles.kid.gain.count, 300);
+  assert.equal(r.body.profiles.kid.gain.titles.length, 20);
+  assert.equal(new Set(r.body.profiles.kid.gain.titles.map((t) => t.ref)).size, 20);
+});

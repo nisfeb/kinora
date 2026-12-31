@@ -189,11 +189,10 @@ export function edit(ctx) {
   const PARTS = { most: 80, at_once: 3 };
   const parted = async ({ fid, add, del }, byRef) => {
     if (del.length || !add.length) throw fail(400, 'too-big', 'This change is too long to check.');
-    // titles of friends cannot change what is seen of ours, so only ours are asked
-    const ours = add.filter((r) => byRef.get(r)?.ship === self());
+    // a friend's title is asked too, since a profile can gain it. The agent judges it with the shelf of the friend.
     const top = (r) => { const seen = new Set(); while (byRef.get(r)?.parent && !seen.has(r)) { seen.add(r); r = byRef.get(r).parent; } return r; };
     const fam = new Map();
-    for (const r of ours) (fam.get(top(r)) ?? fam.set(top(r), []).get(top(r))).push(r);
+    for (const r of add) (fam.get(top(r)) ?? fam.set(top(r), []).get(top(r))).push(r);
     const room = Math.floor((WOULD_PATH - '/would/'.length) / 2) - JSON.stringify([{ 'folder-items': { fid, add: [], del: [] } }]).length - 8;
     const parts = [];
     let cur = [], size = 0;
