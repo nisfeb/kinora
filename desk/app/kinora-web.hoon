@@ -386,6 +386,14 @@
     ==
   ::
       [%'PUT' %lists @ ~]
+    =/  nm=json  (get:web body 'name')
+    =/  have=json  (get:web (scry /lists/owner) 'playlists')
+    ?.  &(?=([%s *] nm) !=(~ (trim:web (trip p.nm))) (lte (met 3 p.nm) 100))
+      (no id 400 'bad-request' 'Send an id and a name.')
+    ?:  (gth (lent (arr:web (get:web body 'items'))) 1.000)
+      (no id 409 'full' 'This playlist is full. It holds 1,000 items.')
+    ?:  &(?=([%o *] have) !(~(has by p.have) i.t.way.x) (gte ~(wyt by p.have) 100))
+      (no id 409 'full' 'This profile has 100 playlists already. Delete one first.')
     =/  all  ((list-of:dj 1.000 ref:dj) (get:web body 'items'))
     %+  poke  /act/[id]
     :^  %playlist  %owner  (name:dj s+i.t.way.x)

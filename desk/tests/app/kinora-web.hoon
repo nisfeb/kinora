@@ -444,6 +444,33 @@
   =/  l  (turn (bodies a) titles)
   ?>  ?=([* ~] l)
   (ex-equal !>((scag 2 i.l)) !>(`(list @t)`~['Up' 'Upside']))
+::  G14: the playlist limits answer in words, they do not crash or nack
+::
+++  test-playlist-limits-answer
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  =/  full=json
+    %-  pairs:enjs:format
+    :~  ['later' a+~]
+        :-  'playlists'
+        %-  pairs:enjs:format
+        %+  turn  (gulf 1 100)
+        |=  n=@ud
+        [(crip "p{(a-co:co n)}") (pairs:enjs:format ~[['name' s+'x'] ['items' a+~]])]
+    ==
+  =/  many=@t
+    (crip "\{\"name\":\"x\",\"items\":[{(zing (reap 1.000 "0,"))}0]}")
+  ;<  ~  bind:m  (stage ~ o+~ full)
+  ;<  a=(list card)  bind:m  (http & 'PUT' '/apps/kinora/api/lists/p101' '{"name":"x","items":[]}')
+  ;<  b=(list card)  bind:m  (http & 'PUT' '/apps/kinora/api/lists/p7' many)
+  ;<  c=(list card)  bind:m  (http & 'PUT' '/apps/kinora/api/lists/p7' '{"name":" ","items":[]}')
+  ;<  d=(list card)  bind:m  (http & 'PUT' '/apps/kinora/api/lists/p7' '{"name":"y","items":[]}')
+  ;<  ~  bind:m  (ex-equal !>((codes a)) !>(`(list @ud)`~[409]))
+  ;<  ~  bind:m  (ex-equal !>((codes b)) !>(`(list @ud)`~[409]))
+  ;<  ~  bind:m  (ex-equal !>((codes c)) !>(`(list @ud)`~[400]))
+  ;<  ~  bind:m  (ex-equal !>((lent (acts a))) !>(0))
+  (ex-equal !>((lent (acts d))) !>(1))
 ::  F52: a stranger cannot hold a subscription on our responses
 ::
 ++  test-watch-stranger
