@@ -30,6 +30,14 @@ const KEYS: [string, string][] = [
   ['F', 'Full screen'], ['P', 'Picture in picture'], ['C', 'Next subtitle track'], ['< and >', 'Slower and faster'],
   ['N', 'Next title'], ['S', 'Skip the intro, recap or credits'], ['?', 'This list'], ['Escape', 'Close, or leave the player'],
 ]
+// A language as one short code: eng and fre become en and fr. Text that is no code stays as it is. und and nothing match nothing.
+const lg = (x: string) => { if (!x || x === 'und') return ''; try { return Intl.getCanonicalLocales(x)[0] } catch { return x } }
+// The text track of the other copy that speaks this language: the same code first, else the same code before the dash.
+const sameLanguage = (subs: Sub[], lang: string) => {
+  const text = subs.filter(t => t.kind === 'text'), want = lg(lang)
+  if (!want) return undefined
+  return (text.find(t => t.lang === lang) ?? text.find(t => lg(t.lang) === want) ?? text.find(t => lg(t.lang).split('-')[0] === want.split('-')[0]))?.n
+}
 const FIND = -1 // the entry of the subtitle menu that is no track
 const label = (x: { lang: string; title: string; file?: number }, i: number) => x.file ? x.lang.toUpperCase() + ' \u00b7 file ' + x.file : [x.title, x.lang && x.lang.toUpperCase()].filter(Boolean).join(' / ') || 'Track ' + (i + 1)
 
@@ -221,7 +229,7 @@ export function Player({ ref0, q, owner }: { ref0: string; q: URLSearchParams; o
     const cur = change.sub == null ? s?.play.subs.find(t => t.n === mm.subSel) : undefined
     const same = cur?.file ? r.play.subs.find(t => t.file === cur.file && t.lang === cur.lang)?.n : undefined
     const kept = change.version == null ? (cur?.file ? same : change.sub == null ? mm.subSel : null)
-      : same ?? (cur?.lang ? r.play.subs.find(t => t.kind === 'text' && t.lang === cur.lang)?.n : undefined)
+      : same ?? (cur ? sameLanguage(r.play.subs, cur.lang) : undefined)
     await attach(r, kept ?? null, gen)
   }
 

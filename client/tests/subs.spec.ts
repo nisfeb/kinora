@@ -233,7 +233,7 @@ test('another copy keeps the language of a track from the internet, and a first 
   const ref = '~fed:vesper'
   const found = (await (await page.request.get('/api/subs/' + encodeURIComponent(ref) + '?lang=en')).json()).results.map((r: any) => r.file)
   await page.request.post('/api/subs/' + encodeURIComponent(ref), { headers: { 'X-Kinora': '1' }, data: { lang: 'en', file: found[0] } })
-  const opened = await otherCopy(page, [{ n: 0, lang: 'en', title: 'English', forced: false, kind: 'text' }, { n: 1, lang: 'fra', title: 'Francais', forced: false, kind: 'text' }])
+  const opened = await otherCopy(page, [{ n: 0, lang: 'eng', title: 'English', forced: false, kind: 'text' }, { n: 1, lang: 'fra', title: 'Francais', forced: false, kind: 'text' }])
   await page.goto(play(ref))
   await expect.poll(() => time(page)).toBeGreaterThan(0.5)
   await page.mouse.move(50, 50)
@@ -242,7 +242,7 @@ test('another copy keeps the language of a track from the internet, and a first 
   await expect.poll(() => shownLangs(page)).toEqual(['en'])
   await toOtherCopy(page)
   await expect.poll(opened).toBe(2)
-  await expect.poll(() => shownLangs(page)).toEqual(['en']) // the first track of the other copy, number 0
+  await expect.poll(() => shownLangs(page)).toEqual(['eng']) // the first track of the other copy, number 0, with a longer code
 })
 
 test('another copy: a built-in track that is the first one, number 0, is still chosen', async ({ page, csp }) => {
