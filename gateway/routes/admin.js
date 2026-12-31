@@ -196,6 +196,7 @@ export function admin(ctx) {
       q('DELETE FROM added WHERE lid = ?');
       q("DELETE FROM settings WHERE key = 'first.' || ?");
       q("DELETE FROM settings WHERE key = 'like.' || ?");
+      q("DELETE FROM settings WHERE key = 'gone.' || ?");
       q("DELETE FROM settings WHERE key = 'was.' || ?");
       q("DELETE FROM settings WHERE substr(key, 1, length('moved.' || ?1 || '.')) = 'moved.' || ?1 || '.'");
       q('DELETE FROM paths WHERE lid = ?');

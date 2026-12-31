@@ -15,7 +15,7 @@ import { testDb } from './testdb.js';
 const random = (n) => () => { n = (n + 0x6D2B79F5) | 0; let t = Math.imul(n ^ (n >>> 15), 1 | n); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 const INFO = { container: 'matroska', duration: 1_500_000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 1920, height: 1080 }, audio: [], subs: [], chapters: [] };
 const NAMES = ['Amber Harbor', 'Hollow Crown', 'Paper Moon Club'];
-const reached = { moved: 0, retitled: 0, hid: 0, shared: 0, freed: 0, edited: 0, lost: 0, broken: 0, aborted: 0, scans: 0 };
+const reached = { moved: 0, retitled: 0, hid: 0, one: 0, shared: 0, freed: 0, edited: 0, lost: 0, broken: 0, aborted: 0, scans: 0 };
 
 async function sequence(seed, t) {
   const R = random(seed), int = (n) => Math.floor(R() * n), pick = (a) => a[int(a.length)], chance = (p) => R() < p;
@@ -62,7 +62,7 @@ async function sequence(seed, t) {
     mkdirSync(dirname(join(root, to)), { recursive: true });
     renameSync(join(root, rel), join(root, to));
     if (title) { rmSync(join(root, nfo(rel)), { force: true }); note(to, title); } else if (existsSync(join(root, nfo(rel)))) renameSync(join(root, nfo(rel)), join(root, nfo(to)));
-    if (title && chance(0.4)) { utimesSync(join(root, to), 1e6 + int(1e6), 1e6 + int(1e6)); unsure.add(uid.get(rel)); } // not surely the same file
+    if (title && chance(0.4)) { utimesSync(join(root, to), 1e6 + int(1e6), 1e6 + int(1e6)); unsure.add(uid.get(rel)); hidden.delete(uid.get(rel)); } // not surely the same file
     files.set(to, title ?? files.get(rel));
     files.delete(rel);
     uid.set(to, uid.get(rel));
@@ -104,7 +104,7 @@ async function sequence(seed, t) {
   const step = () => { if (stopAt && !--stopAt) { reached.aborted++; scanner.stop(); } };
   const start = () => {
     scanner = new Scanner({
-      db, push, soon: 5, keyframes: async () => [0], have: () => (agent.up ? (i) => view.get(i) ?? null : null),
+      db, push, soon: 5, keyframes: async () => [0], have: () => (agent.up ? (i) => view.get(i) ?? null : null), edits: async () => (agent.up ? Object.fromEntries(edits) : null),
       probe: async () => (step(), INFO),
       fs: { stat: fsp.stat,
         realpath: async (p) => { if (missing && p === root) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return fsp.realpath(p); },
@@ -157,6 +157,7 @@ async function sequence(seed, t) {
     before = now;
   };
   const seen = new Set(); // ids that somebody could see
+  const later = new Set(); // titles of which one item was hidden
   const was = new Map(); // path: title, also of those that are gone
   const scan = async (first) => {
     for (const [r, x] of files) was.set(r, x);
@@ -164,7 +165,9 @@ async function sequence(seed, t) {
     const st = await scanner.scan('l');
     say(`scan ${st.errors}`);
     if (process.env.LOG) console.log(db.prepare('SELECT f.path, i.iid, p.key FROM file_items i JOIN files f ON f.id = i.file LEFT JOIN pushed p ON p.iid = i.iid').all().map((r) => `    ${r.path.slice(root.length + 1)}: ${r.iid} ${r.key} ${JSON.stringify(view.get(r.iid)?.labels)}`).join('\n'));
+    if (!st.errors.length && agent.up && agent.answer === 'yes') for (const x of later) { titles.get(x).edited = true; later.delete(x); }
     look(first);
+    if (!st.errors.length) for (const rel of before.keys()) unsure.delete(uid.get(rel)); // known by its new time from here on
   };
 
   // ---- the library, and for most of the film ones what the scanner sent that knew no series
@@ -185,6 +188,7 @@ async function sequence(seed, t) {
       db.prepare("INSERT INTO pushed (iid, lid, hash) VALUES (?, 'l', 'old')").run(id);
       raw.set(id, { id, lib: 'l', kind: 'movie', parent: null, title: 'old', rating: null, labels: [], added: 1 });
       show(id);
+      if (sees(id, { block: 'adult' })) seen.add(id);
     }
     before = links();
     if (chance(0.6)) edit();
@@ -201,7 +205,10 @@ async function sequence(seed, t) {
     const below = (i) => { for (let x = view.get(i); x; x = view.get(x.parent)) if (x.id === id) return true; return false; };
     const sub = [...view.keys()].filter(below);
     const leaf = bound.has(id);
-    const all = new Set(leaf ? [id, ...[...links()].filter(([rel]) => bound.get(id).has(was.get(rel))).flatMap(([, ids]) => ids)].filter((i) => view.has(i)) : [id]);
+    // The owner may hide only one of two items of an episode. The other one is hidden after the next scan that can be done.
+    const one = leaf && kind === 'movie' && bound.get(id).size === 1 && /\|S01E\d+$/.test([...bound.get(id)][0]) && view.get(id).kind === 'episode' && chance(0.5);
+    if (one) { later.add([...bound.get(id)][0]); reached.one++; }
+    const all = new Set(one ? [id] : leaf ? [id, ...[...links()].filter(([rel]) => bound.get(id).has(was.get(rel))).flatMap(([, ids]) => ids)].filter((i) => view.has(i)) : [id]);
     for (const i of all) {
       edits.set(i, { rating: 'R', labels: ['adult', ...new Set([...(bound.get(i) ?? [])].flatMap((x) => titles.get(x).nfo.labels))] });
       show(i);

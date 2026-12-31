@@ -66,7 +66,7 @@ export async function start(raw, { log = defaultLog } = {}) {
       await ship.poke({ items: { set: set.slice(i, i + 200), del: del.slice(i, i + 200) } });
     }
   };
-  const scanner = ctx.scanner = new Scanner({ db, push, tmdb, probes: Number(process.env.KINORA_PROBES) || 4, have: (lid) => {
+  const scanner = ctx.scanner = new Scanner({ db, push, tmdb, probes: Number(process.env.KINORA_PROBES) || 4, edits: () => ship.scry('/catalog').then((c) => c?.edits ?? null, () => null), have: (lid) => {
     if (!mirror.up) return null;
     return mirror.libs().some((l) => l.ship === ship.name && l.lid === lid) && ((iid) => mirror.item(`${ship.name}:${iid}`));
   } });

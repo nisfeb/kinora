@@ -22,7 +22,8 @@ function setup(kind = 'movie', opts = {}) {
   db.prepare('INSERT INTO libraries VALUES (?, ?, ?)').run('l', 'L', kind);
   db.prepare('INSERT INTO paths VALUES (?, ?)').run('l', root);
   const s = { dir, root, db, pushes: [], probed: [], items: new Map() };
-  s.put = (rel, text = 'x') => {
+  let size = 1; // two files of one size and time would be copies
+  s.put = (rel, text = 'x'.repeat(++size)) => {
     const p = join(root, rel);
     mkdirSync(dirname(p), { recursive: true });
     writeFileSync(p, text);
@@ -1642,7 +1643,7 @@ test('the looks at the files after a probe hold one thread when the disk dies th
 
 test('a show whose first push failed waits as a whole while a part of it cannot be read', { skip: process.getuid?.() === 0 }, async (t) => {
   let fail = true;
-  const s = setup('show', { pushFails: () => fail });
+  const s = setup('show', { pushFails: () => fail, have: (s) => (id) => s.items.get(id) ?? null });
   t.after(s.done);
   s.put('Lodgers/Season 1/Lodgers - S01E01.mkv');
   const p = s.put('Lodgers/Season 2/Lodgers - S02E01.mkv');

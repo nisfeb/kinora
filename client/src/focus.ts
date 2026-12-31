@@ -69,7 +69,8 @@ function step(dir: string) {
   return best
   }
   const inDock = !!cur && dock(cur)
-  const best = near(inDock ? all : all.filter(e => !dock(e))) || (inDock ? null : near(all.filter(dock)))
+  // Left and right stay in the bar. A title behind it can be nearer than the next button.
+  const best = near(inDock ? (dir === 'ArrowLeft' || dir === 'ArrowRight' ? all.filter(dock) : all) : all.filter(e => !dock(e))) || (inDock ? null : near(all.filter(dock)))
   if (!best) return false
   moved = true
   go(best)

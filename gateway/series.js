@@ -41,10 +41,9 @@ export function episodesIn(files, sent) {
 }
 
 // "Lodgers S01E01" and "The Lodgers (2008) S01E01" are of "Lodgers (2008)", as copies of a film are one item (sameFilms).
-// Two shows that the agent has already stay two, since the limits of one would go. near: the files of shows that may be
-// the same one, though they stay apart. A new show starts with the limits of those.
+// Two shows that the agent has already stay two, since the limits of one would go.
 function oneName(out, sets, sent) {
-  const info = new Map([...out].map(([f, e]) => [e, { f, ms: f.ms, key: String(sent(e, f)) }])), names = new Map();
+  const info = new Map([...out].map(([f, e]) => [e, { ms: f.ms, key: String(sent(e, f)) }])), names = new Map();
   for (const set of sets.map((x) => x.filter((e) => info.has(e))).filter((x) => x.length)) {
     const k = looseTitle(set[0].show);
     (names.get(k) ?? names.set(k, []).get(k)).push({ set, show: set[0].show, year: set[0].year, as: set.map((e) => info.get(e).key).filter((x) => x.startsWith('e|')).map((x) => x.split('|', 3).join('|')) });
@@ -58,11 +57,6 @@ function oneName(out, sets, sent) {
       const both = s.set.flatMap((e) => to.set.filter((o) => o.season === e.season && o.eps[0] === e.eps[0]).map((o) => [info.get(e).ms, info.get(o).ms]));
       if (both.filter(([a, b]) => Math.max(a, b) > Math.min(a, b) * 1.15).length * 2 > both.length) continue; // a remake
       for (const e of s.set) Object.assign(e, { show: to.show, year: to.year });
-    }
-    for (const s of all) for (const o of all) {
-      const [a, b] = [s.set[0], o.set[0]];
-      if (a.show.toLowerCase() === b.show.toLowerCase() && a.year === b.year || a.year && b.year && Math.abs(a.year - b.year) > 1) continue;
-      for (const e of s.set) (e.near ??= []).push(...o.set.map((x) => info.get(x).f));
     }
   }
 }

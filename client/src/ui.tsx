@@ -1,8 +1,9 @@
-import type { AriaRole, ComponentChildren } from 'preact'
+import { type AriaRole, Component, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Card, epLine, img, seed } from './api'
 import { isBack, isTv } from './focus'
 import { href } from './route'
+import type { Pick } from './select'
 
 const P: Record<string, string> = {
   play: 'M8 5v14l11-7z',
@@ -71,22 +72,28 @@ export function Art({ c, kind, w }: { c: Card; kind: 'poster' | 'backdrop' | 'th
   return <img ref={pic} loading="lazy" {...set} src={img(url, w)} alt="" decoding="async" draggable={false} onError={() => setBad(true)} />
 }
 
-export function CardView({ c, wide }: { c: Card; wide?: boolean }) {
-  const w = c.watch
-  const pct = w && !w.done && w.duration ? Math.min(100, (w.pos / w.duration) * 100) : 0
-  const sub = c.kind === 'episode' ? epLine(c) : c.kind === 'artist' ? '' : c.kind === 'track' ? c.from || '' : c.kind === 'season' ? '' : c.year ? String(c.year) : ''
-  return (
-    <a class={'card' + (wide ? ' wide' : '') + (c.kind === 'artist' || c.kind === 'album' || c.kind === 'track' ? ' sq' : '')} href={href('i', c.ref)} data-fk={c.ref} onClick={() => seed('/api/items/' + c.ref, c)}>
-      <div class="frame">
-        <Art c={c} kind={wide ? 'wide' : 'poster'} w={wide ? 480 : 200} />
-        {c.from && <span class="tag">{c.from}</span>}
-        {w?.done && <span class="done" title="Watched"><Icon n="check" /></span>}
-        {!!c.unwatched && !w?.done && <span class="count"><span aria-hidden="true">{c.unwatched}</span><span class="vh"> unwatched</span></span>}
-        {pct > 0 && <span class="bar"><i style={{ width: pct + '%' }} /><span class="vh">{Math.round(pct)}% watched</span></span>}
-      </div>
-      <div class="cap"><b>{c.title}</b>{sub && <small>{sub}</small>}</div>
-    </a>
-  )
+// `pick` makes the card a checkbox (select.tsx), and `on` says that it is checked.
+// A library can show thousands, so a card is drawn again only when something of its own changes.
+type CardProps = { c: Card; wide?: boolean; pick?: Pick; on?: boolean }
+export class CardView extends Component<CardProps> {
+  shouldComponentUpdate(n: CardProps) { const p = this.props; return n.c !== p.c || n.wide !== p.wide || n.pick !== p.pick || n.on !== p.on }
+  render({ c, wide, pick, on }: CardProps) {
+    const w = c.watch
+    const pct = w && !w.done && w.duration ? Math.min(100, (w.pos / w.duration) * 100) : 0
+    const sub = c.kind === 'episode' ? epLine(c) : c.kind === 'artist' ? '' : c.kind === 'track' ? c.from || '' : c.kind === 'season' ? '' : c.year ? String(c.year) : ''
+    return (
+      <a class={'card' + (wide ? ' wide' : '') + (c.kind === 'artist' || c.kind === 'album' || c.kind === 'track' ? ' sq' : '')} href={href('i', c.ref)} data-fk={c.ref} onClick={() => seed('/api/items/' + c.ref, c)} {...pick?.(c, !!on)}>
+        <div class="frame">
+          <Art c={c} kind={wide ? 'wide' : 'poster'} w={wide ? 480 : 200} />
+          {c.from && <span class="tag">{c.from}</span>}
+          {w?.done && <span class="done" title="Watched"><Icon n="check" /></span>}
+          {!!c.unwatched && !w?.done && <span class="count"><span aria-hidden="true">{c.unwatched}</span><span class="vh"> unwatched</span></span>}
+          {pct > 0 && <span class="bar"><i style={{ width: pct + '%' }} /><span class="vh">{Math.round(pct)}% watched</span></span>}
+        </div>
+        <div class="cap"><b>{c.title}</b>{sub && <small>{sub}</small>}</div>
+      </a>
+    )
+  }
 }
 
 export const Strip = ({ title, children }: { title: string; children: ComponentChildren }) => (
