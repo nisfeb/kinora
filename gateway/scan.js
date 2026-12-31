@@ -445,7 +445,7 @@ export class Scanner extends EventEmitter {
     const lib = db.prepare('SELECT name, kind FROM libraries WHERE lid = ?').get(lid);
     if (!lib) throw new Error('no such library');
     const roots = db.prepare('SELECT path FROM paths WHERE lid = ?').all(lid).map((r) => resolve(r.path)).sort();
-    const old = new Map(db.prepare('SELECT path, size, mtime, seen, error, subs, info IS NOT NULL AS good, keyframes IS NULL AS nokf, json_extract(info, \'$.video\') IS NOT NULL AS vid FROM files WHERE lid = ?').all(lid).map((r) => [r.path, r]));
+    const old = new Map(db.prepare('SELECT path, size, mtime, seen, error, subs, info IS NOT NULL AS good, CASE WHEN keyframes IS NULL THEN info END AS nokf FROM files WHERE lid = ?').all(lid).map((r) => [r.path, r]));
 
     // 1. Look at the disk. Anything odd stops the scan before it can delete.
     const files = [];
@@ -505,7 +505,8 @@ export class Scanner extends EventEmitter {
       f.subs = JSON.stringify(subsFor(basename(f.abs, extname(f.abs)), dirs.get(dirname(f.abs)), bases.get(dirname(f.abs))));
       const o = old.get(f.abs);
       // a video whose keyframes could not be read is looked at again, or it is transcoded for good
-      const nokf = lib.kind !== 'music' && o?.vid && o.nokf;
+      const info = lib.kind !== 'music' && o?.nokf ? JSON.parse(o.nokf) : null;
+      const nokf = info?.video && wantsKeyframes(info);
       if (o && !o.error && !nokf && o.size === f.size && o.mtime === f.mtime) {
         this.#st.seen++;
         if (o.subs !== f.subs) subUps.push([f.subs, f.abs]);

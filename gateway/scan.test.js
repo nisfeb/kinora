@@ -652,6 +652,17 @@ test('F29 keyframes that failed once are read at a later scan', async (t) => {
   assert.equal(calls, 2, 'and then left alone');
 });
 
+test('F29 a film whose keyframes nobody needs is read once', async (t) => {
+  let probes = 0;
+  const info = { container: 'avi', duration: 6e6, size: 0, bitrate: 0, video: { index: 0, codec: 'mpeg4' }, audio: [], subs: [], chapters: [] };
+  const s = setup('movie', { probe: async () => { probes++; return info; }, keyframes: async () => assert.fail('not wanted') });
+  t.after(s.done);
+  s.put('Old (1999).avi');
+  await s.scanner.scan('l');
+  await s.scanner.scan('l');
+  assert.equal(probes, 1);
+});
+
 test('a probe that runs out of time is told to stop', async (t) => {
   let sig;
   const s = setup('movie', { limit: 40, probe: (p, x) => { sig = x; return new Promise(() => {}); } });
