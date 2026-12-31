@@ -6,6 +6,7 @@
 //   fake.channels                            // uid -> {events, next, sub}; events is the unacked queue
 //   fake.fact(json)                          // send a kinora-update fact to every subscriber
 //   fake.dropStreams()                       // cut every event stream, keep channels
+//   await fake.acked()                       // the gateway has acked every event. Do this before killChannels
 //   fake.killChannels()                      // forget every channel, like a ship that lost them
 //   fake.expireSessions()                    // every cookie stops working
 //   fake.cutPut = true                       // the next PUT is applied, then its socket is destroyed with no answer
@@ -70,6 +71,9 @@ export class FakeShip {
   dropStreams() {
     for (const ch of this.channels.values()) { ch.stream?.destroy(); ch.stream = null; }
   }
+  // The gateway has acked all it got. An ack that lands after killChannels makes
+  // an empty channel, as Eyre does, and the gateway would then wait on that.
+  acked() { return until(() => [...this.channels.values()].every((ch) => !ch.events.length)); }
   killChannels() { this.dropStreams(); this.channels.clear(); }
   expireSessions() { this.sessions.clear(); }
   kick() {
