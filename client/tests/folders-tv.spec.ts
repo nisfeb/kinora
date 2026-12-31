@@ -1,4 +1,4 @@
-import { expect, owner, test, tvMode } from './fixture'
+import { expect, owner, test, toButton, tvMode } from './fixture'
 
 // Arrow keys, Enter and Back alone, at television size.
 const name = (page: any) => page.evaluate(() => {
@@ -140,10 +140,7 @@ test('a share and a profile are warned about and saved with the keys only', asyn
 test('a title goes into a folder from its page with the keys only', async ({ page, csp }) => {
   await page.goto('/#/i/~fed:vesper')
   await expect(page.getByRole('heading', { name: /Vesper/ }).first()).toBeVisible()
-  await page.keyboard.press('ArrowDown')
-  await reach(page, /^Add to playlist$/)
-  await page.keyboard.press('ArrowRight') // the buttons of a title lie in rows
-  await focused(page, 'Add to folder')
+  await toButton(page, 'Add to folder')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog')).toBeVisible()
   await enter(page, /^Cozy$/)

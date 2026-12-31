@@ -191,6 +191,9 @@ test('refusals and limits', async (t) => {
   net.refuse = 'offline';
   await assert.rejects(open(v), (e) => e.status === 503 && e.error === 'offline' && /not reachable now/.test(e.message) && !/does not run/.test(e.message));
   net.refuse = null;
+  const was = tune.askMs;
+  tune.askMs = 300;
+  t.after(() => { tune.askMs = was; });
   net.lost = true;
   await assert.rejects(open(v), (e) => e.status === 503 && e.error === 'offline');
 });
