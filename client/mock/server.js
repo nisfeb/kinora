@@ -252,7 +252,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
   const admin = makeAdmin(adminState)
   const access = makeAccess(adminState, folders)
   adminState.dropMember = access.dropMember
-  for (const f of folders) if (!f.parent) for (const id of f.to) profiles.find(x => x.id === id).limits.folders.push(f.fid)
+  for (const f of folders) if (!f.parent) for (const id of f.to) { const l = profiles.find(x => x.id === id).limits; l.folders = [...l.folders, f.fid] } // a new list, since NO_LIMITS has one for all
   const rooms = makeRooms({ ship: '~fed', emit, byRef, card, config })
   if (music) adminState.libs.push({ lid: 'music', name: 'Music', kind: 'music', paths: ['/media/music'] })
   const inShow = (e, c) => (c.kind === 'season' ? e.parent === c.id : items.get(items.get(e.parent)?.parent)?.id === c.id)
