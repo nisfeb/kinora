@@ -414,3 +414,16 @@ test('the round buttons of the player are 44 px and apart, also on 320 px', asyn
   // two on one line are not touching
   for (const a of boxes) for (const b of boxes) if (a !== b && Math.abs(a.t - b.t) < 4 && b.l > a.l) expect(b.l - a.r).toBeGreaterThanOrEqual(4)
 })
+
+test('[G30] closing the tab saves the place and stops the stream', async ({ page }) => {
+  const seen: { url: string; body: string | null }[] = []
+  page.on('request', r => { if (r.method() === 'POST' && /\/api\/play\/[^/]+\/(progress|stop)$/.test(r.url())) seen.push({ url: new URL(r.url()).pathname, body: r.postData() }) })
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(1)
+  seen.length = 0
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  await expect.poll(() => seen.map(s => s.url.split('/').pop()).sort()).toEqual(['progress', 'stop'])
+  const p = seen.find(s => s.url.endsWith('/progress'))!
+  expect(JSON.parse(p.body!)).toMatchObject({ state: 'paused' })
+  expect(JSON.parse(p.body!).pos).toBeGreaterThan(0)
+})
