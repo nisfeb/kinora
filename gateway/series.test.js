@@ -35,6 +35,7 @@ function setup(t) {
       raw.set(i, { id: i, lib: 'l', kind: 'movie', parent: null, title: 'old', rating: null, labels: [] });
       show(i);
     }),
+    remove: (rel) => rmSync(join(dir, rel)),
     lock: (rel, mode) => chmodSync(join(dir, rel), mode),
     scanner: (over) => new Scanner({
       ...over, db, soon: 20, keyframes: async () => [0],
@@ -285,6 +286,25 @@ test('an extra beside its film is no show, and a series beside a film of its nam
   // the ids that they had as films
   assert.deepEqual(s.of('movie').map((i) => i.id).sort(), [film('heat', 1995), film('heat s01e02 behind the scenes'), film('rain', 1996), film('lodgers'), film('barge')].sort());
   assert.equal(s.db.prepare('SELECT count(*) AS n FROM file_items WHERE iid = ?').get(film('rain', 1996)).n, 2);
+});
+
+test('an episode beside a film keeps its id when the other one goes and comes back', async (t) => {
+  for (const first of ['episode', 'film']) for (const top of ['Lodgers', 'Lodgers (1984)']) {
+    const s = setup(t), one = `${top}/Lodgers S01E01.avi`, two = `${top}/Lodgers S01E02.avi`;
+    if (first === 'film') s.sent(film('lodgers s01e01'), film('lodgers s01e02'));
+    for (const f of [`${top}/Lodgers.mkv`, one, two]) s.put(f);
+    const iid = () => s.db.prepare("SELECT iid FROM file_items JOIN files ON id = file WHERE path LIKE '%/' || ?").all(one).map((r) => r.iid);
+    const twice = async () => { await s.scan(); await s.scan(); return iid(); };
+    const was = await twice();
+    assert.equal(s.of('episode').length, 2);
+    if (first === 'film') assert.deepEqual(was, [film('lodgers s01e01')]);
+    s.remove(two);
+    assert.deepEqual(await twice(), was, `${first} ${top}, gone`);
+    s.put(two);
+    assert.deepEqual(await twice(), was, `${first} ${top}, back`);
+    assert.equal(s.of('episode').length, 2);
+    assert.equal(s.pushes.flatMap((p) => p.del ?? []).filter((i) => was.includes(i)).length, 0);
+  }
 });
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));

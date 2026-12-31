@@ -753,7 +753,12 @@ export class Scanner extends EventEmitter {
     for (const f of files) f.p = parseName(f.path.slice(f.root.length + 1).split(sep).join('/'), kind, titles.get(f.dir)?.size > 1);
     const named = files.filter((f) => f.p);
     const as = kind === 'movie' ? sameFilms(named) : sameShows(named);
-    const series = kind === 'movie' ? episodesIn(named) : new Map();
+    const showId = (p, q) => `${q(p.show)}|${p.year ?? ''}`;
+    const epId = (p, n, base) => {
+      const key = (q) => `e|${showId(p, q)}|${p.season}|${n != null ? `e${n}` : p.aired ? `d${p.aired}` : `t${q(p.title || base)}`}`;
+      return id(key(nk), key(nkOld));
+    };
+    const series = kind === 'movie' ? episodesIn(named, (e) => known.has(epId(e, e.eps[0]))) : new Map();
     // films first, so that no episode takes the id of one
     if (series.size) named.sort((a, b) => series.has(a) - series.has(b));
     for (const f of named) {
@@ -772,15 +777,12 @@ export class Scanner extends EventEmitter {
         } else leafs = [get(iid, { kind: 'movie', names: { title, year } })];
       }
       if (!leafs) {
-        const sk = (q) => `${q(p.show)}|${p.year ?? ''}`;
+        const sk = (q) => showId(p, q);
         const show = get(id(`s|${sk(nk)}`, `s|${sk(nkOld)}`), { kind: 'show', added: 0, names: { title: p.show, year: p.year }, dirs: new Set() });
         if (p.top) show.dirs.add(join(f.root, p.top));
         const season = get(id(`n|${sk(nk)}|${p.season}`, `n|${sk(nkOld)}|${p.season}`), { kind: 'season', index: p.season, added: 0, names: { title: p.season === 0 ? 'Specials' : `Season ${p.season}` }, up: show });
         let eps = p.eps.length ? p.eps : [null];
-        const eid = (n) => {
-          const key = (q) => (n != null ? `e${n}` : p.aired ? `d${p.aired}` : `t${q(p.title || f.base)}`);
-          return id(`e|${sk(nk)}|${p.season}|${key(nk)}`, `e|${sk(nkOld)}|${p.season}|${key(nkOld)}`);
-        };
+        const eid = (n) => epId(p, n, f.base);
         // An episode that was sent as a film keeps that id, and with it the marks, the lists and the owner's edits.
         // The whole file stays that one item: a second one would be without the limits that the owner put on it.
         // ponytail: another copy with another name is a second item, for the same reason.
