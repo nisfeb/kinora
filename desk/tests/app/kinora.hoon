@@ -1818,4 +1818,110 @@
   =/  w  with-room
   =/  r  (need (run w fed fed (sec 3) (do-load agent ~)))
   (ok %no-cards =(~ -.r))
+::  the scry also judges folders, groups, profiles and shares. A new folder
+::  has no id until it is poked, so the caller chooses one (12 lowercase
+::  letters or digits) and a later action in the same list names it.
+::
+++  fold-a  'outerouterou'
+++  fold-b  'innerinnerin'
+::  limits that see only what a folder gives
+::
+++  folds
+  |=  fs=(set fid:sur)
+  ^-  limits:sur
+  =/  l=limits:sur  lim
+  l(libs `~, folders fs)
+++  lim-json
+  ^-  @t
+  '{"libs":[],"items":[],"age":13,"unrated":false,"allow":[],"block":[],"downloads":true,"height":null,"streams":null,"until":null,"folders":["freshfreshfr"]}'
+++  with-folders
+  ::  a kid who sees only the folder outer, and a title in the folder inner
+  |=  w=world
+  ^-  world
+  =^  l  w  (go w fed t0 [%items ~[(mk 'cccccccc' `'PG')] ~])
+  =^  l  w  (go w fed t0 [%folder fold-a 'Outer' ~])
+  =^  l  w  (go w fed t0 [%folder fold-b 'Inner' ~])
+  =^  l  w  (go w fed t0 [%folder-items fold-b ~[[fed 'cccccccc']] ~])
+  =^  l  w  (go w fed t0 [%profile 'kid' ['Kid' '#112233' %.n (folds (sy ~[fold-a]))]])
+  w
+++  test-would-a-new-folder-is-named-by-its-caller
+  ::  make the folder, put the title in it, then give it. All in one list.
+  =/  w  (with-kid base)
+  =^  l  w  (go w fed t0 [%items ~[(mk 'cccccccc' `'PG')] ~])
+  =^  l  w  (go w fed t0 [%profile 'kid' ['Kid' '#112233' %.n (folds ~)]])
+  =/  mk-f  '{"folder":{"fid":"freshfreshfr","name":"Fresh","parent":null}}'
+  =/  put   '{"folder-items":{"fid":"freshfreshfr","add":["~fed:cccccccc"],"del":[]}}'
+  =/  give  (rap 3 '{"profile":{"pid":"kid","profile":{"name":"Kid","color":"#112233","owner":false,"limits":' lim-json '}}}' ~)
+  =/  good  (jsn w fed (would-path (rap 3 '[' mk-f ',' put ',' give ']' ~)))
+  ::  the grant first names a folder that is not there yet, which is dropped
+  =/  late  (jsn w fed (would-path (rap 3 '[' give ',' mk-f ',' put ']' ~)))
+  ::  a title that is not in the catalog cannot be filed
+  =/  gone  '{"folder-items":{"fid":"freshfreshfr","add":["~fed:zzzzzzzz"],"del":[]}}'
+  =/  bad  (jsn w fed (would-path (rap 3 '[' mk-f ',' gone ']' ~)))
+  =/  nofolder  (jsn w fed (would-path (rap 3 '[' put ']' ~)))
+  =/  k  (at good ~['profiles' 'kid' 'gain'])
+  ?>  ?=(^ k)
+  ;:  weld
+    (ok %kid-gains-the-title =(one-gain (at u.k ~['count'])))
+    (ok %named =((some `json`a+~[s+'~fed:cccccccc']) (at u.k ~['refs'])))
+    (ok %grant-before-folder-is-nothing =(~ (at late ~['profiles' 'kid'])))
+    (ok %unknown-title-refused =((some `json`s+'refused') (at bad ~['error'])))
+    (ok %unknown-folder-refused =((some `json`s+'refused') (at nofolder ~['error'])))
+    (ok %nothing-stored =(~ (~(get by folders:(sav w fed)) 'freshfreshfr')))
+  ==
+++  test-would-a-folder-move-grants-and-takes-away
+  =/  w  (with-folders base)
+  =/  into  '[{"folder":{"fid":"innerinnerin","name":"Inner","parent":"outerouterou"}}]'
+  =/  j  (jsn w fed (would-path into))
+  ::  and out again, once it is in
+  =^  l  w  (go w fed t0 [%folder fold-b 'Inner' `fold-a])
+  =/  out  '[{"folder":{"fid":"innerinnerin","name":"Inner","parent":null}}]'
+  =/  k  (jsn w fed (would-path out))
+  ;:  weld
+    (ok %moved-in-gains =(one-gain (at j ~['profiles' 'kid' 'gain' 'count'])))
+    (ok %moved-in-names =((some `json`a+~[s+'~fed:cccccccc']) (at j ~['profiles' 'kid' 'gain' 'refs'])))
+    (ok %moved-out-loses =(one-gain (at k ~['profiles' 'kid' 'lose' 'count'])))
+    (ok %moved-out-gains-nothing =((some `json`n+~.0) (at k ~['profiles' 'kid' 'gain' 'count'])))
+  ==
+++  test-would-a-group-change-and-delete
+  =/  w  (with-folders base)
+  =^  l  w  (go w fed t0 [%folder-items fold-a ~[[fed 'cccccccc']] ~])
+  ::  the kid is in a group that grants nothing, and then one that grants the folder
+  =^  l  w  (go w fed t0 [%profile 'kid' ['Kid' '#112233' %.n (folds ~)]])
+  =^  l  w  (go w fed t0 [%group 'groupgroupgr' ['Fam' (sy ~['kid']) ~ ~ ~ ~ %.n ~]])
+  =/  grant  '[{"group":{"gid":"groupgroupgr","group":{"name":"Fam","pids":["kid"],"ships":[],"libs":[],"folders":["outerouterou"],"age":null,"unrated":false,"block":[]}}}]'
+  =/  j  (jsn w fed (would-path grant))
+  =^  l  w  (go w fed t0 [%group 'groupgroupgr' ['Fam' (sy ~['kid']) ~ ~ (sy ~[fold-a]) ~ %.n ~]])
+  =/  drop  '[{"drop-group":{"gid":"groupgroupgr"}}]'
+  =/  k  (jsn w fed (would-path drop))
+  ;:  weld
+    (ok %group-grant-gains =(one-gain (at j ~['profiles' 'kid' 'gain' 'count'])))
+    (ok %group-delete-loses =(one-gain (at k ~['profiles' 'kid' 'lose' 'count'])))
+    (ok %group-delete-names =((some `json`a+~[s+'~fed:cccccccc']) (at k ~['profiles' 'kid' 'lose' 'refs'])))
+  ==
+++  test-would-a-profile-limits-change
+  =/  w  (with-kid base)
+  =/  l  '{"libs":null,"items":[],"age":null,"unrated":true,"allow":[],"block":[],"downloads":true,"height":null,"streams":null,"until":null,"folders":[]}'
+  =/  open  (rap 3 '[{"profile":{"pid":"kid","profile":{"name":"Kid","color":"#112233","owner":false,"limits":' l '}}}]' ~)
+  =/  j  (jsn w fed (would-path open))
+  =/  shut  '[{"profile":{"pid":"kid","profile":{"name":"Kid","color":"#112233","owner":false,"limits":{"libs":[],"items":[],"age":13,"unrated":false,"allow":[],"block":[],"downloads":true,"height":null,"streams":null,"until":null,"folders":[]}}}}]'
+  =/  k  (jsn w fed (would-path shut))
+  ;:  weld
+    (ok %opening-gains =(`json`a+~[s+'~fed:b1'] (need (at j ~['profiles' 'kid' 'gain' 'refs']))))
+    (ok %opening-loses-nothing =((some `json`n+~.0) (at j ~['profiles' 'kid' 'lose' 'count'])))
+    (ok %shutting-gains-nothing =((some `json`n+~.0) (at k ~['profiles' 'kid' 'gain' 'count'])))
+    (ok %shutting-loses-the-visible =(`json`a+~[s+'~fed:a1'] (need (at k ~['profiles' 'kid' 'lose' 'refs']))))
+  ==
+++  test-would-a-share-change
+  =/  w  base
+  =/  l  '{"libs":null,"items":[],"age":null,"unrated":true,"allow":[],"block":[],"downloads":true,"height":null,"streams":null,"until":null,"folders":[]}'
+  =/  open  (rap 3 '[{"share":{"ship":"~pel","limits":' l ',"comet":false}}]' ~)
+  =/  j  (jsn w fed (would-path open))
+  =/  gone  '[{"unshare":{"ship":"~pel"}}]'
+  =/  k  (jsn w fed (would-path gone))
+  ;:  weld
+    (ok %share-open-gains =(`json`a+~[s+'~fed:b1'] (need (at j ~['ships' '~pel' 'gain' 'refs']))))
+    (ok %unshare-loses =(`json`a+~[s+'~fed:a1'] (need (at k ~['ships' '~pel' 'lose' 'refs']))))
+    (ok %nothing-stored =(`13 age.limits:(~(got by shares:(sav w fed)) pel)))
+  ==
 --
