@@ -1188,6 +1188,79 @@ test('news of the agent ends a long wait after a send that failed', async (t) =>
   await until(() => s.of('show')[0].labels.includes('gore'));
 });
 
+for (const away of [false, true]) test(`a shared limit that failed alone is sent again without news of it${away ? ', also after the ship was away' : ''}`, async (t) => {
+  const { s, main, second } = await other(t), [a, b] = [main, second].map((f) => at(s, f)[0]);
+  let lose = false;
+  const sc = s.scanner({ push: async (x) => {
+    if (lose && x.set.some((i) => i.id === b)) { lose = false; s.up = !away; throw new Error('nack'); }
+    x.set.forEach((i) => (s.raw.set(i.id, i), s.edit(i.id, i.id === a ? { labels: ['adult'] } : null)));
+  } });
+  t.after(() => sc.stop());
+  s.lock('Lodgers (2008)', 0); // so that only the shared part sends the second item
+  try {
+    await s.scan(1, sc);
+    s.edit(a, { labels: ['adult'] });
+    lose = true;
+    sc.recheck();
+    await until(() => !lose);
+    assert.deepEqual(s.items.get(b).labels, []);
+    if (away) await pause(150); // some tries meanwhile
+    s.up = true;
+    await until(() => s.items.get(b).labels.includes('adult'));
+  } finally {
+    s.lock('Lodgers (2008)', 0o755);
+  }
+});
+
+test('a gateway that ended while a show waited for the ship goes on with it at the next start', async (t) => {
+  const s = setup(t);
+  s.put('Lodgers/Lodgers S01E01.avi');
+  await twice(s);
+  s.put('Lodgers/tvshow.nfo', NFO('tvshow', '<title>The Lodgers</title>'));
+  s.put('Lodgers/Lodgers S01E01.nfo', NFO('episodedetails', '<title>The Attic</title>'));
+  let n = 0;
+  const sc = s.scanner({ push: async (a) => { n++; a.set.forEach((i) => s.raw.set(i.id, i)); } }); // the ship has it, and does not tell yet
+  const run = sc.scan('l');
+  await until(() => n);
+  await pause(60);
+  await sc.stop();
+  await run;
+  for (const i of s.raw.keys()) s.edit(i); // now it tells, and the limits are those that the scan went by
+  assert.deepEqual([s.ep(1).title, s.of('show')[0].title], ['The Attic', 'Lodgers']);
+  const next = s.scanner();
+  t.after(() => next.stop());
+  next.recheck();
+  await until(() => s.of('show')[0].title === 'The Lodgers');
+});
+
+test('a film that an older gateway sent under an older form of its name keeps its id', async (t) => {
+  const s = setup(t), old = film('か さ', 2001); // voicing marks did not count then
+  s.had('がさ (2001).mkv', old);
+  s.edit(old, { rating: 'R' });
+  await twice(s);
+  assert.deepEqual(s.of('movie').map((i) => [i.id, i.rating]), [[old, 'R']]);
+});
+
+for (const kind of ['movie', 'show']) for (const blind of [false, true]) test(`a file that leaves an item keeps what hid it there, also when another file stays (${kind}, ${blind ? 'edits not known' : 'edits known'})`, async (t) => {
+  const s = setup(t), dir = 'Lodgers/Season 1/Lodgers';
+  s.db.prepare('UPDATE libraries SET kind = ?').run(kind);
+  s.put(`${dir} S01E01.mkv`);
+  s.put(`${dir} S01E01 b.mkv`);
+  s.put(`${dir} S01E01 b.nfo`, NFO('episodedetails', '<title>x</title><mpaa>R</mpaa><tag>gore</tag>'));
+  await twice(s);
+  assert.deepEqual(s.of('episode').map((e) => [e.rating, e.labels]), [['R', ['gore']]]);
+  s.move(`${dir} S01E01 b.mkv`, `${dir} S01E02.mkv`); // without its NFO
+  s.blind = blind;
+  await s.scan();
+  s.blind = false;
+  await twice(s);
+  await s.scan();
+  assert.deepEqual([s.ep(2).rating, s.ep(2).labels], ['R', ['gore']]);
+  s.edit(s.ep(2).id, { rating: null, labels: [] }); // the owner can open it
+  await twice(s);
+  assert.deepEqual([s.ep(2).rating, s.ep(2).labels], [null, []]);
+});
+
 test('what was sent is written down only when the ship took all of it, else a start scans', async (t) => {
   const row = (s) => s.db.prepare("SELECT value FROM settings WHERE key = 'sent.l'").get()?.value;
   // starts a gateway, and says whether it read the disk
@@ -1831,20 +1904,28 @@ test('an id of an older gateway goes to no other title when all files that were 
   for (const i of lineAt(s, b)) assert.ok(!old.includes(i.id), i.kind);
 });
 
+// Amber and Birch, which an older gateway sent as one show without a name. The owner gave that one an R.
 test('each show of a joint one of an older gateway has the rating that hid it', async (t) => {
   const old = ['s|shows|', 'n|shows||1', 'e|shows||1|e1'].map((k) => createHash('sha256').update(`l\0${k}`).digest('hex').slice(0, 16));
-  const s = setup(t), files = ['Amber', 'Birch'].map((n) => `Shows/${n}/Season 1/${n} - S01E01.mkv`);
-  s.db.prepare("UPDATE libraries SET kind = 'show'").run();
-  s.sent(...old);
-  old.forEach((id, n) => {
-    Object.assign(s.raw.get(id), { kind: ['show', 'season', 'episode'][n], parent: old[n - 1] ?? null });
-    s.edit(id, n ? null : { rating: 'R' });
-  });
-  for (const f of files) s.had(f, old[2]);
-  await twice(s);
-  assert.notEqual(lineAt(s, files[0]).at(-1).id, lineAt(s, files[1]).at(-1).id);
-  // without a rating it would be seen by those who may see what has none
-  for (const f of files) assert.equal(lineAt(s, f).at(-1).rating, 'R', f);
+  for (const [records, more, want] of [
+    [true, false, ['R', 'R']],
+    [true, true, ['R', 'NR / R']], // a new file that nobody saw under it: unrated, and no milder
+    [false, false, ['R', 'NR / R']], // the first one has the id and with it the edit
+  ]) {
+    const s = setup(t), files = ['Amber', 'Birch'].map((n) => `Shows/${n}/Season 1/${n} - S01E01.mkv`);
+    s.db.prepare("UPDATE libraries SET kind = 'show'").run();
+    s.sent(...old);
+    old.forEach((id, n) => {
+      Object.assign(s.raw.get(id), { kind: ['show', 'season', 'episode'][n], parent: old[n - 1] ?? null });
+      s.edit(id, n ? null : { rating: 'R' });
+    });
+    for (const f of files) records ? s.had(f, old[2]) : s.put(f);
+    if (more) s.put('Shows/Birch/Season 1/Birch - S01E02.mkv');
+    await twice(s);
+    assert.notEqual(lineAt(s, files[0]).at(-1).id, lineAt(s, files[1]).at(-1).id);
+    // without a rating it would be seen by those who may see what has none
+    assert.deepEqual(files.map((f) => lineAt(s, f).at(-1).rating), want, `${records} ${more}`);
+  }
 });
 
 test('what hid a file goes with it to any other name, also what hid its season or show', async (t) => {

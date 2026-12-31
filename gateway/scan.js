@@ -1224,13 +1224,11 @@ export class Scanner extends EventEmitter {
     }
     // An item that others leave says from then on only what its own files say. So they keep what it said until now, and follow
     // no more than the owner's edits on it.
-    const left = (r, id) => id !== r.iid && r.files.some((f) => had.get(f.id)?.includes(id));
-    const own = leafs.some((r) => r.files.some((f) => had.get(f.id)?.some((x) => left(r, x)))) ? await this.#edits() : null;
+    const all = Object.keys(likes).length || named.some((f) => f.p.like) ? await this.#edits() : {};
     const saidBy = ({ from, sure, soft }) => {
-      const i = now(from), e = own?.[from] ?? {};
+      const i = now(from), e = all?.[from] ?? {};
       return { from: null, sure, soft, rating: e.rating === undefined ? i?.rating ?? null : null, labels: e.labels === undefined ? (i?.labels ?? []).filter((x) => !e.tags?.includes(x)) : [] };
     };
-    const all = Object.keys(likes).length || named.some((f) => f.p.like) ? own ?? (await this.#edits()) : {};
     const likeOf = (r) => {
       const got = new Map();
       const put = (l) => {
@@ -1239,7 +1237,7 @@ export class Scanner extends EventEmitter {
       };
       for (const l of likes[r.iid] ?? []) if (!l.twin && !r.twins?.some((o) => o.iid === l.from)) put(l);
       for (const { p } of r.files) if (p.like && p.like !== r.iid && !got.has(p.like) && !r.twins?.some((o) => o.iid === p.like)) put({ from: p.like, rating: null, labels: [] });
-      for (const l of [...got.values()]) if (l.from && left(r, l.from)) {
+      for (const l of [...got.values()]) if (l.from && !l.at) { // it is new here
         const said = saidBy(l);
         if (said.rating || said.labels.length) put(said);
       }
