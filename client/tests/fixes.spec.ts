@@ -922,3 +922,10 @@ test('a title without a space does not make a page wider than the screen', async
     expect(await page.evaluate(() => document.documentElement.scrollWidth), at).toBeLessThanOrEqual(page.viewportSize()!.width)
   }
 })
+
+test('the glow behind a page is painted at its top only', async ({ page }) => {
+  await owner(page)
+  await page.goto('/#/')
+  // Without a size, every tile of a long page computes it, which made taps slow on a TV.
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundSize)).toMatch(/^100% \d+(\.\d+)?px,/)
+})
