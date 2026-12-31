@@ -33,6 +33,7 @@
 - A label compares without regard to case for plain letters only. "É" and "é" are two labels.
 - A seek that comes while the player opens or reopens a stream is ignored. The film goes on from where it was.
 - TMDB was only tested against a local fake server, since the authors used no key. Its terms also ask for its logo in the app, less prominent than Kinora's own. Only the text notice is there (settings page). Episodes that are named by date get no episode data. The terms do not say whether friends may see fetched data.
+- Online subtitles were only tested against a local fake server. Nobody has checked the terms or the API reference of OpenSubtitles.com for this yet, so a search or a download may fail there. Nothing is asked of it until the owner sets `openSubtitlesKey`. Read its terms before you set one. What the code assumes is listed at the top of `gateway/opensubtitles.js`.
 - The owner is not told when a friend's ship refuses an invitation because too many are waiting there. The share looks sent.
 - An upgrade that changes how ratings are judged does not send shelves again. A friend sees the old list until something in the library changes. Every play is still judged by the new rules.
 - Suspected and not proved: two streams that start at the same instant can both pass the limit of the gateway. When a viewer's disk is full, the slot on the host stays taken for about 3 minutes. A stranger who can reach the pairing page can use up the shared limit on pairing tries.

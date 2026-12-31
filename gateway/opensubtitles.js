@@ -1,6 +1,7 @@
 // The one place that knows OpenSubtitles.com. Its terms and API reference have not been read by a person yet,
 // so everything below that rests on a path, a field name or a status code is an ASSUMPTION, listed here and in
-// docs/FEATURES.md section 8. Nothing ships before somebody has checked them.
+// docs/FEATURES.md section 8. It is off, and asks nothing of anybody, until the
+// owner sets a key. Read the terms before you do (docs/KNOWN.md).
 //
 //  A1  Base address https://api.opensubtitles.com/api/v1, and every address that it or a file link names is https on
 //      opensubtitles.com or below it.
