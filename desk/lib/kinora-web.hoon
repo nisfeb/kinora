@@ -313,10 +313,12 @@
 ++  decide
   |=  [i=info c=caps ask=(unit @ud) most=(unit @ud) audio=(unit @ud)]
   ^-  plan
-  =/  top=@ud
-    %+  roll  `(list (unit @ud))`~[ask most ?:(=(0 high.c) ~ `high.c)]
+  =/  hard=@ud
+    %+  roll  `(list (unit @ud))`~[ask most]
     |=([u=(unit @ud) a=_height.i] ?~(u a (min a u.u)))
-  =/  small  (lth top height.i)
+  =/  small  (lth hard height.i)
+  ::  the screen only sizes a picture that is made anyway
+  =/  top  ?:(=(0 high.c) hard (min hard high.c))
   =/  first  (first-audio audio.i)
   =/  n=@ud  ?:(&(?=(^ audio) (lth u.audio (lent audio.i))) u.audio first)
   =/  home=(unit @t)
@@ -328,5 +330,5 @@
           |(=(~ audio.i) (hear-ok (snag n audio.i) c))
       ==
     &+u.home
-  |+[?.(small ~ `(max 2 (mul 2 (div top 2)))) n]
+  |+[?.((lth top height.i) ~ `(max 2 (mul 2 (div top 2)))) n]
 --

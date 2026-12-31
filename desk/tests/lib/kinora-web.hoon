@@ -21,6 +21,7 @@
 ++  test-decide
   =/  f=info   film
   =/  t=track  t2
+  =/  tiny=caps  =/(c chrome c(high 480))
   ;:  weld
     (expect-eq !>(`plan`&+'video/mp4') !>((go film ~ ~ ~)))
     (expect-eq !>(`plan`&+'video/mp4') !>((go film `720 `1.080 `0)))
@@ -29,6 +30,10 @@
     (expect-eq !>(`plan`|+[`360 0]) !>((go film `480 `361 ~)))
     (expect-eq !>(`plan`|+[~ 1]) !>((go film ~ ~ `1)))
     (expect-eq !>(`plan`&+'video/mp4') !>((go film ~ ~ `9)))
+    ::  a small screen sizes a conversion, but does not ask for one
+    (expect-eq !>(`plan`&+'video/mp4') !>((decide film tiny ~ ~ ~)))
+    (expect-eq !>(`plan`|+[`480 0]) !>((decide f(ctr '') tiny ~ ~ ~)))
+    (expect-eq !>(`plan`|+[`360 0]) !>((decide film tiny `360 ~ ~)))
     ::  what a browser cannot take
     (expect-eq !>(`plan`|+[~ 0]) !>((go f(codec 'hevc') ~ ~ ~)))
     (expect-eq !>(`plan`|+[~ 0]) !>((go f(ctr '') ~ ~ ~)))
