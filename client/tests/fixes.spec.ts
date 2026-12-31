@@ -568,7 +568,7 @@ test('[F6] the profile picker shows the profiles as they are now', async ({ page
 test('[U64] a lost connection is not blamed on the ship', async ({ page }) => {
   await page.route('**/api/me', r => r.abort())
   await page.goto('/#/')
-  await expect(page.getByRole('heading', { name: 'No connection' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Cannot reach Kinora' })).toBeVisible()
   await expect(page.getByText('The ship is not answering')).toHaveCount(0)
 })
 
