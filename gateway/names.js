@@ -32,7 +32,7 @@ const seasonOf = (d) => (/^specials?$/i.test(d) ? 0 : SEASON.test(d) ? +SEASON.e
 
 // A scan asks for the same few names for every file. What they gave is kept until the scan ends.
 const kept = [];
-const keep = (f) => {
+export const keep = (f) => {
   const got = new Map();
   kept.push(got);
   return (s, x = false) => {

@@ -4,9 +4,9 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
-import { fileTitle, forget, isPromo, looseTitle, parseName, showTitle, skipDir, titleYear } from './names.js';
+import { fileTitle, forget, isPromo, keep, looseTitle, parseName, showTitle, skipDir, titleYear } from './names.js';
 import { cert, nr, parseNfo } from './nfo.js';
-import { episodesIn, limitsKey, settle } from './series.js';
+import { episodeSteps, episodesIn, limitsKey, settle } from './series.js';
 
 const VIDEO = new Set(['.mkv', '.mp4', '.m4v', '.avi', '.mov', '.wmv', '.ts', '.m2ts', '.mpg', '.mpeg', '.webm', '.flv', '.ogv']);
 const AUDIO = new Set(['.mp3', '.m4a', '.aac', '.flac', '.ogg', '.oga', '.opus', '.wav', '.aiff', '.aif', '.wma', '.m4b']);
@@ -39,7 +39,8 @@ const merge = (...layers) =>
 const short = (e) => String(e?.code ?? e?.message ?? e).split('\n')[0].slice(0, 200);
 
 // ids stay the same across rescans and are shared by the versions of a film
-const makeId = (lid, key) => sha(`${lid}\0${key}`).slice(0, 16);
+const idFor = keep((s) => sha(s).slice(0, 16)); // asked for some times in a scan
+const makeId = (lid, key) => idFor(`${lid}\0${key}`);
 // the same for a file that moved, or that is a copy
 const sameFile = (size, mtime, info) => `${size} ${mtime} ${Math.round(Number(info?.duration) || 0)}`;
 
@@ -169,11 +170,14 @@ async function seriesKeys(lid, known, named, had, here, kept, rest) {
     const then = (had.get(f.id) ?? []).map((x) => known.get(x)).filter((x) => x && all.includes(anyYear(x))).map((x) => ({ show: x.split('|')[1], year: ANY_YEAR.exec(x)[2] || null }));
     return then.length ? made([e, e.own, ...then]) : k;
   };
-  const series = episodesIn(named, (e, f) => {
+  const steps = episodeSteps(named, (e, f) => {
     const k = keysOf(f, e);
     const id = sent(k.epKeys[0]) ?? sent(k.whole);
     return id && (known.get(id) ?? true);
   });
+  let step;
+  while (!(step = steps.next()).done) await rest();
+  const series = step.value;
   if (!series.size) return;
   await rest();
   // what no other item may use: the keys and ids of the films, then those of the episodes that were films
@@ -780,24 +784,31 @@ export class Scanner extends EventEmitter {
     const setSubs = db.prepare('UPDATE files SET subs = ? WHERE path = ?');
     // What hid a file is known for as long as its dates are, since it may come back by another name (see #build). That
     // also goes for one whose path has another file now.
-    const trace = (paths) => {
-      if (lib.kind === 'music' || !paths.length) return;
+    // save: in one step with the write that it goes with, or a scan that stops there would lose it.
+    const tracer = () => {
       const [went, like] = ['gone', 'like'].map((k) => JSON.parse(db.prepare('SELECT value FROM settings WHERE key = ?').get(`${k}.${lid}`)?.value ?? '{}')), now = {};
       const rows = db.prepare('SELECT iid, path, size, mtime, info FROM files JOIN file_items ON file = id WHERE path = ? AND lid = ?');
-      for (const { iid, path, size, mtime, info } of paths.flatMap((p) => rows.all(p, lid))) {
-        const k = sameFile(size, mtime, JSON.parse(info));
-        // What it was before that still counts, unless the item that it leaves took those limits. The owner may have undone them there.
-        const took = ([, line]) => line.length && line.every((l) => (!l.rating && !l.labels.length) || like[iid]?.some((m) => m.from === l.from || `${m.rating} ${m.labels}` === `${l.rating} ${l.labels}`));
-        now[k] ??= { at: Date.now(), path, was: Object.fromEntries(Object.entries(went[k]?.was ?? {}).filter((x) => !took(x))) };
-        now[k].was[iid] ??= []; // one that is not on the ship yet keeps what hid it when it was
-      }
-      db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`gone.${lid}`, JSON.stringify({ ...went, ...now }));
+      const add = (p) => {
+        for (const { iid, path, size, mtime, info } of rows.all(p, lid)) {
+          const k = sameFile(size, mtime, JSON.parse(info));
+          // What it was before that still counts, unless the item that it leaves took those limits. The owner may have undone them there.
+          const took = ([, line]) => line.length && line.every((l) => (!l.rating && !l.labels.length) || like[iid]?.some((m) => m.from === l.from || `${m.rating} ${m.labels}` === `${l.rating} ${l.labels}`));
+          now[k] ??= { at: Date.now(), path, was: Object.fromEntries(Object.entries(went[k]?.was ?? {}).filter((x) => !took(x))) };
+          now[k].was[iid] ??= []; // one that is not on the ship yet keeps what hid it when it was
+        }
+      };
+      return { add, save: () => db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`gone.${lid}`, JSON.stringify({ ...went, ...now })) };
     };
     const flush = () => {
       if (!ups.length && !subUps.length) return;
       this.#still(lid);
       this.#tx(() => {
-        trace(ups.filter(([, path, size, mtime]) => old.has(path) && (old.get(path).size !== size || old.get(path).mtime !== mtime)).map((r) => r[1]));
+        const other = lib.kind === 'music' ? [] : ups.filter(([, path, size, mtime]) => old.has(path) && (old.get(path).size !== size || old.get(path).mtime !== mtime));
+        if (other.length) {
+          const t = tracer();
+          other.forEach((r) => t.add(r[1]));
+          t.save();
+        }
         ups.splice(0).forEach((r) => upsert.run(...r));
         subUps.splice(0).forEach((r) => setSubs.run(...r));
       });
@@ -921,14 +932,18 @@ export class Scanner extends EventEmitter {
       if (!here.has(p) && !under(p, failed)) db.prepare('DELETE FROM settings WHERE key = ?').run(r.key);
     }
     if (gone.length) {
+      const t = lib.kind === 'music' ? null : tracer();
+      if (t) for (const p of gone) {
+        await this.#rest();
+        t.add(p);
+      }
       this.#still(lid);
       this.#tx(() => {
-        trace(gone); // in one step with the delete, or a scan that stops here would lose it
-        for (const p of gone) {
-          // by library too: a folder that moved to another library is that one's now
-          db.prepare('DELETE FROM file_items WHERE file IN (SELECT id FROM files WHERE path = ? AND lid = ?)').run(p, lid);
-          db.prepare('DELETE FROM files WHERE path = ? AND lid = ?').run(p, lid);
-        }
+        t?.save();
+        // by library too: a folder that moved to another library is that one's now
+        const those = 'lid = ? AND path IN (SELECT value FROM json_each(?))', list = JSON.stringify(gone);
+        db.prepare(`DELETE FROM file_items WHERE file IN (SELECT id FROM files WHERE ${those})`).run(lid, list);
+        db.prepare(`DELETE FROM files WHERE ${those}`).run(lid, list);
       });
     }
 
@@ -1084,8 +1099,12 @@ export class Scanner extends EventEmitter {
       // Each is kept in settings until the agent took it, so a restart, a refused poke or an answer that was lost does not lose it.
       // The agent does nothing the second time, or the same again, so sending it twice does no harm.
       // Only a clear no counts as a try. A ship that does not answer is asked again at the next scan, however often.
+      const drop = db.prepare('DELETE FROM settings WHERE key = ?'), over = [];
+      const dropped = () => over.length && this.#tx(() => over.splice(0).forEach((key) => drop.run(key))); // in one step, not with a commit each
       for (const { key, mv, act, to } of moving) {
+        if (act === 'void') over.push(key);
         if (act === 'send') {
+          dropped();
           try {
             await this.#push({ moved: { from: mv.from, to } });
           } catch (e) {
@@ -1104,8 +1123,9 @@ export class Scanner extends EventEmitter {
             copied = true;
           }
         }
-        if (act !== 'hold') db.prepare('DELETE FROM settings WHERE key = ?').run(key);
+        if (act === 'send') drop.run(key);
       }
+      dropped();
       for (const chunk of chunks(set)) {
         this.#still(lid);
         // The agent may take it and the answer be lost. Then the next scan sends it again, or deletes it.
@@ -1257,7 +1277,12 @@ export class Scanner extends EventEmitter {
       await seriesKeys(lid, ever, named, had, known, eps, rest);
       bar = barOf(eps, named.filter((f) => f.p.type === 'movie'));
     }
-    for (const { p } of named) lists.push(p.keys, ...(p.type === 'movie' ? [] : [p.seasonKeys, ...p.epKeys]));
+    for (const { p } of named) {
+      await rest();
+      const own = [p.keys, ...(p.type === 'movie' ? [] : [p.seasonKeys, ...p.epKeys])];
+      lists.push(...own);
+      for (const [k] of own) makeId(lid, k); // kept, so that idsOf is short
+    }
     const of = new Map(); // the files of each key
     for (const f of named) for (const [k] of f.p.type === 'movie' ? [f.p.keys] : [f.p.keys, f.p.seasonKeys, ...f.p.epKeys]) (of.get(k) ?? of.set(k, []).get(k)).push(f);
     await rest();
@@ -1298,7 +1323,7 @@ export class Scanner extends EventEmitter {
     const likes = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`like.${lid}`)?.value ?? '{}');
     // An older gateway made one item of all the shows in a folder, of their seasons and of their episodes with one number.
     // One of them keeps the id, so the others get the limits that hid them as well. It wrote down no keys, so once.
-    if (kind === 'show') for (const { p } of named) {
+    if (kind === 'show' && [...known.values()].includes(null)) for (const { p } of named) {
       const wasOf = (keys) => keys.map((k) => makeId(lid, k)).find((x) => known.get(x) === null && x !== ids.get(keys[0]));
       const add = (keys, from) => {
         if (this.#have(lid) === null) {
