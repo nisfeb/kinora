@@ -1,6 +1,7 @@
 // Editing that sticks, and tags. The agent keeps an edit apart from what a scan found,
 // so no scan and no search can overwrite it. A missing key keeps what is stored, and null undoes a field.
 import { heldLimits, sortKey } from '../scan.js';
+import { limitsKey, limitsOf } from '../series.js';
 import { core, fail, guard, obj, poke } from './browse.js';
 import { planActions } from '../wouldplan.js';
 
@@ -203,12 +204,52 @@ export function edit(ctx) {
     return out;
   };
 
+  // In a film library a season and a show have the limits that all their episodes share, and the scanner makes these anew
+  // once an episode has others (settle). So a change of an episode is asked with what follows for them, or the answer
+  // would be that nobody sees more while they do. What the owner set on the season or the show itself stays.
+  // ponytail: a question about a few hundred episodes at once may get too long by this, and is "too-big" then.
+  const follow = async (list) => {
+    if (!list.some((a) => a.edit || a.tag)) return [];
+    const x = await ix(), at = (iid) => x.byRef.get(`${self()}:${iid}`), next = new Map(), ups = new Map();
+    const lim = (n) => next.get(n.ref) ?? { rating: n.it.rating ?? null, labels: n.it.labels ?? [] };
+    const film = (n) => ctx.db.prepare('SELECT kind FROM libraries WHERE lid = ?').get(n.it.lib)?.kind === 'movie';
+    for (const a of list) {
+      for (const n of (a.edit ? [a.edit.iid] : a.tag?.iids ?? []).map(at)) {
+        if (n?.kind !== 'episode' || !n.show || !film(n)) continue;
+        const { rating, labels } = lim(n);
+        if (a.tag) next.set(n.ref, { rating, labels: [...new Set([...labels.filter((l) => !a.tag.del.includes(l)), ...a.tag.add])] });
+        else {
+          const e = a.edit.edit, clear = e.clear?.rating;
+          if (e.labels === undefined && e.rating === undefined && clear === undefined) continue;
+          const { scanned, edit: was } = await getItem({ params: { iid: n.it.id } });
+          next.set(n.ref, {
+            rating: clear ? null : e.rating !== undefined || clear === false ? e.rating ?? scanned.rating ?? null : rating,
+            labels: e.labels === undefined ? labels : [...new Set([...e.labels ?? scanned.labels ?? [], ...was?.tags ?? []])],
+          });
+        }
+        for (const [ref, eps] of [[n.parent, x.kids.get(n.parent)], [n.show, x.eps.get(n.show)]]) ups.set(ref, eps);
+      }
+    }
+    const out = [], old = (n) => ({ rating: n.it.rating ?? null, labels: n.it.labels ?? [] });
+    for (const [ref, eps] of ups) {
+      const [was, now] = [limitsOf(eps.map(old)), limitsOf(eps.map(lim))];
+      if (limitsKey(was) === limitsKey(now)) continue;
+      const iid = ref.slice(self().length + 1), { scanned, edit: own } = await getItem({ params: { iid } }), e = {};
+      const mine = own?.rating != null || own?.clear?.includes('rating');
+      // without limits in common the episodes become films, and an NFO of the show has a part in its rating
+      if (!now || (!mine && was?.rating !== now.rating && (scanned.rating ?? null) !== (was?.rating ?? null))) throw fail(502, 'cannot-tell', 'The ship cannot say who this changes, since the limits of the whole series change with it.');
+      if (own?.labels == null) e.labels = now.labels;
+      if (!mine && was?.rating !== now.rating) Object.assign(e, now.rating ? { rating: now.rating } : { clear: { rating: true } });
+      if (Object.keys(e).length) out.push({ edit: { iid, edit: e } });
+    }
+    return out;
+  };
   // Who would see more or less after these changes, asked of the agent, which runs the real pokes one
   // after the other on a copy of its state and compares once. The answer is for our own titles. Nothing
   // is stored. Changes that can affect each other go in one question: a title and every selected title
   // above or below it. A family that does not fit in a path, or too many titles, is "too-big".
-  const ask = async (actions) => {
-    const path = `/would/${Buffer.from(JSON.stringify(actions)).reverse().toString('hex')}`;
+  const ask = async (list) => {
+    const actions = [...list, ...await follow(list)], path = `/would/${Buffer.from(JSON.stringify(actions)).reverse().toString('hex')}`;
     if (path.length > WOULD_PATH) throw fail(400, 'too-big', 'This change is too long to check.');
     const r = await ctx.ship.scry(path).catch((e) => { if (e?.status === 404) throw fail(502, 'cannot-tell', 'The ship could not say who this changes.'); throw e; });
     if (r?.error) throw fail(409, 'refused', 'The ship would not accept that change.');

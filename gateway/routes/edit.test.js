@@ -412,3 +412,31 @@ test('a rating that nothing is left of is not asked as unrated, since the file m
   o.ctx.ship.scry = async (p) => ({ scanned: { rating: 'R', labels: [] }, edit: { labels: null, rating: 'R', clear: [], tags: [] } });
   assert.deepEqual((await would(o.routes, { release: { iid: 'm0000001', rating: 'R', labels: [] } })).body, { profiles: {}, ships: {} });
 });
+
+test('a question about an episode in a film library has what its season and its show get from it', async () => {
+  const hid = { rating: null, labels: ['adult'] };
+  const items = [
+    item('m0000001', { kind: 'show', ...hid }), item('m0000002', { kind: 'season', parent: 'm0000001', index: 1, ...hid }),
+    item('m0000003', { kind: 'episode', parent: 'm0000002', index: 1, ...hid }), item('m0000004', { kind: 'episode', parent: 'm0000002', index: 2, ...hid }),
+  ];
+  const run = async (kind, body, over = {}) => {
+    const { ctx, routes } = setup({ items, visible: { owner: new Set(items.map((i) => `~fed:${i.id}`)) } });
+    ctx.db.prepare('INSERT OR REPLACE INTO libraries VALUES (?, ?, ?)').run(items[0].lib, 'x', kind);
+    let seen = null;
+    ctx.ship.scry = async (p) => {
+      if (p.startsWith('/would/')) { seen = asked(p); return answer({ count: 0, refs: [] }); }
+      return { scanned: { rating: null, labels: p.endsWith('3') ? [] : ['adult'] }, edit: { labels: null, rating: null, clear: [], tags: [], ...over[p.slice(-1)] } };
+    };
+    const r = await would(routes, body);
+    return r.status === 200 ? seen.map((a) => a.edit ?? a.tag) : r.error;
+  };
+  const free = { iid: 'm0000003', edit: { labels: null } }, up = (iid, labels) => ({ iid, edit: { labels } });
+  // one of the two is free: the season and the show open, and the other episode keeps its own label
+  assert.deepEqual(await run('movie', free), [free, up('m0000002', []), up('m0000001', [])]);
+  assert.deepEqual(await run('show', free), [free], 'a library of shows has no such rule');
+  assert.deepEqual(await run('movie', free, { 1: { labels: ['adult'] } }), [free, up('m0000002', [])], 'what the owner set on the show stays');
+  assert.deepEqual(await run('movie', free, { 3: { tags: ['adult'] } }), [free], 'the tag still hides it');
+  assert.deepEqual(await run('movie', { iid: 'm0000003', edit: { title: 'New' } }).then((l) => l.length), 1);
+  assert.deepEqual((await run('movie', { tags: { refs: ['~fed:m0000003', '~fed:m0000004'], add: ['kids'] } })).slice(1), [up('m0000002', ['adult', 'kids']), up('m0000001', ['adult', 'kids'])]);
+  assert.equal(await run('movie', { iid: 'm0000003', edit: { rating: 'R', labels: [] } }), 'cannot-tell', 'they would be films again');
+});
