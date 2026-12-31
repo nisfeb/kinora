@@ -62,10 +62,33 @@ const flag = (v, what) => {
 };
 
 const slug = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24);
-const shipOf = (p) => {
+export const shipOf = (p) => {
   if (!SHIP.test(p)) throw bad('That is not a ship name.');
   return p;
 };
+
+// The profile poke for a profile that is made or changed, checked. Nothing is sent.
+export function profileOf(pid, b, base) {
+  const profile = {
+    name: 'name' in b || !base ? str(b.name, 'name', 1, 60) : base.name,
+    color: 'color' in b || !base ? colour(b.color ?? '#888888') : base.color,
+    owner: 'owner' in b ? flag(b.owner, 'owner') : base?.owner ?? false,
+    limits: limits(b.limits, base?.limits ?? NOTHING),
+  };
+  if (pid === 'owner' && !profile.owner) throw bad('The owner profile stays an owner.');
+  return profile;
+}
+const colour = (c) => {
+  if (typeof c !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(c)) throw bad('color is #rrggbb.');
+  return c.toLowerCase();
+};
+// The share poke for a ship, checked. `self` is our own ship.
+export function shareOf(ship, b, old, self) {
+  if (ship === self) throw bad('You cannot share with yourself.');
+  const action = { ship, limits: limits(b.limits, old?.limits ?? NOTHING), comet: 'comet' in b ? flag(b.comet, 'comet') : old?.comet ?? false };
+  if (ship.includes('--') && !action.comet) throw bad('That ship is a comet. Allow sharing with a comet first.');
+  return action;
+}
 
 export function admin(ctx) {
   const { db } = ctx;
@@ -243,23 +266,12 @@ export function admin(ctx) {
 
   async function saveProfile(pid, b, base) {
     const pin = pinOf(b);
-    const profile = {
-      name: 'name' in b || !base ? str(b.name, 'name', 1, 60) : base.name,
-      color: 'color' in b || !base ? colour(b.color ?? '#888888') : base.color,
-      owner: 'owner' in b ? flag(b.owner, 'owner') : base?.owner ?? false,
-      limits: limits(b.limits, base?.limits ?? NOTHING),
-    };
-    if (pid === 'owner' && !profile.owner) throw bad('The owner profile stays an owner.');
+    const profile = profileOf(pid, b, base);
     if (!base) ctx.auth.dropProfile(pid); // devices and a PIN may be left from one that was removed on the ship itself
     await poke(ctx, { profile: { pid, profile } });
     if (pin !== undefined) await ctx.auth.setPin(pid, pin);
     return profOut(pid, profile, pin === undefined ? pins() : new Set(pin ? [pid] : []));
   }
-  const colour = (c) => {
-    if (typeof c !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(c)) throw bad('color is #rrggbb.');
-    return c.toLowerCase();
-  };
-
   const getProfiles = async () => {
     const [ps, pn] = [await profiles(), pins()];
     return Object.entries(ps).map(([id, p]) => profOut(id, p, pn));
@@ -301,12 +313,9 @@ export function admin(ctx) {
   const getShares = async () => Object.entries(await scry('/shares')).map(([ship, s]) => ({ ship, ...s }));
   const putShare = async ({ params, body }) => {
     const ship = shipOf(params.ship);
-    if (ship === self()) throw bad('You cannot share with yourself.');
     const b = obj(body);
     const shares = await scry('/shares');
-    const old = own(shares, ship) ? shares[ship] : undefined;
-    const action = { ship, limits: limits(b.limits, old?.limits ?? NOTHING), comet: 'comet' in b ? flag(b.comet, 'comet') : old?.comet ?? false };
-    if (ship.includes('--') && !action.comet) throw bad('That ship is a comet. Allow sharing with a comet first.');
+    const action = shareOf(ship, b, own(shares, ship) ? shares[ship] : undefined, self());
     await poke(ctx, { share: action });
     return { ok: true };
   };

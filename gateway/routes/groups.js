@@ -21,34 +21,40 @@ const list = (v, what, max, ok, none) => {
   return out;
 };
 
+export const shape = (b, base, have) => {
+  const o = { ...base };
+  if ('name' in b) o.name = name(b.name);
+  if ('pids' in b) o.pids = list(b.pids, 'pids', MAX.members, (p) => PID.test(p), (p) => !Object.hasOwn(have.profiles, p) || have.profiles[p].owner);
+  if ('ships' in b) o.ships = list(b.ships, 'ships', MAX.members, (s) => SHIP.test(s), (s) => !Object.hasOwn(have.shares, s));
+  if ('libs' in b) o.libs = list(b.libs, 'libs', 200, (l) => LREF.test(l), (l) => !have.libs.has(l));
+  if ('folders' in b) o.folders = list(b.folders, 'folders', MAX.folders, (f) => FID.test(f), (f) => !Object.hasOwn(have.folders, f));
+  if ('age' in b) {
+    if (b.age !== null && (!Number.isInteger(b.age) || b.age < 0 || b.age > 99)) throw bad('age is not valid.');
+    o.age = b.age;
+  }
+  if ('unrated' in b) {
+    if (typeof b.unrated !== 'boolean') throw bad('unrated must be true or false.');
+    o.unrated = b.unrated;
+  }
+  if ('block' in b) o.block = list(b.block, 'block', MAX.block, (l) => l.length > 0 && l.length <= 100);
+  if (o.name === '') throw bad('A group needs a name.');
+  return o;
+};
+
+export const known = async (ctx) => {
+  const [acc, profiles, shares] = await Promise.all([access(ctx), ctx.mirror.profiles(), ctx.ship.scry('/shares')]);
+  const libs = new Set((await ctx.mirror.libs()).filter((l) => l.ship === ctx.ship.name).map((l) => l.ref));
+  return { acc, have: { profiles: profiles ?? {}, shares: shares ?? {}, libs, folders: acc.folders ?? {} } };
+};
+export const groupId = (g) => { if (typeof g !== 'string' || !GID.test(g)) throw fail(404, 'missing', 'No such group.'); return g; };
+export const newGroup = (acc, b, have) => {
+  if (Object.keys(acc.groups ?? {}).length >= MAX.groups) throw fail(409, 'full', 'There are 100 groups already.');
+  return shape(b, NEW, have);
+};
+
 export function groups(ctx) {
   const { ix } = core(ctx);
 
-  const shape = (b, base, have) => {
-    const o = { ...base };
-    if ('name' in b) o.name = name(b.name);
-    if ('pids' in b) o.pids = list(b.pids, 'pids', MAX.members, (p) => PID.test(p), (p) => !Object.hasOwn(have.profiles, p) || have.profiles[p].owner);
-    if ('ships' in b) o.ships = list(b.ships, 'ships', MAX.members, (s) => SHIP.test(s), (s) => !Object.hasOwn(have.shares, s));
-    if ('libs' in b) o.libs = list(b.libs, 'libs', 200, (l) => LREF.test(l), (l) => !have.libs.has(l));
-    if ('folders' in b) o.folders = list(b.folders, 'folders', MAX.folders, (f) => FID.test(f), (f) => !Object.hasOwn(have.folders, f));
-    if ('age' in b) {
-      if (b.age !== null && (!Number.isInteger(b.age) || b.age < 0 || b.age > 99)) throw bad('age is not valid.');
-      o.age = b.age;
-    }
-    if ('unrated' in b) {
-      if (typeof b.unrated !== 'boolean') throw bad('unrated must be true or false.');
-      o.unrated = b.unrated;
-    }
-    if ('block' in b) o.block = list(b.block, 'block', MAX.block, (l) => l.length > 0 && l.length <= 100);
-    if (o.name === '') throw bad('A group needs a name.');
-    return o;
-  };
-
-  const known = async () => {
-    const [acc, profiles, shares] = await Promise.all([access(ctx), ctx.mirror.profiles(), ctx.ship.scry('/shares')]);
-    const libs = new Set((await ctx.mirror.libs()).filter((l) => l.ship === ctx.ship.name).map((l) => l.ref));
-    return { acc, have: { profiles: profiles ?? {}, shares: shares ?? {}, libs, folders: acc.folders ?? {} } };
-  };
   const one = (acc, gid) => {
     if (!GID.test(gid) || !Object.hasOwn(acc.groups ?? {}, gid)) throw fail(404, 'missing', 'No such group.');
     return acc.groups[gid];
@@ -57,15 +63,14 @@ export function groups(ctx) {
   const getAll = async () => Object.entries((await access(ctx)).groups ?? {}).map(([gid, g]) => ({ gid, ...g })).sort((a, b) => a.name.localeCompare(b.name));
 
   const make = async ({ body }) => {
-    const { acc, have } = await known();
-    if (Object.keys(acc.groups ?? {}).length >= MAX.groups) throw fail(409, 'full', 'There are 100 groups already.');
-    const group = shape(obj(body), NEW, have);
+    const { acc, have } = await known(ctx);
+    const group = newGroup(acc, obj(body), have);
     const gid = Array.from({ length: 12 }, () => alphabet[Math.floor(Math.random() * 36)]).join('');
     await poke(ctx, { group: { gid, group } });
     return { gid, ...group };
   };
   const change = async ({ params, body }) => {
-    const { acc, have } = await known();
+    const { acc, have } = await known(ctx);
     const group = shape(obj(body), one(acc, params.gid), have);
     await poke(ctx, { group: { gid: params.gid, group } });
     return { gid: params.gid, ...group };
