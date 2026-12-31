@@ -312,7 +312,9 @@ export function admin(ctx) {
     if (params.pid === 'owner') throw bad('The owner profile cannot be removed.');
     if (!ID.test(params.pid) || !own(await profiles(), params.pid)) throw fail(404, 'missing', 'No such profile.');
     await poke(ctx, { 'drop-profile': { pid: params.pid } });
+    const using = ctx.auth.devices().filter((d) => d.profile === params.pid);
     ctx.auth.dropProfile(params.pid);
+    for (const d of using) ctx.plays?.drop?.(d.id);
     return { ok: true };
   };
 

@@ -65,7 +65,7 @@ test('libraries: add, rename, scan, remove', async () => {
 
   ctx.db.prepare("INSERT INTO files (id, lid, path) VALUES (1, 'home-movies', '/x')").run();
   ctx.db.prepare("INSERT INTO file_items VALUES (1, 'abcdefgh')").run();
-  ctx.db.prepare("INSERT INTO pushed VALUES ('abcdefgh', 'home-movies', 'h')").run();
+  ctx.db.prepare("INSERT INTO pushed (iid, lid, hash) VALUES ('abcdefgh', 'home-movies', 'h')").run();
   ctx.db.prepare("INSERT INTO art VALUES ('abcdefgh', 'poster', 't', '/p')").run();
   assert.equal((await call(routes, 'DELETE', '/api/admin/libraries/home-movies')).status, 200);
   assert.deepEqual(ctx.pokes.at(-1), { 'drop-library': { lid: 'home-movies' } });
@@ -211,7 +211,11 @@ test('profiles: create, change, pin, remove', async () => {
   assert.equal((await call(routes, 'PUT', '/api/admin/profiles/owner', { body: { owner: false } })).status, 400);
   assert.equal((await call(routes, 'DELETE', '/api/admin/profiles/owner')).status, 400);
   assert.equal((await call(routes, 'DELETE', '/api/admin/profiles/nobody')).status, 404);
+  const gone = [];
+  ctx.plays = { drop: (id) => gone.push(id) };
+  ctx.auth.devices = () => [{ id: 'd1', profile: 'kid' }, { id: 'd2', profile: 'other' }];
   assert.equal((await call(routes, 'DELETE', '/api/admin/profiles/kid')).status, 200);
+  assert.deepEqual(gone, ['d1'], 'what the profile was playing stops');
   assert.deepEqual(ctx.pokes.at(-1), { 'drop-profile': { pid: 'kid' } });
   assert.deepEqual(ctx.calls.at(-1), ['dropProfile', 'kid']);
 });
