@@ -431,6 +431,19 @@
   =/  t=tape  (trip (snag 0 (bodies c)))
   =/  at  |=(x=tape (need (find x t)))
   (ex-equal !>(&((lth (at "\"aaa\"") (at "\"cc\"")) (lth (at "\"cc\"") (at "\"b\"")))) !>(&))
+::  F27: an exact title and a title that starts so come first, before the cut
+::
+++  test-search-ranks-before-it-cuts
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  =/  noise=(list @t)
+    (turn (gulf 10 59) |=(n=@ud (crip "A cup {(a-co:co n)}")))
+  ;<  ~  bind:m  (stage (weld noise `(list @t)`~['Upside' 'Up']) o+~ nolists)
+  ;<  a=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/search?q=up' '')
+  =/  l  (turn (bodies a) titles)
+  ?>  ?=([* ~] l)
+  (ex-equal !>((scag 2 i.l)) !>(`(list @t)`~['Up' 'Upside']))
 ::  F52: a stranger cannot hold a subscription on our responses
 ::
 ++  test-watch-stranger

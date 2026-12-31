@@ -344,7 +344,18 @@
       ?~  q  ~
       %+  skim  (shown v)
       |=(d=node ?=(^ (find q (cass (trip (str:web (~(gut by m.d) 'title' ~)))))))
-    =/  cards  (turn (scag 40 (by-title hits)) |=(d=node (card-of v d)))
+    =/  rank
+      |=  d=node
+      ^-  @ud
+      =/  t=tape  (cass (trip (str:web (~(gut by m.d) 'title' ~))))
+      ?:(=(q t) 0 ?:(=(q (scag (lent q) t)) 1 2))
+    ::  an exact title, then a title that starts so, then the rest
+    =/  best
+      %+  turn
+        %+  sort  (turn (by-title hits) |=(d=node [(rank d) d]))
+        |=([a=[@ud node] b=[@ud node]] (lth -.a -.b))
+      |=(p=[@ud node] +.p)
+    =/  cards  (turn (scag 40 best) |=(d=node (card-of v d)))
     (say id 200 (pairs:ej ~[['items' a+cards] ['people' a+~]]))
   ::
       [%'GET' %items @ ~]
