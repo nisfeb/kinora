@@ -1162,6 +1162,41 @@ test('an extra with the name of a hidden episode is hidden too, and one of anoth
   assert.deepEqual(of('Bits/Lodgers (2014).mkv').labels, []);
 });
 
+test('in a library of shows, another file of what was hidden is hidden under another spelling of the show', async (t) => {
+  const kids = (s, i) => !i.labels.length && (!i.parent || kids(s, s.items.get(i.parent)));
+  for (const [name, other, hides = true] of [['The Reeds', 'Reeds'], ["Reed's", 'Reeds'], ['Reeds (1984)', 'Reeds'], ['Reeds (1985)', 'Reeds (1984)'], ['The Reeds', 'Reeds S01 (1978)'], ['The Reeds Boxset', 'Reeds'], ['Reeds (2004)', 'Reeds (1978)', false], ['Barges', 'Reeds', false]]) {
+    for (const level of [0, 1, 2]) for (const gone of [false, true]) {
+      const s = setup(t);
+      s.db.exec("UPDATE libraries SET kind = 'show'");
+      s.put(`${other}/Season 1/${other} S01E01.avi`);
+      s.put(`${other}/Season 1/${other} S01E02.avi`);
+      s.put(`${other}/Season 2/${other} S02E01.avi`);
+      const probe = async (path) => ({ container: 'avi', duration: path.includes(`/${other}/`) ? 90000 : 30000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 640, height: 480 }, audio: [], subs: [], chapters: [] });
+      const scan = () => s.scan(0, s.scanner({ probe })); // of another length, so a show of its own
+      await scan();
+      let i = s.of('episode').find((e) => e.index === 1 && s.items.get(e.parent).index === 1);
+      for (let n = 0; n < level; n++) i = s.items.get(i.parent);
+      s.edit(i.id, { labels: ['adults'] });
+      const old = new Set(s.items.keys());
+      if (gone) s.remove(`${other}/Season 1/${other} S01E01.avi`);
+      const says = name.replace(' Boxset', '');
+      s.put(`${name}/Season 1/${says} S01E01.avi`);
+      s.put(`${name}/Season 1/${says} S01E02.avi`);
+      s.put(`${name}/Season 2/${says} S02E01.avi`);
+      await scan();
+      const seen = s.of('episode').filter((e) => !old.has(e.id) && kids(s, e)).map((e) => `${s.items.get(e.parent).index}/${e.index}`).sort();
+      const all = ['1/1', '1/2', '2/1'];
+      assert.deepEqual(seen, hides ? all.slice(level ? level + 1 : 1) : all, `${other} > ${name}, level ${level}, ${gone}`);
+      // the owner opens it at one place
+      if (level === 2 && hides) {
+        s.edit(s.of('show').find((x) => !old.has(x.id)).id, { labels: [] });
+        await scan();
+        assert.equal(s.of('episode').filter((e) => !old.has(e.id) && kids(s, e)).length, 3);
+      }
+    }
+  }
+});
+
 test('a second copy that comes back is hidden when the episode was hidden meanwhile', async (t) => {
   const s = setup(t), main = 'Lodgers (2008) - S01E01.mkv', second = 'Lodgers (2008)/Season 1/Lodgers - S01E01.mkv';
   s.had(main, film('lodgers', 2008));

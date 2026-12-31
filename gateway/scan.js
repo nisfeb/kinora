@@ -1143,21 +1143,34 @@ export class Scanner extends EventEmitter {
     }
     // Another file of an episode that was hidden may show the same, also when it is an extra by now. So a new item starts
     // with what hid that episode, and what hid the season and the show, in each show that may be this one by its name.
-    if (kind === 'movie' && leafs.some((r) => !known.has(r.iid))) {
+    if (leafs.some((r) => !known.has(r.iid))) {
       const old = Object.entries(went).flatMap(([k, { path }]) => {
         const root = roots.find((x) => path.startsWith(x + sep));
-        return root ? [{ k, path, root, dir: dirname(path), p: {} }] : [];
+        return root ? [{ k, path, root, dir: dirname(path), p: kind === 'show' ? parseName(path.slice(root.length + 1).split(sep).join('/'), kind) : {} }] : [];
       });
-      const says = episodesIn([...named, ...old], () => true), names = new Map();
+      const says = kind === 'movie' ? episodesIn([...named, ...old], () => true) : new Map([...named, ...old].filter((f) => f.p).map((f) => {
+        // beside a season the year is that of the season, and an episode without a number has its date or title instead
+        const { p } = f, plain = showTitle(p.show);
+        return [f, { ...p, show: plain, year: plain === p.show ? p.year : null, eps: p.eps.length ? p.eps : [p.aired || looseTitle(p.title || basename(f.path))] }];
+      }));
+      // the show by its folder, and the one that the file itself names
+      const called = (x) => new Set([x.show, kind === 'show' && x.named].filter(Boolean).map(looseTitle));
+      const names = new Map();
       for (const [o, x] of says) {
-        const was = before.get(o.k ?? sameFile(o.size, o.mtime, o.info)), k = looseTitle(x.show);
-        if (was) (names.get(k) ?? names.set(k, []).get(k)).push([x, was]);
+        const was = before.get(o.k ?? sameFile(o.size, o.mtime, o.info));
+        if (was) for (const k of called(x)) (names.get(k) ?? names.set(k, []).get(k)).push([x, was]);
       }
-      for (const r of leafs) if (!known.has(r.iid)) for (const e of r.files.map((f) => says.get(f)).filter(Boolean)) for (const [x, was] of names.get(looseTitle(e.show)) ?? []) {
-        if (e.year && x.year && Math.abs(e.year - x.year) > 1) continue;
-        const season = x.season === e.season, one = season && x.eps.some((n) => e.eps.includes(n));
-        for (const [iid, line] of was) if (iid !== r.iid) for (const l of line()) {
-          if (![r.up?.iid, r.up?.up.iid].includes(l.from) && (l.kind === 'show' || (l.kind === 'season' ? season : one))) (likes[r.iid] ??= []).push({ ...l, sure: false });
+      for (const r of recs.values()) if (!known.has(r.iid) && (r.files.length || kind === 'show')) {
+        const ups = [r.up, r.up?.up].filter(Boolean);
+        // a show or season that is new as well takes its own part, so the owner can open all of it at one place
+        const takes = (l) => kind === 'movie' || (l.kind ?? 'episode') === r.kind || ups.some((u) => u.kind === l.kind && known.has(u.iid));
+        const files = r.files.length ? r.files : leafs.find((l) => l.up === r || l.up?.up === r).files.slice(0, 1);
+        for (const e of files.map((f) => says.get(f)).filter(Boolean)) for (const [x, was] of new Set([...called(e)].flatMap((k) => names.get(k) ?? []))) {
+          if (e.year && x.year && Math.abs(e.year - x.year) > 1) continue;
+          const season = x.season === e.season, one = season && x.eps.some((n) => e.eps.includes(n));
+          for (const [iid, line] of was) if (iid !== r.iid) for (const l of line()) {
+            if (takes(l) && !ups.some((u) => u.iid === l.from) && (l.kind === 'show' || (l.kind === 'season' ? season : one))) (likes[r.iid] ??= []).push({ ...l, sure: false });
+          }
         }
       }
     }
