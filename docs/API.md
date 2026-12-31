@@ -253,7 +253,7 @@ Changing quality, audio, version or a burned-in subtitle is a new `POST /api/pla
 | `GET\|PUT /items/<iid>/match` | **Not built yet: the "TMDB, related and people" lane.** Search TMDB, and say which entry the title is |
 | `POST /tags` `{"refs","add","del"}` | **Not built yet: the "Editing and tags" lane.** Tag several titles of ours |
 | `GET\|POST /groups`, `PUT\|DELETE /groups/<gid>` | `GET` is `[{"gid", ..group}]`. `POST` and `PUT` take the fields of a group, and `PUT` keeps what it is not sent. A profile must exist and not be an owner, a ship must have a share, and folders and our libraries must exist, or the answer is 400 |
-| `GET /access` | The scry `/access` and `titles`, `{ref:{"title","lib","kind"}}` for the titles that are in a folder. Who has what in the end, for the warnings in the forms |
+| `GET /access` | The scry `/access` and `titles`, `{ref:{"title","lib","kind"}}` for the titles that are in a folder. `?refs=a,b` (at most 200) adds other titles, so a form can ask who would gain them. Who has what in the end, for the warnings in the forms |
 | `GET\|POST /profiles`, `PUT\|DELETE /profiles/<pid>` | body has `pin`: a string sets it, null clears it, absent leaves it |
 | `GET /shares`, `PUT\|DELETE /shares/<ship>`, `GET /shares/<ship>/preview` | shares that we give. The preview lists a season or an episode only when its show is not visible |
 | `GET /friends`, `POST /friends/<ship>` `{"accept":bool}` | shares that we get |
