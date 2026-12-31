@@ -26,10 +26,34 @@ Four parties talk to each other: the client, the gateway, the agent, and the age
 ```json
 {"libs":["~fed:movies"],"items":["~fed:k3m9x2ab"],"age":13,"unrated":false,
  "allow":[],"block":["horror"],"downloads":false,"height":1080,"streams":2,
- "until":null}
+ "until":null,"folders":["p4x8d2m9q1zt"]}
 ```
 
-`libs: null` means every library. `age: null` means no age limit. `height`, `streams` and `until` may be null.
+`libs: null` means every library. `age: null` means no age limit. `height`, `streams` and `until` may be null. `folders` are the granted folders. A grant covers the folders inside, also those made later. It only opens the library check, so age, labels, downloads and the end date still apply. A missing `folders` is read as empty.
+
+- **Folder**: `{"name":"Kids","parent":null,"items":["~fed:k3m9x2ab"]}`. Its id (`fid`) is 12 random characters of `a-z0-9` and is never used again. `items` are films, shows, artists or albums, ours or a friend's. A title can be in several folders. At most 1,000 folders, 8 levels and 5,000 titles in one folder. A name has 1 to 100 characters.
+- **Group**: a named set of people, with what it opens and what it limits. Its id (`gid`) is made like a `fid`.
+
+```json
+{"name":"Teens","pids":["kid"],"ships":["~pel"],
+ "libs":["~fed:movies"],"folders":["p4x8d2m9q1zt"],
+ "age":13,"unrated":false,"block":["horror"]}
+```
+
+At most 100 groups, and in one group 200 members, 200 folders and 100 blocked labels. A member is a profile that exists and is not an owner, or a ship that has a share.
+
+**Limits that really apply.** A person's own limits and those of all their groups are combined. `libs` and `folders` add up, and own `libs: null` stays null. `age` is the lowest that anybody set. `unrated` is yes only if every source that sets an age says yes. `block` adds up. `items`, `allow`, `downloads`, `height`, `streams` and `until` are the person's own. Then the titles of the granted folders go into `items`.
+
+- **Edit**: what the owner changed. It wins over every scan.
+
+```json
+{"title":null,"sort":null,"year":null,"rating":"PG","labels":["x"],
+ "summary":null,"genres":null,"collections":null,
+ "people":null,"studio":null,"tagline":null,"aired":null,
+ "clear":["year"],"tags":["Heist"],"art":{"poster":"9f3c21aa07bd"}}
+```
+
+`null` is untouched. `clear` holds `year` or `rating`, and that field is then shown as empty. A cleared rating counts as no rating. `tags` are added to the labels, which are those of the edit or else those of the scan. `art` lies over the scanned `art`.
 
 - **Reason**: the terms of `+$reason` as strings. A visibility reason (`library`, `rating`, `unrated`, `label`, `expired`) is only ever shown to the owner. Everyone else gets `missing`.
 
@@ -46,7 +70,15 @@ Each is an object with one key, the action's name.
 | `{"library":{"lid":"movies","library":{...}}}` | add or rename a library |
 | `{"drop-library":{"lid":"movies"}}` | remove it and its items |
 | `{"items":{"set":[item...],"del":["iid"...]}}` | scan results, at most 200 a poke, parents before children |
-| `{"edit":{"iid":"..","edit":{"title":null,"sort":null,"year":null,"rating":"PG","labels":["x"],"summary":null,"genres":null,"collections":null}}}` | replace an item's edits, null is untouched |
+| `{"edit":{"iid":"..","edit":edit}}` | change an item's edits, see the rule below |
+| `{"tag":{"iids":["iid"..],"add":["Heist"],"del":[]}}` | tags of at most 200 titles. At most 50 for a title, of 1 to 100 characters |
+| `{"art":{"iid":"..","kind":"poster","tag":"9f3c21aa07bd"}}` | the owner's picture. `kind` is `poster`, `backdrop` or `thumb`. `tag` matches `[a-z0-9]{1,64}`, and null brings the found one back |
+| `{"moved":{"from":"iid","to":"iid"}}` | a renamed file gave a title a new id. Sent before the new item, and it does nothing when `to` is in the catalog already. It copies the edit, the folder places and the single title grants, each unless `to` has its own, and it moves history, watchlist and playlists |
+| `{"folder":{"fid":"..","name":"Kids","parent":null}}` | make, rename or move a folder. The parent must exist and must not be the folder itself or one inside it |
+| `{"folder-items":{"fid":"..","add":["ref"..],"del":["ref"..]}}` | put titles in and take titles out, at most 200 in all. A title to add must exist |
+| `{"drop-folder":{"fid":".."}}` | its titles stay in their libraries, its folders move up to its parent, and its grants go |
+| `{"group":{"gid":"..","group":group}}` | add or replace a group |
+| `{"drop-group":{"gid":".."}}` | its grants and its limits go |
 | `{"profile":{"pid":"kid","profile":{"name":"Kid","color":"#aabbcc","owner":false,"limits":{...}}}}` | add or change |
 | `{"drop-profile":{"pid":"kid"}}` | the profile `owner` cannot be dropped |
 | `{"share":{"ship":"~pel","limits":{...},"comet":false}}` | share, or change a share |
@@ -62,13 +94,17 @@ Each is an object with one key, the action's name.
 | `{"stop":{"ship":"~pel","sid":".."}}` | end a friend's stream |
 | `{"room":{..}}`, `{"room-end":{..}}`, `{"room-hide":{..}}`, `{"beat":{..}}` | watching together, see [TOGETHER.md](TOGETHER.md) |
 
+**Missing keys in `edit`.** For `title`, `sort`, `year`, `rating`, `labels`, `summary`, `genres` and `collections`, a missing key is the same as null and resets the field. For `people`, `studio`, `tagline`, `aired` and `clear`, a missing key keeps what is stored and only null resets it, so an older page cannot bring a cleared rating back. `tags` and `art` in this poke are ignored, because they have pokes of their own. A year or rating with a value drops its own `clear`, and a poke that sets and clears the same field is refused. So are an empty title, more than 100 people, a name, role, studio or tagline of more than 300 characters, and a `job` other than `actor`, `director`, `writer` or `artist`. An edit, tag or picture that makes an item larger than 16,384 jammed bytes is refused, unless it was as large before, because a friend's ship drops such an item.
+
+A profile in a group cannot become an owner. Limits that name a folder which does not exist lose that name when they are stored. A group loses such folders too, and those of our libraries that do not exist.
+
 An `op` is one of `{"open":{"sid","iid","what":"play"|"load","want"}}`, `{"more":{"sid","want"}}`, `{"close":{"sid"}}`, `{"art":{"iids":[..],"want"}}`. `want` and `body` are JSON text inside a string.
 
 ### Scries
 
 | Path | Result |
 |---|---|
-| `/state` | `{"ship":"~fed","version":5,"rev":12}` |
+| `/state` | `{"ship":"~fed","version":6,"rev":12}` |
 | `/catalog` | `{"rev":12,"libs":{"movies":library},"items":[item...],"edits":{"iid":edit}}`, items with edits applied |
 | `/shelves` | `{"~fed":{"state":"live","libs":{..},"items":[..],"downloads":false,"height":null,"since":0,"rev":3}}`, state `invited`, `live` or `gone`. `rev` counts the facts the shelf has taken |
 | `/profiles` | `{"owner":profile,"kid":profile}` |
@@ -79,15 +115,18 @@ An `op` is one of `{"open":{"sid","iid","what":"play"|"load","want"}}`, `{"more"
 | `/visible-to/<ship>` | the same as visible, for a friend's share, so the owner can preview it |
 | `/watch/<pid>` | `[{"ref":"..","pos":0,"duration":0,"done":true,"plays":1,"at":0}]` |
 | `/lists/<pid>` | `{"later":["ref"..],"playlists":{"p1":playlist}}` |
+| `/access` | `{"folders":{fid:folder},"groups":{gid:group},"profiles":{pid:limits},"ships":{"~pel":limits}}`. The last two are the limits that really apply, with `folders` empty because their titles are in `items` |
+| `/folders-for/<pid>` | `[{"fid","name","parent","refs":["ref"..]}]`, what this profile may know of the folders. A profile that is not an owner gets a granted folder when it, or a folder inside it, holds a title that the profile may see. A parent that it may not see is null. `refs` are only titles that it may see, and not those of the folders inside. An owner gets every folder |
+| `/item/<iid>` | `{"scanned":item,"edit":edit}`, the item without the edit. For an item of ours only |
 | `/rooms/<pid>` | the rooms of ours and the invitations that the profile may see, see [TOGETHER.md](TOGETHER.md) |
 
 ### Facts on `/gateway`, mark `kinora-update`
 
-One key each: `{"catalog":{"rev","libs","set","del"}}` (libs is the whole map), `{"shelf":{"ship","shelf":shelf|null}}` (the whole shelf), `{"shelf-part":{"ship","rev","libs","set","del"}}` (what one `part` changed: libs is the whole map of the shelf), `{"profiles":{"rev"}}`, `{"shares":null}`, `{"watch":{"pid","ref","watch":{..}|null}}`, `{"lists":{"pid"}}`, `{"serve":{"id","ship","op","limits"}}`, `{"answer":{"id","result"}}`, `{"revoke":{"ship","mine"}}` (mine: our share to that ship is over, else theirs to us), `{"stop":{"ship","sid","why"}}`, `{"room":{..}}`, `{"room-over":{"host","id"}}` (the last two are in TOGETHER.md).
+One key each: `{"catalog":{"rev","libs","set","del"}}` (libs is the whole map), `{"shelf":{"ship","shelf":shelf|null}}` (the whole shelf), `{"shelf-part":{"ship","rev","libs","set","del"}}` (what one `part` changed: libs is the whole map of the shelf), `{"profiles":{"rev"}}`, `{"access":{"rev"}}` (folders or groups changed, so read them again. A `profiles` always comes with it), `{"shares":null}`, `{"watch":{"pid","ref","watch":{..}|null}}`, `{"lists":{"pid"}}`, `{"serve":{"id","ship","op","limits"}}`, `{"answer":{"id","result"}}`, `{"revoke":{"ship","mine"}}` (mine: our share to that ship is over, else theirs to us), `{"stop":{"ship","sid","why"}}`, `{"room":{..}}`, `{"room-over":{"host","id"}}` (the last two are in TOGETHER.md).
 
 The gateway keeps a mirror of the catalog and shelves. A fact of more than 16 MB is acked and skipped, and the mirror reads everything again. It reads everything once after it subscribes, then follows facts. A new subscription means a full new read. A `shelf-part` applies only when its `rev` is the shelf's rev plus one. An older one is already in the read and is ignored, and a gap means a fact was lost, so the mirror reads everything again.
 
-**Who decides.** The gateway filters browsing, search and artwork by `/visible/<pid>`, which it caches until a `catalog`, `shelf` or `profiles` fact arrives, or for 60 seconds. It asks `/may` when playback starts and every 30 seconds while it runs. If the agent cannot be reached or the subscription is down, the cache is void and the gateway answers 503. It never decides alone.
+**Who decides.** The gateway filters browsing, search and artwork by `/visible/<pid>`, which it caches until a `catalog`, `shelf`, `profiles` or `access` fact arrives, or for 60 seconds. Folders come from `/folders-for/<pid>` and are cached the same way. The gateway never works out a grant or a group itself. It asks `/may` when playback starts and every 30 seconds while it runs. If the agent cannot be reached or the subscription is down, the cache is void and the gateway answers 503. It never decides alone.
 
 ## 3. Agent to agent
 
@@ -104,10 +143,11 @@ Mark `kinora-peer` for pokes and `kinora-shelf` for facts, both nouns with a ver
 9. A body over 256 KB, an unknown version, more than 100 iids in an `art` ask, or an ask from a ship with no share is refused.
 10. An answer is only accepted from the ship that we asked, once.
 11. The messages `room`, `room-over`, `beat` and `place` are for watching together and are described in TOGETHER.md. A ship that does not know them nacks them, which does no harm.
+12. Folders and groups never cross. A friend gets the titles of a granted folder on the shelf like any other title, and never the name of a folder or a group. A folder that holds another friend's title does not pass it on. Tags cross, because they are labels. A change to folders or groups sends a shelf only to the ships whose limits it changed.
 
 ## 4. Gateway to gateway
 
-These are the `want` and `body` texts. The host treats `want` as hostile input. Bodies carry no file paths and no reasons beyond section 1.
+These are the `want` and `body` texts. The host treats `want` as hostile input. Bodies carry no file paths and no reasons beyond section 1. Folder and group names are never in one.
 
 A **lot** is one blob to pull: `{"root":"<64 hex>","len":123,"grant":"<32 hex>","ticket":"..","ttl":120}`. The grant is locked to the asking ship, or is an open ticket when that ship is a comet.
 
@@ -163,10 +203,15 @@ Owner powers need both an owner's device and an owner profile. A managed profile
 |---|---|
 | `GET /api/home` | `{"rows":[{"id","title","kind":"continue"\|"next"\|"recent"\|"friend"\|"later","items":[Card]}]}`. The row `recent-music`, "Recently added music", has albums, and a friend's albums go into that friend's row |
 | `GET /api/libraries` | `[{"ref":"~fed:movies","name","kind","from","count"}]`. `count` of a music library counts its artists |
-| `GET /api/items?lib=&kind=&genre=&label=&collection=&year=&unwatched=1&sort=title\|added\|year\|rating\|duration&dir=&offset=&limit=` | `{"total","items":[Card],"genres":[..],"years":[..],"collections":[..]}`. Without `lib` or `kind` it lists films and shows only. With a music `lib` it lists artists. `kind` is one of `movie`, `show`, `artist`, `album` or `track`. Albums sort by year and then title by default |
+| `GET /api/items?lib=&kind=&genre=&label=&collection=&year=&unwatched=1&sort=title\|added\|year\|rating\|duration&dir=&offset=&limit=` | `{"total","items":[Card],"genres":[..],"years":[..],"collections":[..],"labels":[..]}`. Without `lib` or `kind` it lists films and shows only. With a music `lib` it lists artists. `kind` is one of `movie`, `show`, `artist`, `album` or `track`. `folder=<fid>` lists the titles of a folder, and `deep=1` adds those of the folders inside. `label` can be given several times and all must match. `labels` in the answer has only labels of visible titles. Albums sort by year and then title by default |
 | `GET /api/items/<ref>` | Card, plus `parents` (the show or artist first), `children` (an album's tracks in order), `next` (for an episode the one after it, for a show or a season the one to play, which is the first when all are watched), `related`, and for a movie, episode or track `download`, true when the agent allows a load |
 | `GET /api/search?q=` | `{"items":[Card],"people":[{"name","items":[Card]}]}`. Of equal hits artists come first, then albums, then tracks. The people of tracks are not in `people` |
-| `GET /api/person?name=` | `{"name","items":[Card]}` |
+| `GET /api/person?name=` | `{"name","items":[Card],"bio","born","died","place","photo"}`. The last five are null when unknown |
+| `GET /api/person/photo/<tag>?w=` | a photo, only of a person in a title that the profile may see |
+| `GET /api/folders` | `[{"fid","name","parent","count","art":[..]}]`, the folders that the profile may see, with up to four posters. `count` has only visible titles |
+| `POST /api/folders` `{"name","parent"}`, `PUT\|DELETE /api/folders/<fid>` | owner only. An unknown folder and a hidden one are both 404 `missing` |
+| `POST /api/folders/<fid>/items` `{"add","del"}` | owner only. Cut into pokes of 200 |
+| `GET\|POST\|DELETE /api/subs/<ref>` | owner only, for titles of our own ship. `GET ?lang=&version=` searches online, `POST {"lang","file","version"}` downloads one, `DELETE` removes one |
 | `GET /api/art/<ref>/<kind>/<tag>?w=` | the image |
 | `POST /api/watched` `{"refs","done"}`, `POST /api/later` `{"ref","on"}` | |
 | `GET /api/lists`, `PUT /api/lists/<id>`, `DELETE /api/lists/<id>` | playlists with Cards. Items that the profile may not see are left out. |
@@ -196,9 +241,15 @@ Changing quality, audio, version or a burned-in subtitle is a new `POST /api/pla
 | Request | |
 |---|---|
 | `GET /libraries`, `POST /libraries` `{"name","kind","paths"}`, `PUT\|DELETE /libraries/<lid>` | |
-| `GET /folders?path=` | folder picker, directories only. `"more"` is true when the folder has more entries than were read |
+| `GET /folders?path=` | picker for folders on disk, directories only. The folders of section 1 are at `/api/folders`. `"more"` is true when the folder has more entries than were read |
 | `POST /scan` `{"lid"?}`, `GET /scan` | `{"running","lid","seen","total","errors":[..]}` |
-| `PUT /items/<iid>` | an edit |
+| `GET /items/<iid>`, `PUT /items/<iid>` | `{"scanned":item,"edit":edit}`, and an edit by the rule of section 2 |
+| `PUT\|DELETE /items/<iid>/art/<kind>` | the owner's picture. The body is the raw picture, JPEG, PNG or WebP of at most 20 MB, and not JSON |
+| `GET /items/<iid>/art/<kind>/choices`, `POST /items/<iid>/art/<kind>/pick` | TMDB's pictures for a title, and choosing one |
+| `GET\|PUT /items/<iid>/match` | search TMDB, and say which entry the title is |
+| `POST /tags` `{"refs","add","del"}` | tag several titles of ours |
+| `GET\|POST /groups`, `PUT\|DELETE /groups/<gid>` | |
+| `GET /access` | who has what in the end, for the warnings in the forms |
 | `GET\|POST /profiles`, `PUT\|DELETE /profiles/<pid>` | body has `pin`: a string sets it, null clears it, absent leaves it |
 | `GET /shares`, `PUT\|DELETE /shares/<ship>`, `GET /shares/<ship>/preview` | shares that we give. The preview lists a season or an episode only when its show is not visible |
 | `GET /friends`, `POST /friends/<ship>` `{"accept":bool}` | shares that we get |
@@ -209,7 +260,7 @@ Changing quality, audio, version or a burned-in subtitle is a new `POST /api/pla
 
 ## 6. The gateway's files
 
-`gateway/` runs as `node gateway/main.js <config.json>`. The config has `{"ship":"http://127.0.0.1:8080","port":8480,"host":"0.0.0.0","data":"~/.local/share/kinora","tmdbKey":""}`. Optional: `"hosts":["films.example.com"]` lists the public names that Kinora answers to, `"trustProxy":true` (default false) takes the client address for the login and pairing limits from the right-most `X-Forwarded-For` entry, so set it only behind a proxy that adds that header, and `"scanMinutes":15` is the time between automatic scans, 0 turns them off. Everything else is set in the client. `data` is mode 700 and holds `kinora.db` (libraries and paths, files and their probes, devices, PIN hashes, settings, the ship's session cookie), `cache/` (segments and scaled images, limited in size) and `art/`.
+`gateway/` runs as `node gateway/main.js <config.json>`. The config has `{"ship":"http://127.0.0.1:8080","port":8480,"host":"0.0.0.0","data":"~/.local/share/kinora","tmdbKey":""}`. Optional: `"openSubtitlesKey"`, `"openSubtitlesUser"` and `"openSubtitlesPassword"`, empty by default, are for subtitles from the internet, `"hosts":["films.example.com"]` lists the public names that Kinora answers to, `"trustProxy":true` (default false) takes the client address for the login and pairing limits from the right-most `X-Forwarded-For` entry, so set it only behind a proxy that adds that header, and `"scanMinutes":15` is the time between automatic scans, 0 turns them off. Everything else is set in the client. `data` is mode 700 and holds `kinora.db` (libraries and paths, files and their probes, devices, PIN hashes, settings, the ship's session cookie), `cache/` (segments and scaled images, limited in size), `art/` and `custom/`. `custom/art` has the pictures that the owner uploaded or chose, and `custom/subs` the downloaded subtitles. Nothing cleans `custom/` up, a new database finds everything in it again, and it is the folder to back up.
 
 Any request that reaches a file goes from an id to a path through the database. No path ever comes from a request, except in the owner's folder picker.
 
@@ -218,6 +269,8 @@ Any request that reaches a file goes from an id to a path through the database. 
 `%kinora-web` answers the client at `/apps/kinora/api`, with the shapes of section 5. A route that is not in this list gives 501 with the error `gateway`.
 
 `GET /me /home /libraries /items /items/<ref> /search /lists /history /rooms` (`/rooms` is always an empty list), `GET /play/<id>/thumbs` (`{"interval":0}`, there are no pictures), `PUT|DELETE /lists/<id>`, `POST /profile /watched /later`, `POST /play`, `POST /play/<id>/progress`, `POST /play/<id>/stop`, `DELETE /play/<id>`, and under `/admin`: `GET /folders`, `GET|POST /libraries`, `PUT|DELETE /libraries/<lid>`, `GET|POST /scan`, `GET /shares`, `PUT|DELETE /shares/<ship>`, `GET /friends`, `POST /friends/<ship>`.
+
+Everything that lives in the agent can work here too, by the same pokes: folders, folder grants and groups for friends' ships, tags, and editing of text. Those routes are `/folders`, `/items?folder=&deep=&label=`, and under `/admin` `/groups`, `/access`, `/tags` and `/items/<iid>`. Each gives 501 until `%kinora-web` has it. The routes for artwork, TMDB, subtitles and profiles stay 501.
 
 Only the owner of the ship gets an answer. Others get 401, and 303 to the login page for a page. Every request that changes something needs the header `X-Kinora: 1`, except the stop of one player.
 

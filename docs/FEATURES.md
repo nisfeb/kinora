@@ -73,7 +73,7 @@ Before any rule runs, the agent expands it: every title in a granted folder, and
 
 ### What a viewer may learn
 
-- A profile that is not an owner sees a folder only when it is granted, directly or from above or through a group, **and** it holds at least one title that the profile may see.
+- A profile that is not an owner sees a folder only when it is granted, directly or from above or through a group, **and** it, or a folder inside it, holds at least one title that the profile may see. Counting the folders inside keeps a tree whole when its titles are only in the leaves, and every folder that shows this way is granted too.
 - This also holds for a profile with every library. A folder's name can say more than its titles do ("Too scary for Tim"), so the owner grants the folder to show it.
 - A granted folder whose parent is not granted appears at the top. The parent is neither named nor hinted at.
 - Counts include only visible titles. An unknown `fid` and a hidden one give the same `missing`.
@@ -145,7 +145,8 @@ What opens is added up. What restricts takes the strictest.
 - Someone in Kids (10) and Teens (15) gets the folders of both, up to age 10. The form says which group set the limit.
 - A group can therefore take something away: joining Kids puts an age limit on titles from the person's own libraries too. This is the safe direction. The other one, where each grant keeps its own age limit, would let a group open what a parent closed for that child.
 - Leaving a group removes its grants and also its limits. The form must say so when the group is the only source of an age limit or a blocked label.
-- An owner profile has no limits and cannot be put into a group.
+- An owner profile has no limits and cannot be put into a group. A profile in a group cannot become an owner before it leaves the group. Otherwise it would come back from being an owner without the group's limits.
+- A member must exist when it is added: a profile, or a ship with a share. Otherwise a later one with the same id would start with grants. For the same reason, limits and groups lose the ids of folders that do not exist when they are stored, and a group loses those of our libraries that do not exist. An old form could bring such an id back.
 - Deleting a profile, or ending a share, takes it out of every group. A new profile with the same id starts with nothing. Deleting a group removes its grants and limits from everybody in it, with the same warning.
 - `drop-library` takes the library out of the `libs` of every group too, as it does for profiles and shares today. Otherwise a new library with the same id would be open to the group.
 - Bounds: 100 groups, 200 members and 200 folders in a group, 100 blocked labels.
@@ -206,7 +207,7 @@ The agent already keeps edits apart from what was scanned, so no scan and no TMD
 - **Going back.** `null` for one field gives the scanned value again.
 - **Two pokes do not fight.** `%edit` never changes `tags` and `art`. Those two have their own pokes.
 - **An older page must not undo a new field.** For the eight fields of today, a missing key resets the field, as now. For `people`, `studio`, `tagline`, `aired` and `clear`, a missing key keeps what is stored and only `null` resets it. Otherwise an older page would bring a cleared rating back and could show a title to a child. The decoder therefore hands the agent the names of the keys that were there, and the agent applies the rule, so it holds for every gateway and for `%kinora-web`. A year or rating that is set to a value drops its own `clear`.
-- **Size.** A friend's ship drops an item of more than 16,384 bytes. The agent refuses an edit that makes an item larger than that, unless the item was as large before. Otherwise a long cast list would make a film vanish for friends and nobody would know why.
+- **Size.** A friend's ship drops an item of more than 16,384 bytes. The agent refuses an edit, a tag or a picture that makes an item larger than that, unless the item was as large before. Otherwise a long cast list would make a film vanish for friends and nobody would know why.
 - **Bounds:** 100 people, names and roles of 300 characters, `job` one of `actor`, `director`, `writer` or `artist`, studio and tagline 300.
 
 ### The form
@@ -219,7 +220,7 @@ Today the form sends every field that it shows, so saving one change freezes all
 
 An item's id comes from its title and year. When a file is renamed on disk, the title gets a new id, and its edit, folders, tags and watch history stay behind with the old one. This is so today. It is also a hole: a film that the owner labelled `horror` loses the label and a child may see it.
 
-The scanner can see it. If exactly one file went and exactly one came in the same scan, with the same size and the same time of change, it is the same file. It then pokes `{"moved":{"from":iid,"to":iid}}` **before** the new item, so the new one is never visible without its edit. The agent copies the edit, the folder places and the single title grants, unless the new id has its own, and moves history, watchlist and playlists. It does the same for a show only when all of its files moved to one other show. With any doubt it does nothing.
+The scanner can see it. If exactly one file went and exactly one came in the same scan, with the same size and the same time of change, it is the same file. It then pokes `{"moved":{"from":iid,"to":iid}}` **before** the new item, so the new one is never visible without its edit. The agent copies the edit, the folder places and the single title grants, each unless the new id has its own, and moves history, watchlist and playlists. When the new id is in the catalog already, it does nothing: that title has a life of its own, and the grants of the old one would open it to more people. It does the same for a show only when all of its files moved to one other show. With any doubt it does nothing.
 
 ## 7. Posters and backdrops of your own
 
