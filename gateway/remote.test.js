@@ -223,6 +223,17 @@ test('the viewer checks what a host sends', () => {
   assert.equal(cleanPlay({ ...good, subs: [{ title: 'x'.repeat(5000), n: 'a' }, null] }).subs[0].title.length, 200);
 });
 
+test('the viewer cuts the lists and numbers a host sends to size', () => {
+  const good = { mode: 'remux', duration: 10, segs: [5, 5], video: { codec: 'x', width: 1, height: 1 }, audio: [], subs: [], versions: [], chapters: [], heights: [] };
+  assert.throws(() => cleanPlay({ ...good, segs: [5, 0] }), undefined, 'a zero-length segment');
+  assert.throws(() => cleanPlay({ ...good, video: { ...good.video, width: 20_001 } }));
+  assert.throws(() => cleanPlay({ ...good, video: { ...good.video, height: -1 } }));
+  const many = (n) => Array.from({ length: n }, () => ({}));
+  const out = cleanPlay({ ...good, audio: many(101), subs: many(1001), versions: many(101), chapters: Array.from({ length: 2001 }, () => ({ at: 1 })), heights: Array(60).fill(480) });
+  assert.deepEqual([out.audio.length, out.subs.length, out.versions.length, out.chapters.length, out.heights.length], [100, 1000, 100, 2000, 50]);
+  assert.equal(cleanPlay({ ...good, audio: [{ channels: 65 }, { channels: 6 }] }).audio.map((a) => a.channels).join(), '2,6');
+});
+
 test('pictures travel in one pack, and are kept', async (t) => {
   const { net, h, v } = await pair(t, {});
   const jpg = join(tmp('kart-'), 'p.jpg');
@@ -438,6 +449,13 @@ test('a host with too many grants is busy, and a quiet stream is let go', async 
   assert.equal(h.host.list().length, 1);
   t.mock.timers.tick(30_000 + 1);
   assert.equal(h.host.list().length, 0);
+});
+
+test('closing the host stops its sweep', async (t) => {
+  const { h } = await pair(t, { [IID]: film });
+  const clear = t.mock.method(globalThis, 'clearInterval');
+  h.host.close();
+  assert.equal(clear.mock.callCount(), 1);
 });
 
 // ---- the viewer, when things go wrong
