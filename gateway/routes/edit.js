@@ -1,6 +1,6 @@
 // Editing that sticks, and tags. The agent keeps an edit apart from what a scan found,
 // so no scan and no search can overwrite it. A missing key keeps what is stored, and null undoes a field.
-import { sortKey } from '../scan.js';
+import { heldLimits, sortKey } from '../scan.js';
 import { core, fail, guard, obj, poke } from './browse.js';
 import { planActions } from '../wouldplan.js';
 
@@ -79,6 +79,46 @@ export const wouldShape = (r, byRef, ship) => {
   return { profiles: side(r.profiles), ships: side(r.ships) };
 };
 
+// Limits that an item holds from other copies or titles. Only the owner reads them, by the item. A line says where it comes
+// from: a title that is there (ref, title), or a copy that is gone. The mock shapes its answer the same way.
+export const heldShape = (held, byRef, ship) => {
+  const seen = new Set();
+  return held.flatMap((h) => {
+    const key = JSON.stringify(h);
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const ref = h.from && `${ship}:${h.from}`;
+    return [{ kind: h.twin ? 'copy' : 'title', rating: h.rating, labels: h.labels, gone: h.from === null, ref, title: (ref && byRef.get(ref)?.it.title) || null }];
+  });
+};
+
+// Which limit to let go of: the rating and the labels of a line, as it was told.
+export const parseRelease = (b) => ({
+  rating: b.rating === undefined || b.rating === null ? null : str(b.rating, 'rating', 1, 200),
+  labels: b.labels === undefined ? [] : strs(b.labels, 'labels', 200, 100),
+});
+// Only a limit from a copy that is gone is let go of. One from a title that is there is edited at that title.
+export const heldFor = (held, rel) => {
+  const hit = held.filter((h) => h.rating === rel.rating && JSON.stringify(h.labels) === JSON.stringify(rel.labels));
+  if (!hit.length) throw fail(404, 'missing', 'This title holds no such limit.');
+  if (!hit.some((h) => h.from === null)) throw fail(409, 'still-there', 'This limit comes from a title that is still there. Edit that title instead.');
+};
+// The edit that has the same effect for the question who sees more: the fields without what is let go of. It cannot know
+// what the files say as well, so a label that is let go of is asked as gone, which is the most that can open. A rating is not
+// like that, since the file may say one of its parts, and then the title stays rated and may open more than unrated does.
+// So when no part of the rating is left it is null: nothing can be told. {} when nothing of the item is held that way.
+export const releaseEdit = (rel, { scanned: sc, edit: e }) => {
+  const out = {}, parts = (r) => (r ?? '').split(' / ').filter(Boolean);
+  const labels = (sc.labels ?? []).filter((x) => !rel.labels.includes(x));
+  if (e.labels == null && labels.length !== (sc.labels ?? []).length) out.labels = labels;
+  const left = parts(sc.rating).filter((x) => !parts(rel.rating).includes(x));
+  if (e.rating == null && !e.clear?.includes('rating') && left.length !== parts(sc.rating).length) {
+    if (!left.length) return null;
+    out.rating = left.join(' / ');
+  }
+  return out;
+};
+
 const CHUNK = 200;
 // A scry path may not be longer than this. The path is the hex of the JSON, so the JSON may be half of it.
 const WOULD_PATH = 7000;
@@ -98,6 +138,18 @@ export function edit(ctx) {
     const r = await ctx.ship.scry(`/item/${params.iid}`).catch((e) => { if (e?.status === 404) return null; throw e; });
     if (!r?.scanned) throw fail(404, 'missing', 'No such item.');
     return r;
+  };
+  // The limits that it holds from others are told only here, and only to the owner.
+  const getHeld = async (req) => {
+    const r = await getItem(req);
+    return { ...r, held: heldShape(heldLimits(ctx.db, req.params.iid), (await ix()).byRef, self()) };
+  };
+  const release = async ({ params, body }) => {
+    const it = await mine(params.iid), rel = parseRelease(obj(body));
+    heldFor(heldLimits(ctx.db, it.id), rel);
+    const released = await ctx.scanner.release(it.id, rel);
+    if (released) Promise.resolve(ctx.scanner.scan(it.lib)).catch((e) => ctx.log?.('scan failed', e?.message)); // the item goes anew from the scan
+    return { ok: true, released };
   };
 
   const editItem = async ({ params, body }) => {
@@ -231,6 +283,15 @@ export function edit(ctx) {
   };
   const wouldBoth = async ({ body, who }) => {
     const b = obj(body);
+    if (b.release !== undefined) {
+      if (Object.keys(b).length > 1) throw bad('Send release alone.');
+      const it = await mine(obj(b.release).iid), rel = parseRelease(obj(b.release));
+      heldFor(heldLimits(ctx.db, it.id), rel);
+      const sim = releaseEdit(rel, await getItem({ params: { iid: it.id } }));
+      if (!sim) throw fail(502, 'cannot-tell', 'The ship cannot say who this changes, since the file may have a rating of its own.');
+      if (!Object.keys(sim).length) return { profiles: {}, ships: {} };
+      return wouldShape(await ask([{ edit: { iid: it.id, edit: parseEdit(sim, it) } }]), (await ix()).byRef, self());
+    }
     if (b.actions !== undefined) {
       if (Object.keys(b).length > 1) throw bad('Send actions alone.');
       return would(who, b.actions);
@@ -263,7 +324,7 @@ export function edit(ctx) {
   };
 
   const r = (m, p, f) => [m, `/api/admin${p}`, 'owner', guard(f)];
-  return [r('GET', '/items/:iid', getItem), r('PUT', '/items/:iid', editItem), r('POST', '/tags', tags), r('POST', '/would', wouldBoth)];
+  return [r('GET', '/items/:iid', getHeld), r('PUT', '/items/:iid', editItem), r('POST', '/items/:iid/release', release), r('POST', '/tags', tags), r('POST', '/would', wouldBoth)];
 }
 
 export default edit;

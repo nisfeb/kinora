@@ -491,6 +491,17 @@ export const sharedLabels = (db, iid) => {
   return (likes[iid] ?? []).flatMap((l) => (l.only ?? []).map((label) => ({ label, from: l.from })));
 };
 
+// For the owner: the limits that an item holds from other copies or titles, [{ from, twin, rating, labels }]. from is the item
+// that they follow, or null when that one is gone. Of a copy that is there, only the labels that this item has since then.
+export const heldLimits = (db, iid) => {
+  const lid = db.prepare('SELECT lid FROM pushed WHERE iid = ?').get(iid)?.lid;
+  const likes = JSON.parse(db.prepare('SELECT value FROM settings WHERE key = ?').get(`like.${lid}`)?.value ?? '{}');
+  return (likes[iid] ?? []).flatMap((l) => {
+    const labels = (l.twin ? l.only : l.labels) ?? [], rating = (!l.twin && l.rating) || null;
+    return labels.length || rating ? [{ from: l.from ?? null, twin: !!l.twin, rating, labels }] : [];
+  });
+};
+
 export class Scanner extends EventEmitter {
   #db;
   #push;
@@ -1148,6 +1159,20 @@ export class Scanner extends EventEmitter {
       set.forEach((i) => mark.run(digest(i), i.id));
       for (const [k, v] of [['like', likes], ['pairs', pairs]]) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`${k}.${lid}`, JSON.stringify(v));
     });
+  }
+
+  // The owner lets go of limits that an item holds from a copy that is gone, for good. Only those: one that follows an item
+  // that is there stays. It runs between scans, which would write their own state over it. It gives how many it dropped.
+  release(iid, { rating, labels }) {
+    const p = this.#chain.then(() => {
+      const lid = this.#db.prepare('SELECT lid FROM pushed WHERE iid = ?').get(iid)?.lid, likes = this.#row('like', lid);
+      const same = (l) => l.from == null && !l.twin && (l.rating || null) === rating && JSON.stringify(l.labels ?? []) === JSON.stringify(labels);
+      const n = (likes?.[iid] ?? []).filter(same).length;
+      if (n) this.#db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`like.${lid}`, JSON.stringify({ ...likes, [iid]: likes[iid].filter((l) => !same(l)) }));
+      return n;
+    });
+    this.#chain = p.catch(() => {});
+    return p;
   }
 
   // Whether the agent tells of all these items anew, after they were sent. before: what it had until then.

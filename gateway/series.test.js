@@ -6,7 +6,7 @@ import * as fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ageOf } from './ages.js';
-import { Scanner, sharedLabels } from './scan.js';
+import { heldLimits, Scanner, sharedLabels } from './scan.js';
 import { episodesIn } from './series.js';
 import { testDb } from './testdb.js';
 import { until } from './testing/fake-ship.js';
@@ -2302,4 +2302,29 @@ for (const later of [false, true]) test(`a library that is removed while the fol
   await run;
   await sc.stop();
   assert.deepEqual(s.db.prepare("SELECT key FROM settings WHERE key LIKE '%.l'").all(), []);
+});
+
+test('a limit that a copy left behind is let go of for good, and a scan brings back nothing', async (t) => {
+  const { s, main, second } = await other(t), [a, b] = [main, second].map((f) => at(s, f)[0]), harbor = at(s, 'Harbor Lights (2001).mkv')[0];
+  s.edit(b, { labels: ['adult'] });
+  s.edit(a, { rating: 'R' });
+  s.edit(harbor, { labels: ['mine'] });
+  await twice(s);
+  const sc = s.scanner(), mine = { rating: null, labels: ['adult'] };
+  assert.equal(await sc.release(a, mine), 0, 'one that follows a copy that is there stays');
+  assert.deepEqual(heldLimits(s.db, a), [{ from: b, twin: true, rating: null, labels: ['adult'] }]);
+  s.remove(second);
+  await twice(s);
+  assert.deepEqual([s.items.get(a).labels, s.items.get(a).rating], [['adult'], 'R'], 'what hid it stays when the copy goes');
+  assert.deepEqual(heldLimits(s.db, a), [{ from: null, twin: false, rating: null, labels: ['adult'] }]);
+  assert.equal(await sc.release(a, { rating: null, labels: ['other'] }), 0, 'only the limit that was named');
+  assert.equal(await sc.release(harbor, mine), 0, 'only of the item that was named');
+  assert.equal(await sc.release(a, mine), 1);
+  for (let i = 0; i < 3; i++) await twice(s);
+  assert.deepEqual([s.items.get(a).labels, s.items.get(a).rating, s.items.get(harbor).labels], [[], 'R', ['mine']], 'a scan opens nothing else and does not bring it back');
+  assert.deepEqual(heldLimits(s.db, a), []);
+  s.put(second); // a new file of the same name is another item, and holds nothing of the one that was
+  await twice(s);
+  assert.deepEqual([s.items.get(a).labels, heldLimits(s.db, a)], [[], []]);
+  await sc.stop();
 });
