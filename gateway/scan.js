@@ -760,7 +760,7 @@ export class Scanner extends EventEmitter {
       const paths = new Map(rows.map((r) => [r.id, r.path]));
       for (const [file, iid] of links) if (under(paths.get(file), failed) || dirs.bad.some((n) => nfoHolds(n, paths.get(file)))) for (let i = iid; i && !kept.has(i); i = up.get(i)) kept.add(i);
       // a show that was never sent waits as a whole, since an episode without its parent is seen by nobody
-      for (const i of items) if (i.parent && kept.has(i.parent) && !prev.has(i.parent)) kept.add(i.id);
+      for (const i of items) if (i.parent && kept.has(i.parent) && !prev.get(i.parent)) kept.add(i.id);
     }
     // an agent that was installed anew has lost what was sent before
     const have = this.#have(lid);
@@ -813,6 +813,11 @@ export class Scanner extends EventEmitter {
       if (series) this.#series.get(lid).again = true;
       return wants;
     }
+        // The agent may take it and the answer be lost. Then the next scan sends it again, or deletes it.
+        this.#tx(() => {
+          const s = db.prepare("INSERT INTO pushed (iid, lid, hash, key) VALUES (?, ?, '', ?) ON CONFLICT(iid) DO UPDATE SET hash = ''");
+          chunk.forEach((i) => s.run(i.id, lid, keys.get(i.id) ?? null));
+        });
     if (turn < 3 && wait.length && (await this.#seen(lid, before))) return this.#send(lid, lib, roots, rows, dirs, failed, turn + 1);
     return wants;
   }

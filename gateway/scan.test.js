@@ -1526,3 +1526,43 @@ test('the looks at the files after a probe hold one thread when the disk dies th
   await s.scanner.scan('l');
   assert.equal(out, 1);
 });
+
+test('an item whose push had no answer is deleted when its file is gone by the next scan', async (t) => {
+  let lost = false;
+  const s = setup('movie', { pushFails: () => false });
+  t.after(s.done);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scanner.scan('l');
+  const push = async (a) => {
+    a.set.forEach((i) => s.items.set(i.id, i));
+    a.del.forEach((i) => s.items.delete(i));
+    if (lost) throw new Error('no answer');
+  };
+  const scan = () => new Scanner({ db: s.db, push, probe: async () => info(), keyframes: async () => [0] }).scan('l'); // each a restart
+  const p = s.put('Rain (1996).mkv');
+  s.put('Harbor Lights (2001).nfo', '<movie><mpaa>R</mpaa></movie>');
+  lost = true;
+  await scan();
+  assert.equal(s.items.size, 2);
+  lost = false;
+  rmSync(p);
+  rmSync(join(s.root, 'Harbor Lights (2001).nfo'));
+  await scan();
+  // the one that changed is sent again, though it is as it was before that push
+  assert.deepEqual([...s.items.values()].map((i) => [i.title, i.rating]), [['Harbor Lights', null]]);
+});
+
+test('a show whose first push failed waits as a whole while a part of it cannot be read', { skip: process.getuid?.() === 0 }, async (t) => {
+  let fail = true;
+  const s = setup('show', { pushFails: () => fail });
+  t.after(s.done);
+  s.put('Lodgers/Season 1/Lodgers - S01E01.mkv');
+  const p = s.put('Lodgers/Season 2/Lodgers - S02E01.mkv');
+  await s.scanner.scan('l');
+  fail = false;
+  chmodSync(dirname(p), 0);
+  await s.scanner.scan('l').finally(() => chmodSync(dirname(p), 0o755));
+  assert.equal(s.items.size, 0); // an episode without its show is seen by nobody
+  await s.scanner.scan('l');
+  assert.equal(s.items.size, 5);
+});
