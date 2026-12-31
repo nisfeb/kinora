@@ -97,6 +97,21 @@ test('an edited playlist keeps the items that are hidden for now, and does not t
   assert.deepEqual(ctx.pokes[0].playlist.playlist.items, [F + 'm0000001', F + 'm0000003']);
 });
 
+test('watched takes 200 refs and no more', async () => {
+  const { routes } = setup();
+  const watched = (n) => call(routes, 'POST', '/api/watched', { who: KID, body: { refs: Array(n).fill(F + 'm0000001'), done: true } });
+  assert.equal((await watched(200)).status, 200);
+  assert.equal((await watched(201)).status, 400);
+});
+
+test('a profile holds 100 playlists, and one of them can still be edited', async () => {
+  const playlists = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`p${i}`, { name: 'P' + i, at: 0, items: [] }]));
+  const { routes } = setup({ lists: { kid: { later: [], playlists } } });
+  const put = (id) => call(routes, 'PUT', '/api/lists/' + id, { who: KID, body: { name: 'N', items: [] } });
+  assert.equal((await put('new')).status, 409);
+  assert.equal((await put('p5')).status, 200);
+});
+
 test('a full playlist refuses one more, and loses nothing that is hidden', async () => {
   const items = Array.from({ length: 1001 }, (_, i) => item('q' + String(i).padStart(7, '0'))), refs = items.map((i) => F + i.id);
   const { ctx, routes } = setup({ items, visible: { owner: new Set(refs), kid: new Set(refs.slice(0, 1000)) }, lists: { kid: { later: [], playlists: { p1: { name: 'P', at: 0, items: [refs[1000]] } } } } });

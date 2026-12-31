@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fsp from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync, chmodSync, appendFileSync, renameSync, utimesSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync, chmodSync, appendFileSync, renameSync, utimesSync, truncateSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { ageOf } from './ages.js';
@@ -204,6 +204,19 @@ test('one of two folders that is empty now keeps the whole library', async (t) =
   assert.match(st.errors.join(), /no files found/);
   assert.equal(s.pushes.at(-1).del.length, 0);
   assert.equal(s.items.size, 2);
+});
+
+test('a picture over 25 MiB is not used', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  s.put('A (2001).mkv');
+  s.put('B (2002).mkv');
+  truncateSync(s.put('A (2001)-poster.jpg'), (25 << 20) + 1); // sparse, takes no disk
+  truncateSync(s.put('B (2002)-poster.jpg'), 25 << 20);
+  await s.scanner.scan('l');
+  const poster = (n) => db(s).prepare("SELECT path FROM art WHERE iid = ? AND kind = 'poster'").get(s.byTitle(n).id)?.path;
+  assert.notEqual(poster('A'), join(s.root, 'A (2001)-poster.jpg'));
+  assert.equal(poster('B'), join(s.root, 'B (2002)-poster.jpg'));
 });
 
 test('an unreadable folder keeps the files that were in it', { skip: process.getuid?.() === 0 }, async (t) => {

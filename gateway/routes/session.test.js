@@ -190,6 +190,18 @@ test('a device keeps at most 6 event streams and the oldest is closed', async (t
   assert.equal(await Promise.race([open[1].ended, new Promise((r) => setTimeout(r, 100, false))]), false);
 });
 
+test('at most 64 event streams are open in all', async (t) => {
+  const { call, fake, base } = await app(t);
+  const ac = new AbortController();
+  t.after(() => ac.abort());
+  // all at once: a stream does not live on if the profile list changes
+  const cookies = await Promise.all(Array.from({ length: 11 }, (_, d) => call('/api/login', { method: 'POST', body: { code: fake.code, name: 'o' + d } }).then((r) => r.cookie)));
+  const codes = await Promise.all(cookies.flatMap((cookie) => Array.from({ length: 6 }, () =>
+    fetch(`${base}/api/events`, { headers: { cookie }, signal: ac.signal }).then((r) => { if (r.status !== 200) r.body?.cancel(); return r.status; }))));
+  assert.equal(codes.filter((c) => c === 200).length, 64);
+  assert.equal(codes.filter((c) => c === 429).length, 2);
+});
+
 const ROOM = (ref) => ({ host: '~pel', id: 'farroom000000001', ref, by: null, open: true, play: false, pos: 5, seats: [], hold: [], at: 1, seq: 1 });
 
 test('events: a room is told only to a profile that may see its film', async (t) => {
