@@ -46,6 +46,7 @@ test('a remote alone: the player menu opens the panel, and Back closes it and no
   await page.goto('/#/play/' + enc('~fed:vesper') + '?at=0')
   await expect.poll(() => page.evaluate(() => (window as any).__player?.currentTime)).toBeGreaterThan(0.5)
   await page.keyboard.press('ArrowDown') // wakes the controls
+  await expect.poll(() => who(page)).toBe('Pause') // the player moves the focus there after a moment, so wait for it
   const trig = page.getByRole('button', { name: /^Subtitles/ })
   await trig.focus()
   await page.keyboard.press('Enter')

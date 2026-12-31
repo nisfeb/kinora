@@ -51,7 +51,7 @@ export function SubsPanel({ d, version, onClose, onChange }: { d: { ref: string;
       <div class="stack">
         <h2>Subtitles for {d.title}</h2>
         {got && got.key && got.on && (
-          <form class="row-btns" onSubmit={e => { e.preventDefault(); if (/^[a-z]{2,3}(-[a-z]{2})?$/i.test(q.trim())) look(q.trim()); else setErr('A language is a code such as en, fr or pt-BR.') }}>
+          <form class="row-btns" style={{ justifyContent: "flex-start", alignItems: "flex-end" }} onSubmit={e => { e.preventDefault(); if (/^[a-z]{2,3}(-[a-z]{2})?$/i.test(q.trim())) look(q.trim()); else setErr('A language is a code such as en, fr or pt-BR.') }}>
             <Field label="Language"><input data-fk="lang" value={q} maxLength={6} autocapitalize="off" spellcheck={false} onInput={e => setQ(e.currentTarget.value)} /></Field>
             <button class="btn">Search</button>
           </form>
@@ -80,7 +80,7 @@ export function SubsPanel({ d, version, onClose, onChange }: { d: { ref: string;
             <h3>Kept for this file</h3>
             <ul class="stack plain-list" aria-label="Subtitles kept">
               {got.have.map((h, i) => (
-                <li key={h.lang + h.file} class="row-btns">
+                <li key={h.lang + h.file} class="row-btns" style={{ justifyContent: "space-between" }}>
                   <span>{h.lang.toUpperCase()} · file {h.file}</span>
                   <button class="btn danger" disabled={busy} data-fk={'k' + h.file} aria-label={'Remove ' + h.lang.toUpperCase() + ' subtitle ' + h.file} onClick={() => drop(h, i)}><Busy on={busy && file === h.file}>Remove</Busy></button>
                 </li>
