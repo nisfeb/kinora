@@ -331,6 +331,18 @@ test.describe('settings and status', () => {
     expect(await a.get('/settings')).toMatchObject({ cacheGiB: 50, encoder: 'vaapi', tmdb: true, tmdbKey: true })
   })
 
+  test('the TMDB credit shows in settings only while the lookup is on', async ({ page }) => {
+    await go(page, 'settings')
+    await expect(page.locator('.tmdb-credit')).toHaveCount(0) // no key
+    await page.request.post('/mock/config', { data: { tmdbKey: true } })
+    await page.reload()
+    const sw = page.getByRole('switch', { name: 'Look up posters and descriptions online (TMDB)' })
+    await expect(sw).toBeVisible()
+    await expect(page.locator('.tmdb-credit')).toHaveCount(0) // a key, and the lookup off
+    await sw.click()
+    await expect(page.locator('.tmdb-credit')).toHaveCount(1)
+  })
+
   test('status names what is missing', async ({ page, csp }) => {
     await go(page, 'status')
     await expect(page.locator('.st', { hasText: 'ffmpeg' })).toContainText('ffmpeg version')

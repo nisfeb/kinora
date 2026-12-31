@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { api, Card, Detail, fmtRun, fmtTime, forget, img, isMusic, isTrack, SHIP, useApi } from './api'
 import { isTv, useRestore } from './focus'
+import { Face, TmdbCredit } from './person'
 import { PlayButtons, TrackList } from './musicui'
 import { AddToFolder } from './folders'
 import { AddToPlaylist, refsOf } from './playlists'
 import { href } from './route'
 import { WatchTogether } from './together'
-import { Art, CardView, first, hue, Icon, SkStrip, Strip, toast } from './ui'
+import { Art, CardView, hue, Icon, SkStrip, Strip, toast } from './ui'
 
 // A HEAD asks the same questions as the download, so a refusal is shown here and not as a failed file.
 async function download(e: MouseEvent) {
@@ -43,6 +44,8 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
   // What came after our own save is newer than the click, and may be a change from another device.
   useEffect(() => { if (!saving.current) setPatch({}) }, [d])
   const [edit, setEdit] = useState<any>(null)
+  const [fix, setFix] = useState<any>(null)
+  const openMatch = () => import('./owner/match').then(m => setFix(() => m.ItemMatch), () => toast('Could not load the form. Try again.'))
   const openEdit = () => import('./owner/edit').then(m => setEdit(() => m.ItemEdit), () => toast('Could not load the editor. Try again.'))
   useRestore(!!d?.children || !!d?.related)
   if (!d) return error
@@ -121,11 +124,13 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
             <AddToPlaylist d={d} />
             <AddToFolder owner={!!owner} refs={d.kind === 'movie' || d.kind === 'show' || d.kind === 'artist' || d.kind === 'album' ? [d.ref] : []} />
             {owner && !d.from && !SHIP && <button class="btn" onClick={openEdit}>Edit details</button>}
+            {owner && !d.from && !SHIP && (d.kind === 'movie' || d.kind === 'show') && <button class="btn" onClick={openMatch}>Fix TMDB match</button>}
             {owner && !d.from && !SHIP && <button class="btn" onClick={() => import('./owner/artwork').then(m => m.openArtwork(d), () => toast('Could not load the picture panel. Try again.'))}>Pictures</button>}
             {target && resume && <a class="btn" href={href('play', target.ref) + '?at=0'}>From the start</a>}
           </div>
         </div>
       </div>
+      {fix && (() => { const M = fix; return <M d={d} onClose={() => setFix(null)} /> })()}
       {edit && (() => { const E = edit; return <E d={d} onClose={() => setEdit(null)} /> })()}
       <div class="below">
         {d.kind === 'artist' && (d.children ? <Strip title="Albums">{d.children.map(c => <CardView key={c.ref} c={c} />)}</Strip> : <SkStrip />)}
@@ -135,10 +140,11 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
         {d.kind === 'episode' && d.next && <Strip title="Up next"><CardView c={d.next} wide /></Strip>}
         {cast.length > 0 && (
           <section class="row"><h2>Cast</h2>
-            <div class="strip">{cast.map(p => <a key={p.name} class="person" href={href('p', p.name)} data-fk={'c' + p.name}><span class="avatar" style={{ '--c': `hsl(${hue(p.name)} 30% 28%)` }} aria-hidden="true">{first(p.name)}</span><b>{p.name}</b><small>{p.role}</small></a>)}</div>
+            <div class="strip">{cast.map(p => <a key={p.name} class="person" href={href('p', p.name)} data-fk={'c' + p.name}><Face name={p.name} src={d.faces?.[p.name]} /><b>{p.name}</b><small>{p.role}</small></a>)}</div>
           </section>
         )}
         {d.related && d.related.length > 0 && <Strip title="More like this">{d.related.map(c => <CardView key={c.ref} c={c} />)}</Strip>}
+        {d.faces && !SHIP && <TmdbCredit />}
         {!loaded && error && <p class="lede">{error.message} <button class="btn" onClick={reload}>Try again</button></p>}
       </div>
     </section>

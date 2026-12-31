@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { Detail, keep, useApi } from '../api'
 import { useRestore } from '../focus'
+import { TmdbCredit } from '../person'
 import { Menu } from '../ui'
 import { adm, Busy, Confirm, Empty, enc, Err, Field, Head, Prof, size, Switch, useAct, when } from './common'
 
@@ -75,7 +76,8 @@ export function SettingsPage() {
           <span class="help">What converts video that a screen cannot play as it is. Automatic picks the best one that works.</span>
         </div>
         <Switch label="Look up posters and descriptions online (TMDB)" on={f.tmdb && f.tmdbKey} disabled={!f.tmdbKey} onChange={tmdb => setMine({ ...mine, tmdb })}
-          help={f.tmdbKey ? 'On: titles you scan are sent to TMDB (an online film database) to find pictures and summaries, never age ratings. Off: nothing leaves this machine, and what was found is removed. This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.' : 'Needs a key set in the config file, so this cannot be switched on yet. Nothing leaves this machine.'} />
+          help={f.tmdbKey ? 'On: titles you scan are sent to TMDB (an online film database) to find pictures and summaries, never age ratings. Off: nothing leaves this machine, and what was found is removed.' + (f.tmdb ? ' This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.' : '') : 'Needs a key set in the config file, so this cannot be switched on yet. Nothing leaves this machine.'} />
+        {f.tmdb && f.tmdbKey && <TmdbCredit />}
         <div class="row-btns"><button class="btn primary" disabled={busy || !(f.cacheGiB >= 1)}><Busy on={busy}>Save settings</Busy></button></div>
       </form>
     </section>

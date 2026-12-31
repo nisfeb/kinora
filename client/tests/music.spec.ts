@@ -275,6 +275,24 @@ test('media keys and the lock screen', async ({ page, csp }) => {
   expect(await names()).toEqual([])
 })
 
+test('Pause while the next track is still being opened holds, and Play after it plays', async ({ page, csp }) => {
+  await play(page)
+  let release!: () => void
+  const gate = new Promise<void>(r => { release = r })
+  await page.route('**/api/play', async r => { await gate; await r.continue() })
+  await bar(page, 'Next track').click()
+  await expect(now(page)).toHaveText('Kelp Hymn')
+  await bar(page, 'Pause').click()
+  await expect(bar(page, 'Play')).toBeVisible()
+  release()
+  await expect.poll(() => page.evaluate(() => document.querySelector('audio')!.readyState)).toBeGreaterThan(1)
+  await page.waitForTimeout(500)
+  expect(await sound(page)).toBe(false)
+  await expect(bar(page, 'Play')).toBeVisible()
+  await bar(page, 'Play').click()
+  await heard(page)
+})
+
 test('a track downloads as the file, and from another ship as an m4a', async ({ page, csp }) => {
   await open(page, tr(TIDES, 1))
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download' }).click()])

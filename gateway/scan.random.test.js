@@ -15,7 +15,7 @@ import { testDb } from './testdb.js';
 const random = (n) => () => { n = (n + 0x6D2B79F5) | 0; let t = Math.imul(n ^ (n >>> 15), 1 | n); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 const INFO = { container: 'matroska', duration: 1_500_000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 1920, height: 1080 }, audio: [], subs: [], chapters: [] };
 const NAMES = ['Amber Harbor', 'Hollow Crown', 'Paper Moon Club'];
-const reached = { retitled: 0, hid: 0, one: 0, shared: 0, freed: 0, edited: 0, lost: 0, broken: 0, aborted: 0, scans: 0 };
+const reached = { moved: 0, retitled: 0, hid: 0, one: 0, shared: 0, freed: 0, edited: 0, lost: 0, broken: 0, aborted: 0, scans: 0 };
 
 async function sequence(seed, t) {
   const R = random(seed), int = (n) => Math.floor(R() * n), pick = (a) => a[int(a.length)], chance = (p) => R() < p;
@@ -77,7 +77,15 @@ async function sequence(seed, t) {
   const show = (i) => (raw.has(i) ? view.set(i, { ...raw.get(i), ...edits.get(i) }) : view.delete(i));
   const push = async (a) => {
     if (a.library) return;
-    if (agent.answer === 'no') throw new Error('nack');
+    if (agent.answer === 'no') throw Object.assign(new Error('nack'), { code: 'nack' });
+    if (a.moved) {
+      // ++moved of the agent: nothing when the new item is there already, else its edit goes to it unless it has one
+      const { from, to } = a.moved;
+      reached.moved++;
+      if (from !== to && !raw.has(to) && edits.has(from) && !edits.has(to)) edits.set(to, edits.get(from));
+      if (agent.answer === 'lost') throw new Error('no answer');
+      return;
+    }
     a.set.forEach((i) => (raw.set(i.id, i), show(i.id)));
     a.del.forEach((i) => (raw.delete(i), show(i)));
     if (agent.answer === 'lost') { reached.lost++; throw new Error('no answer'); }
@@ -266,7 +274,7 @@ async function sequence(seed, t) {
   check(String([...before.keys()].sort()) === String([...files.keys()].sort()), 'a file has no item');
   const here = new Set([...before.values()].flat());
   for (const i of view.values()) {
-    if (i.kind === 'movie' || i.kind === 'episode') check(here.delete(i.id), `${i.title} is left behind`);
+    if (i.kind === 'movie' || i.kind === 'episode') check(here.delete(i.id), `${i.kind} ${i.title} (${i.id}) is left behind`);
     else check([...view.values()].some((x) => x.parent === i.id), `${i.kind} ${i.title} is empty`);
   }
   check(!here.size, `${[...here]} was not sent`);

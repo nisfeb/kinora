@@ -14,6 +14,7 @@ export type Card = {
 }
 export type Detail = Card & {
   parents?: Card[]; children?: Card[]; next?: Card | null; related?: Card[]; download?: boolean
+  faces?: Record<string, string> // a picture for each person that TMDB lists by that name
 }
 export type Playlist = { id: string; name: string; at: number; items: Card[] }
 export type Lists = { later: Card[]; playlists: Playlist[] }
@@ -25,7 +26,7 @@ export type Me = {
   profiles?: { id: string; name: string; color: string; pin: boolean; owner: boolean }[]
 }
 export type Library = { ref: string; name: string; kind: string; from: string | null; count: number }
-export type Items = { total: number; items: Card[]; genres: string[]; years: number[]; collections: string[] }
+export type Items = { total: number; items: Card[]; genres: string[]; years: number[]; collections: string[]; labels?: string[] }
 
 // This build is served by the ship itself, with no gateway. See vite.config.js.
 export const SHIP = import.meta.env.MODE === 'ship'

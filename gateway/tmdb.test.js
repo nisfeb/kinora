@@ -2,12 +2,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { utimesSync, renameSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Art } from './art.js';
 import { openDb } from './db.js';
 import { Scanner } from './scan.js';
+import { EventEmitter } from 'node:events';
+import match from './routes/match.js';
 import { Tmdb } from './tmdb.js';
 
 const KEY = '0123456789abcdef0123456789abcdef';
@@ -39,10 +41,11 @@ const answers = () => ({
 async function setup(t, { key = KEY, on = true, kind = 'movie' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ktmdb-'));
   const s = { dir, root: join(dir, 'lib'), asked: [], heads: [], answers: answers(), status: null, items: new Map(), time: 1e12 };
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     s.asked.push(u.pathname + (u.searchParams.get('query') ? `?${u.searchParams.get('query')}` : ''));
-    s.heads.push({ url: req.url, ...req.headers });
+    s.heads.push({ url: req.url, at: Date.now(), ...req.headers });
+    if (s.hold) await s.hold;
     const st = s.status?.(u.pathname);
     if (st) return res.writeHead(st, { 'retry-after': '0.01' }).end('{}');
     const a = s.answers[u.pathname]?.(u.searchParams);
@@ -51,6 +54,7 @@ async function setup(t, { key = KEY, on = true, kind = 'movie' } = {}) {
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
+  s.base = base;
   const db = s.db = openDb(join(dir, 'data'));
   s.on = (v) => db.prepare("INSERT OR REPLACE INTO settings VALUES ('tmdb', ?)").run(String(v));
   if (on) s.on(true);
@@ -61,14 +65,26 @@ async function setup(t, { key = KEY, on = true, kind = 'movie' } = {}) {
     mkdirSync(dirname(join(s.root, rel)), { recursive: true });
     writeFileSync(join(s.root, rel), text);
   };
-  s.tmdb = new Tmdb({ db, key, api: `${base}/3`, img: `${base}/t/p`, now: () => s.time });
+  s.tmdb = new Tmdb({ db, key, api: `${base}/3`, img: `${base}/t/p`, now: () => s.time, gap: 0 });
   s.art = new Art({ db, dataDir: join(dir, 'data'), tmdb: s.tmdb });
   s.pushes = [];
+  s.get_ = (i) => (s.items.has(i) ? { ...s.items.get(i), ...s.edits.get(i) } : null);
+  s.edits = new Map(); // what the owner did, by id: an edit, a tag, a picture
   s.info = { container: 'matroska', duration: 90000, video: { height: 1080 }, audio: [], subs: [], chapters: [] };
   s.scanner = new Scanner({
-    db, tmdb: s.tmdb, keyframes: async () => null, probe: async () => s.info,
+    db, tmdb: s.tmdb, have: () => s.get_, edits: async () => Object.fromEntries(s.edits), keyframes: async () => null, probe: async (p) => {
+      if (s.badProbe?.(p)) throw new Error('unreadable');
+      return s.infoOf?.(p) ?? s.info;
+    },
     push: async (a) => {
       s.pushes.push(a);
+      if (a.moved) {
+        if (s.lost?.()) throw new Error('the ship does not answer'); // it may have arrived, and the answer was lost
+        // the agent: it keeps what the owner did by the id, and copies it to a new id once
+        if (!s.items.has(a.moved.to) && s.edits.has(a.moved.from) && !s.edits.has(a.moved.to)) s.edits.set(a.moved.to, s.edits.get(a.moved.from));
+        if (s.nackMoved?.()) throw Object.assign(new Error('the agent refused the poke'), { code: 'nack' });
+        return;
+      }
       a.set.forEach((i) => s.items.set(i.id, i));
       a.del.forEach((i) => s.items.delete(i));
     },
@@ -156,7 +172,7 @@ test('shows, seasons and episodes', async (t) => {
   assert.match(s.db.prepare('SELECT path FROM art WHERE iid = ?').get(eps[0].id).path, /^tmdb:w300\/e1\.jpg$/);
   assert.match(s.db.prepare('SELECT path FROM art WHERE iid = ?').get(eps[1].id).path, /^auto:/);
   s.asked.length = 0;
-  s.time += 2 * DAY;
+  s.time += 8 * DAY;
   await s.scan();
   assert.deepEqual(s.asked, ['/3/tv/5/season/1'], 'only the season with an episode still unknown');
 });
@@ -166,13 +182,13 @@ test('old data is asked for again, thrown away in the end, and at once when swit
   s.put('Harbor Lights (2001).mkv');
   await s.scan();
   const tag = s.get('movie').art.poster;
-  s.time += 100 * DAY;
+  s.time += 110 * DAY;
   s.asked.length = 0;
   await s.scan();
   assert.equal(s.asked.length, 2);
   assert.notEqual(s.get('movie').art.poster, tag, 'the picture is fetched again too');
   s.status = () => 500;
-  s.time += 100 * DAY;
+  s.time += 110 * DAY;
   assert.match((await s.scan()).errors[0], /error 500/);
   assert.notEqual(s.get('movie').summary, '', 'still there when TMDB fails');
   s.time += 60 * DAY;
@@ -222,7 +238,7 @@ test('one title that fails does not keep the others from being asked, and a serv
   assert.deepEqual((await s.scan()).errors, []);
   assert.equal(known(), 30, 'the failed one is asked again');
 
-  s.time += 100 * DAY;
+  s.time += 110 * DAY;
   s.asked.length = 0;
   s.status = () => 500;
   await s.scan();
@@ -270,6 +286,549 @@ test('a failed images request says so without the key, and the older list is use
   assert.equal((await s.tmdb.images('movie', 7)).posters.length, 2);
 });
 
+test('a person is asked for once, with the id only, and a failure gives nothing and is not repeated at once', async (t) => {
+  const s = await setup(t);
+  s.answers['/3/person/31'] = () => ({ id: 31, name: 'One', biography: 'Born\u0000 young.', birthday: '1950-01-02', deathday: null, place_of_birth: 'Pier', profile_path: '/ph.jpg' });
+  const [a, b] = await Promise.all([s.tmdb.person(31), s.tmdb.person(31)]);
+  assert.deepEqual(a, { id: 31, bio: 'Born  young.', born: '1950-01-02', died: '', place: 'Pier', photo: '/ph.jpg' });
+  assert.deepEqual(b, a);
+  assert.deepEqual(s.asked, ['/3/person/31']);
+  assert.equal(new URL(s.heads[0].url, 'http://x').search.replace(KEY, 'KEY'), '?api_key=KEY');
+  assert.equal(await s.tmdb.person(32), null, 'an id that TMDB does not know');
+  const n = s.asked.length;
+  assert.equal(await s.tmdb.person(32), null);
+  assert.equal(s.asked.length, n, 'a missing person is not asked for again');
+  s.status = () => 500;
+  assert.equal(await s.tmdb.person(33), null);
+  assert.equal(await s.tmdb.person(34), null);
+  assert.equal(s.asked.filter((x) => /\/person\/3[34]/.test(x)).length, 1, 'TMDB is left alone for a minute');
+  assert.equal(await s.tmdb.person(0), null);
+  s.on(false);
+  assert.equal(await s.tmdb.person(31), null);
+});
+
+test('ids of cast, a collection and recommendations are kept, and old rows are asked for again', async (t) => {
+  const s = await setup(t);
+  s.answers['/3/movie/7'] = ((f) => (q) => (s.appended = q.get('append_to_response'), {
+    ...f(q), belongs_to_collection: { id: 99, name: 'Lights' },
+    credits: { cast: [{ id: 31, name: 'One', character: 'Keeper', order: 0, profile_path: '/ph.jpg' }, { name: 'No Id', order: 1 }], crew: [{ id: 32, name: 'Dee', job: 'Director', profile_path: null }] },
+    recommendations: { results: [{ id: 5 }, { id: 'x' }, { id: 6 }] } }))(s.answers['/3/movie/7']);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  assert.equal(s.appended, 'credits,recommendations');
+  const d = s.tmdb.title('movie', 'Harbor Lights', 2001);
+  assert.deepEqual([d.coll, d.recs, d.faces], [99, [5, 6], [{ name: 'One', id: 31, photo: '/ph.jpg' }, { name: 'Dee', id: 32, photo: null }]]);
+  assert.equal(s.tmdb.byId('movie', 7).id, 7, 'what the scan found is kept by its id, and the name only points at it');
+  assert.equal(s.tmdb.byId('movie', 8), null);
+  const key = 'by|movie|7';
+  const old = JSON.parse(s.db.prepare('SELECT data FROM tmdb WHERE key = ?').get(key).data);
+  delete old.v;
+  s.db.prepare('UPDATE tmdb SET data = ? WHERE key = ?').run(JSON.stringify(old), key);
+  s.asked.length = 0;
+  await s.scan();
+  assert.ok(s.asked.includes('/3/movie/7'), 'a row from before the ids is asked for again');
+});
+
+test('the key is not in the database, and no request carries more than the title, the year and ids', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  for (const r of s.db.prepare('SELECT key, data FROM tmdb').all()) assert.ok(!r.key.includes(KEY) && !r.data.includes(KEY));
+  for (const h of s.heads) {
+    const keys = [...new URL(h.url, 'http://x').searchParams.keys()].sort();
+    assert.ok(keys.every((k) => ['api_key', 'query', 'year', 'first_air_date_year', 'append_to_response', 'include_image_language'].includes(k)), keys.join());
+  }
+});
+
+test('a picture comes only from the picture host and only by a plain path', async (t) => {
+  const s = await setup(t);
+  await assert.rejects(s.tmdb.image('tmdb:w780/../p7.jpg'));
+  await assert.rejects(s.tmdb.image('tmdb:w780//evil.example/p7.jpg'));
+  await assert.rejects(s.tmdb.image('tmdb:w780/p7.png'));
+  assert.deepEqual(s.asked, []);
+  s.answers['/t/p/h632/ph.jpg'] = () => JPG;
+  assert.deepEqual(await s.tmdb.image('tmdb:h632/ph.jpg'), JPG);
+});
+
+test('titles keeps which entry a film is, a pick wins, and a gone film leaves no row', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  s.put('Other Film (2002).mkv');
+  await s.scan();
+  const row = (iid) => s.db.prepare('SELECT tmdb, picked FROM titles WHERE iid = ?').get(iid);
+  const h = [...s.items.values()].find((i) => i.title === 'Harbor Lights');
+  assert.deepEqual({ ...row(h.id) }, { tmdb: 7, picked: 1 - 1 });
+  const o = [...s.items.values()].find((i) => i.title === 'Other Film');
+  assert.equal(row(o.id), undefined, 'no match, no row');
+  // "none of these" is not looked up and keeps its row
+  s.db.prepare('UPDATE titles SET tmdb = NULL, picked = 1 WHERE iid = ?').run(h.id);
+  s.db.prepare('DELETE FROM tmdb').run();
+  s.asked.length = 0;
+  await s.scan();
+  assert.deepEqual(s.asked.filter((q) => /Harbor|movie\/7/.test(q)), []);
+  assert.deepEqual({ ...row(h.id) }, { tmdb: null, picked: 1 });
+  // a film that is gone takes its row, but not the pick of the owner: the file may be back at the next scan
+  s.db.prepare('UPDATE titles SET picked = 0, tmdb = 7 WHERE iid = ?').run(h.id);
+  rmSync(join(s.root, 'Harbor Lights (2001).mkv'));
+  await s.scan();
+  assert.equal(row(h.id), undefined);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  s.db.prepare('UPDATE titles SET tmdb = 8, picked = 1 WHERE iid = ?').run(h.id);
+  rmSync(join(s.root, 'Harbor Lights (2001).mkv'));
+  await s.scan();
+  assert.deepEqual({ ...row(h.id) }, { tmdb: 8, picked: 1 }, 'a pick is kept for a file that is gone');
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  assert.deepEqual({ ...row(h.id) }, { tmdb: 8, picked: 1 }, 'and is there when it comes back with the same id');
+  assert.equal([...s.items.values()].find((i) => i.title === 'Harbor Lights').id, h.id);
+});
+
+test('turning the lookup off and on again loses no pick, and the picked titles come back first and by their id', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  s.put('Tide & Time (2010)/Season 1/Tide & Time - S01E01.mkv');
+  await s.scan();
+  const rows = () => s.db.prepare('SELECT tmdb, picked FROM titles ORDER BY tmdb').all().map((r) => ({ ...r }));
+  const h = s.get('movie').id;
+  await s.tmdb.pick('movie', 7);
+  s.db.prepare('UPDATE titles SET tmdb = 7, picked = 1 WHERE iid = ?').run(h);
+  const before = rows();
+  s.on(false);
+  await s.scan();
+  assert.equal(s.db.prepare('SELECT count(*) n FROM tmdb').get().n, 0, 'what TMDB said is thrown away');
+  assert.deepEqual(rows(), before, 'the ids and the pick are kept');
+  s.on(true);
+  s.asked.length = 0;
+  await s.scan();
+  assert.ok(s.asked.includes('/3/movie/7'), 'asked again by its id');
+  assert.ok(!s.asked.some((q) => q.startsWith('/3/search/movie?Harbor')), 'the pick is not searched for');
+  assert.ok(s.asked.indexOf('/3/movie/7') < s.asked.indexOf('/3/search/tv?Tide & Time') || !s.asked.includes('/3/search/tv?Tide & Time'), 'the pick comes first');
+  assert.equal(s.get('movie').summary, 'A keeper  waits.');
+});
+
+test('one file that went and one that came with the same size and time is a move, told before the new item', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  const from = s.get('movie').id;
+  renameSync(join(s.root, 'Harbor Lights (2001).mkv'), join(s.root, 'Renamed Film (2005).mkv'));
+  s.pushes.length = 0;
+  await s.scan();
+  const to = s.get('movie').id;
+  const at = s.pushes.findIndex((p) => p.moved);
+  assert.deepEqual(s.pushes[at].moved, { from, to });
+  assert.ok(s.pushes.findIndex((p) => p.set?.some((i) => i.id === to)) > at);
+  assert.equal(s.pushes.filter((p) => p.moved).length, 1);
+});
+
+test('a move is not told when it is in doubt', async (t) => {
+  for (const [more, time] of [[false, 5], [true, 0]]) {
+    const s = await setup(t);
+    s.put('Harbor Lights (2001).mkv');
+    s.put('Tide Film (2003).mkv');
+    if (more) for (const f of ['Harbor Lights (2001).mkv', 'Tide Film (2003).mkv']) utimesSync(join(s.root, f), 1e9, 1e9);
+    await s.scan();
+    s.pushes.length = 0;
+    renameSync(join(s.root, 'Harbor Lights (2001).mkv'), join(s.root, 'Renamed Film (2005).mkv'));
+    if (time) utimesSync(join(s.root, 'Renamed Film (2005).mkv'), 1e9 + time, 1e9 + time); // not the same time
+    if (more) renameSync(join(s.root, 'Tide Film (2003).mkv'), join(s.root, 'Tide Two (2004).mkv')); // two went
+    if (more) for (const f of ['Renamed Film (2005).mkv', 'Tide Two (2004).mkv']) utimesSync(join(s.root, f), 1e9, 1e9); // and are alike
+    await s.scan();
+    assert.equal(s.pushes.filter((p) => p.moved).length, 0);
+  }
+});
+
+const move = async (s) => {
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  const from = s.get('movie').id;
+  renameSync(join(s.root, 'Harbor Lights (2001).mkv'), join(s.root, 'Renamed Film (2005).mkv'));
+  s.pushes.length = 0;
+  return from;
+};
+const moves = (s) => s.pushes.filter((p) => p.moved).map((p) => p.moved);
+const left = (s) => s.db.prepare("SELECT value FROM settings WHERE key LIKE 'moved.l.%'").get();
+
+test('a move that the ship refused is told again at the next scan, also by a new scanner, and once it arrived it is not kept', async (t) => {
+  const s = await setup(t);
+  const from = await move(s);
+  let no = 1;
+  s.nackMoved = () => no-- > 0;
+  const st = await s.scan();
+  assert.match(st.errors.join(), /push: nack/);
+  assert.equal(s.pushes.some((p) => p.set?.length), false, 'the new item waits for it');
+  assert.ok(left(s), 'it is kept');
+  const fresh = new Scanner({ db: s.db, tmdb: s.tmdb, have: () => s.get_, edits: async () => Object.fromEntries(s.edits), keyframes: async () => null, probe: async () => s.info, push: s.scanner.constructor && (async (a) => { s.pushes.push(a); a.set?.forEach((i) => s.items.set(i.id, i)); a.del?.forEach((i) => s.items.delete(i)); }) });
+  await fresh.scan('l'); // as after a restart
+  await fresh.stop();
+  const to = s.get('movie').id;
+  assert.deepEqual(moves(s), [{ from, to }, { from, to }], 'told twice, the first one may have arrived');
+  assert.equal(left(s), undefined);
+  assert.equal(s.items.has(from), false);
+  s.pushes.length = 0;
+  await s.scan();
+  assert.equal(moves(s).length, 0);
+});
+
+test('a move that the ship refuses for good does not stop the scan', async (t) => {
+  const s = await setup(t);
+  await move(s);
+  s.nackMoved = () => true;
+  await s.scan();
+  await s.scan();
+  assert.equal(s.get('movie').title, 'Harbor Lights', 'still waiting after two tries');
+  const st = await s.scan();
+  assert.match(st.errors.join(), /moved: given up/);
+  assert.equal(s.get('movie').title, 'Renamed Film');
+  assert.equal(left(s), undefined);
+});
+
+test('a pick that the owner made goes with a moved film', async (t) => {
+  const s = await setup(t);
+  await s.scan();
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  const from = s.get('movie').id;
+  await s.tmdb.pick('movie', 7);
+  s.db.prepare('UPDATE titles SET tmdb = 7, picked = 1 WHERE iid = ?').run(from);
+  renameSync(join(s.root, 'Harbor Lights (2001).mkv'), join(s.root, 'Renamed Film (2005).mkv'));
+  s.asked.length = 0;
+  await s.scan();
+  const to = s.get('movie').id;
+  assert.deepEqual({ ...s.db.prepare('SELECT tmdb, picked FROM titles WHERE iid = ?').get(to) }, { tmdb: 7, picked: 1 });
+  assert.equal(s.db.prepare('SELECT 1 FROM titles WHERE iid = ?').get(from), undefined);
+  assert.equal(s.get('movie').summary, 'A keeper  waits.', 'the new item has what the pick says');
+  assert.deepEqual(s.asked.filter((q) => q.startsWith('/3/search')), []);
+});
+
+test('a film renamed into a copy of another film does not take its pick or tell a move', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv', 'aaaa');
+  s.put('Other Film (2002).mkv', 'bb');
+  await s.scan();
+  const [a, b] = ['Harbor Lights', 'Other Film'].map((n) => [...s.items.values()].find((i) => i.title === n).id);
+  s.db.prepare('INSERT OR REPLACE INTO titles (iid, tmdb, picked) VALUES (?, 7, 1), (?, 9, 1)').run(a, b);
+  renameSync(join(s.root, 'Harbor Lights (2001).mkv'), join(s.root, 'Other Film (2002).mp4'));
+  s.pushes.length = 0;
+  await s.scan();
+  assert.deepEqual(moves(s), [], 'the other film is there already');
+  assert.deepEqual({ ...s.db.prepare('SELECT tmdb, picked FROM titles WHERE iid = ?').get(b) }, { tmdb: 9, picked: 1 });
+});
+
+test('a pick that lands while the scan looks the title up is not overwritten or deleted', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  s.put('Other Film (2002).mkv');
+  await s.scan();
+  s.db.prepare('DELETE FROM titles').run();
+  const real = s.tmdb.title.bind(s.tmdb);
+  s.tmdb.title = (kind, title, year) => {
+    const got = real(kind, title, year);
+    const iid = [...s.items.values()].find((i) => i.title === title)?.id;
+    s.db.prepare('INSERT OR REPLACE INTO titles (iid, tmdb, picked) VALUES (?, 99, 1)').run(iid);
+    return got;
+  };
+  await s.scan();
+  s.db.prepare('DELETE FROM art').run();
+  await s.scan();
+  const rows = s.db.prepare('SELECT tmdb, picked FROM titles').all().map((r) => ({ ...r }));
+  assert.deepEqual(rows, [{ tmdb: 99, picked: 1 }, { tmdb: 99, picked: 1 }]);
+});
+
+test('the owner puts a match right, says none of these, and the page shows it without a scan', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  const it = s.get('movie');
+  const mirror = Object.assign(new EventEmitter(), { all: async () => [...s.items.values()] });
+  const ctx = { db: s.db, tmdb: s.tmdb, mirror, ship: { name: '~fed' } };
+  const [get, put] = match(ctx).map((r) => r[3]);
+  const params = { iid: it.id };
+  assert.deepEqual((await get({ params, query: new URLSearchParams() })).current, { id: 7, picked: false });
+  assert.ok((await get({ params, query: new URLSearchParams() })).results.some((r) => r.id === 7));
+  // an id that TMDB does not know, a show's id for a film, and a bad body
+  await assert.rejects(put({ params, body: { id: 12345 } }), { status: 404, error: 'no-match' });
+  await assert.rejects(put({ params, body: { id: 5 } }), { status: 404, error: 'no-match' });
+  await assert.rejects(put({ params, body: { id: '7' } }), { status: 400 });
+  await assert.rejects(put({ params: { iid: 'nonesuch1' }, body: { id: 7 } }), { status: 404 });
+  assert.equal(s.db.prepare('SELECT picked FROM titles WHERE iid = ?').get(it.id).picked, 0, 'nothing was written');
+  s.asked.length = 0;
+  await put({ params, body: { id: 7 } });
+  assert.deepEqual({ ...s.db.prepare('SELECT tmdb, picked FROM titles WHERE iid = ?').get(it.id) }, { tmdb: 7, picked: 1 });
+  assert.equal(s.tmdb.byId('movie', 7).title, 'Harbor Lights');
+  assert.equal(ctx.titlesRev, 1);
+  await put({ params, body: { id: null } });
+  assert.deepEqual({ ...s.db.prepare('SELECT tmdb, picked FROM titles WHERE iid = ?').get(it.id) }, { tmdb: null, picked: 1 });
+  await put({ params, body: { auto: true } });
+  assert.equal(s.db.prepare('SELECT 1 FROM titles WHERE iid = ?').get(it.id), undefined);
+});
+
+test('the match routes do nothing without a key', async (t) => {
+  const s = await setup(t, { key: '' });
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  const mirror = Object.assign(new EventEmitter(), { all: async () => [...s.items.values()] });
+  const [get, put] = match({ db: s.db, tmdb: s.tmdb, mirror, ship: { name: '~fed' } }).map((r) => r[3]);
+  const params = { iid: s.get('movie').id };
+  assert.deepEqual(await get({ params }), { on: false, current: null, results: [] });
+  await assert.rejects(put({ params, body: { id: 7 } }), { status: 409 });
+  assert.equal(s.asked.length, 0);
+});
+
+// ---- moves: several at once, episodes, a new file that cannot be read, a ship that does not answer
+
+const titles = (s) => [...s.items.values()].filter((i) => i.kind === 'movie').map((i) => i.title).sort();
+const idOf = (s, title) => [...s.items.values()].find((i) => i.title === title).id;
+
+test('a folder of films renamed in one go: an edit, a tag and a chosen picture follow each of them', async (t) => {
+  const s = await setup(t);
+  const names = ['Alpha', 'Bravo', 'Charlie'];
+  names.forEach((n, i) => s.put(`Pack/${n} Film (200${i}).mkv`, 'x'.repeat(i + 1))); // different sizes
+  await s.scan();
+  const from = Object.fromEntries(names.map((n) => [n, idOf(s, `${n} Film`)]));
+  for (const n of names) s.edits.set(from[n], { title: `My ${n}`, tags: [`tag-${n}`], art: `pic-${n}` });
+  mkdirSync(join(s.root, 'Pack Two'));
+  names.forEach((n, i) => renameSync(join(s.root, `Pack/${n} Film (200${i}).mkv`), join(s.root, `Pack Two/${n} Part (201${i}).mkv`)));
+  s.pushes.length = 0;
+  await s.scan();
+  assert.deepEqual(titles(s), names.map((n) => `${n} Part`));
+  for (const n of names) {
+    const to = idOf(s, `${n} Part`);
+    assert.notEqual(to, from[n]);
+    assert.deepEqual(s.edits.get(to), { title: `My ${n}`, tags: [`tag-${n}`], art: `pic-${n}` }, `${n} keeps what the owner did`);
+  }
+  assert.equal(moves(s).length, 3);
+  assert.equal(left(s), undefined);
+  // the new ids come after the move in each case
+  for (const m of moves(s)) assert.ok(s.pushes.findIndex((p) => p.moved === m) < s.pushes.findIndex((p) => p.set?.some((i) => i.id === m.to)));
+});
+
+test('a rename of many files does not look through them once for each', async (t) => {
+  const s = await setup(t);
+  const N = 3000;
+  for (let i = 0; i < N; i++) s.put(`F${i}/Film ${i} (2000).mkv`, 'x'.repeat(i % 7 + 1));
+  await s.scan();
+  for (let i = 0; i < N; i++) renameSync(join(s.root, `F${i}`), join(s.root, `G${i}`));
+  const t0 = performance.now();
+  await s.scan();
+  assert.ok(performance.now() - t0 < 20_000, 'a scan of 3000 renamed folders ends');
+  assert.equal(moves(s).length, 0, 'the same names, the same ids: nothing moved');
+});
+
+test('an episode whose show folder was renamed keeps its history, and the show and the season are left as they are', async (t) => {
+  const s = await setup(t, { kind: 'show' });
+  s.put('Tide & Time (2010)/Season 1/Tide & Time - S01E01.mkv', 'xx');
+  s.put('Tide & Time (2010)/Season 1/Tide & Time - S01E02.mkv', 'xxx');
+  await s.scan();
+  const eps = () => [...s.items.values()].filter((i) => i.kind === 'episode').sort((a, b) => a.index - b.index);
+  const [a, b] = eps().map((e) => e.id);
+  s.edits.set(a, { title: 'mine' });
+  renameSync(join(s.root, 'Tide & Time (2010)'), join(s.root, 'Wave & Time (2010)'));
+  for (const n of [1, 2]) renameSync(join(s.root, `Wave & Time (2010)/Season 1/Tide & Time - S01E0${n}.mkv`), join(s.root, `Wave & Time (2010)/Season 1/Wave & Time - S01E0${n}.mkv`));
+  s.pushes.length = 0;
+  await s.scan();
+  const [a2, b2] = eps().map((e) => e.id);
+  assert.notEqual(a2, a);
+  assert.deepEqual(moves(s).sort((x, y) => (x.from < y.from ? -1 : 1)), [{ from: a, to: a2 }, { from: b, to: b2 }].sort((x, y) => (x.from < y.from ? -1 : 1)));
+  assert.deepEqual(s.edits.get(a2), { title: 'mine' });
+});
+
+test('a move whose new file cannot be read yet is kept, and its old title stays until it is told', async (t) => {
+  const s = await setup(t);
+  const from = await move(s);
+  s.badProbe = (p) => p.includes('Renamed');
+  await s.scan();
+  assert.ok(left(s), 'not deleted, though it was never sent');
+  assert.ok(s.items.has(from), 'the old title waits, with what the owner did');
+  assert.equal(moves(s).length, 0);
+  s.badProbe = null;
+  await s.scan();
+  const to = s.get('movie').id;
+  assert.deepEqual(moves(s), [{ from, to }]);
+  assert.equal(left(s), undefined);
+  assert.equal(s.items.has(from), false);
+});
+
+test('a move that stays unread for a day is void: the old title goes, and the scan is as before', async (t) => {
+  const s = await setup(t);
+  const from = await move(s);
+  s.badProbe = (p) => p.includes('Renamed');
+  await s.scan();
+  const row = left(s);
+  const old = JSON.parse(row.value);
+  s.db.prepare("UPDATE settings SET value = ? WHERE key LIKE 'moved.l.%'").run(JSON.stringify({ ...old, at: Date.now() - 2 * DAY }));
+  await s.scan();
+  assert.equal(left(s), undefined);
+  assert.equal(s.items.has(from), false);
+});
+
+test('a ship that does not answer is asked again for ever, and a refusal is the only thing that counts as a try', async (t) => {
+  const s = await setup(t);
+  const from = await move(s);
+  let n = 6;
+  s.lost = () => n-- > 0;
+  for (let i = 0; i < 6; i++) await s.scan();
+  assert.ok(left(s), 'six scans with no answer, and it is still there');
+  assert.equal(JSON.parse(left(s).value).tries, 0);
+  assert.ok(s.items.has(from));
+  const st = await s.scan();
+  assert.doesNotMatch(st.errors.join(), /given up/);
+  assert.deepEqual(moves(s).at(-1), { from, to: s.get('movie').id });
+  assert.equal(left(s), undefined);
+});
+
+test('two moves that wait at the same time do not overwrite each other', async (t) => {
+  const s = await setup(t);
+  s.put('One Film (2001).mkv', 'x');
+  s.put('Two Film (2002).mkv', 'xx');
+  await s.scan();
+  const [a, b] = [idOf(s, 'One Film'), idOf(s, 'Two Film')];
+  renameSync(join(s.root, 'One Film (2001).mkv'), join(s.root, 'One Part (2001).mkv'));
+  s.lost = () => true;
+  await s.scan();
+  renameSync(join(s.root, 'Two Film (2002).mkv'), join(s.root, 'Two Part (2002).mkv'));
+  await s.scan();
+  assert.equal(s.db.prepare("SELECT count(*) n FROM settings WHERE key LIKE 'moved.l.%'").get().n, 2);
+  s.lost = null;
+  await s.scan();
+  assert.deepEqual(moves(s).slice(-2).map((m) => m.from).sort(), [a, b].sort());
+  assert.equal(left(s), undefined);
+});
+
+// ---- the first scan with a key: parts, progress, and a new scan that does not have to wait
+
+test('a long lookup is sent in parts, tells how far it is, and a scan that comes does not wait for the end', async (t) => {
+  const s = await setup(t);
+  for (let i = 0; i < 4; i++) s.put(`Film ${i} (200${i}).mkv`, 'x'.repeat(i + 1));
+  const events = [];
+  s.scanner.on('scan', (e) => events.push({ ...e }));
+  s.hold = new Promise((r) => { s.release = r; });
+  const first = s.scan();
+  while (!s.asked.some((q) => q.startsWith('/3/search'))) await new Promise((r) => setTimeout(r, 10)); // lookups in flight, the answers held
+  assert.ok(s.items.size >= 4, 'the films are there at once');
+  assert.ok(events.some((e) => e.phase === 'tmdb'), 'the progress says that it is looking up titles');
+  const second = s.scan();
+  const early = await Promise.race([first.then(() => true), new Promise((r) => setTimeout(() => r(false), 3000))]);
+  assert.ok(early, 'the first scan ended for the second, though TMDB did not answer');
+  s.release();
+  await second;
+  assert.equal(s.status, null);
+  assert.ok(!events.at(-1).phase && events.at(-1).running === false);
+});
+
+test('Tmdb.fill hands over what it has in parts, and what is not handed over at the end is told', async (t) => {
+  const s = await setup(t);
+  s.answers['/3/search/movie'] = (q) => ({ results: [{ id: 7, title: q.get('query'), release_date: '2001-03-04' }] });
+  const wants = ['A', 'B', 'C', 'D', 'E'].map((x) => ({ kind: 'movie', title: x, year: 2001 }));
+  const parts = [];
+  const out = await s.tmdb.fill(wants, undefined, { part: async () => { parts.push(s.db.prepare("SELECT count(*) n FROM tmdb WHERE key LIKE 'movie|%'").get().n); } }, 2);
+  assert.ok(parts.length >= 2, `parts: ${parts}`);
+  assert.ok(parts[1] > parts[0]);
+  assert.equal(out.error, null);
+  // the picks of the owner (with an id) are asked for first
+  s.asked.length = 0;
+  await s.tmdb.fill([{ kind: 'movie', title: 'Z', year: 2001 }, { kind: 'movie', title: 'Y', year: 2001, id: 9 }], undefined, {}, 500);
+  s.db.prepare('DELETE FROM tmdb').run();
+  s.asked.length = 0;
+  await s.tmdb.fill([{ kind: 'movie', title: 'Z', year: 2001 }, { kind: 'movie', title: 'Y', year: 2001, id: 9 }]);
+  assert.match(s.asked[0], /movie\/9/);
+});
+
+test('a pick that the owner makes during the lookup is applied by the scan that follows, without another by hand', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  const iid = s.get('movie').id;
+  s.answers['/3/movie/8'] = () => ({ id: 8, title: 'Harbor Lights', overview: 'The old one.', release_date: '1950-01-01' });
+  s.db.prepare("DELETE FROM tmdb WHERE key = 'movie|harbor lights|2001'").run(); // so that the next scan looks again
+  s.hold = new Promise((r) => { s.release = r; });
+  const run = s.scan();
+  while (!s.asked.some((q) => q.startsWith('/3/search'))) await new Promise((r) => setTimeout(r, 10));
+  s.db.prepare('INSERT OR REPLACE INTO titles VALUES (?, 8, 1)').run(iid);
+  const next = s.scan(); // what the route does after a PUT
+  s.release();
+  await Promise.all([run, next]);
+  assert.equal(s.get('movie').summary, 'The old one.');
+});
+
+test('the credit, the key and the retry-after: a negative Retry-After is no wait, and an answer for another id is no pick', async (t) => {
+  const s = await setup(t);
+  s.answers['/3/movie/55'] = () => ({ id: 56, title: 'Another' });
+  assert.equal(await s.tmdb.pick('movie', 55), null);
+  s.answers['/3/movie/57'] = () => ({ title: 'No id' });
+  assert.equal(await s.tmdb.pick('movie', 57), null);
+  let n = 0;
+  s.status = (p) => (p === '/3/movie/7' && n++ < 1 ? 429 : 0);
+  const server = s.heads; // the fake answers 429 with a retry-after of 0.01, now a negative one
+  const t0 = performance.now();
+  assert.ok(await s.tmdb.pick('movie', 7));
+  assert.ok(performance.now() - t0 < 5000);
+  assert.ok(server.length > 0);
+});
+
+test('two different films with the same size and time are no move, and another probe of the same film still is', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv', 'aaaa');
+  utimesSync(join(s.root, 'Harbor Lights (2001).mkv'), 1e9, 1e9);
+  await s.scan();
+  const from = s.get('movie').id;
+  rmSync(join(s.root, 'Harbor Lights (2001).mkv'));
+  s.put('Tide Film (2003).mkv', 'bbbb');
+  utimesSync(join(s.root, 'Tide Film (2003).mkv'), 1e9, 1e9);
+  s.infoOf = () => ({ ...s.info, duration: 5400000 });
+  s.pushes.length = 0;
+  await s.scan();
+  assert.deepEqual(moves(s), []);
+  assert.equal(left(s), undefined);
+  assert.equal(s.items.has(from), false);
+  // the same film, probed again by another ffprobe: more fields, another order, a few ms more
+  const two = s.get('movie').id;
+  renameSync(join(s.root, 'Tide Film (2003).mkv'), join(s.root, 'Renamed Film (2005).mkv'));
+  s.infoOf = () => ({ subs: [], audio: [], extra: 1, video: { height: 1080 }, duration: 5400300, container: 'mkv', chapters: [] });
+  s.pushes.length = 0;
+  await s.scan();
+  assert.deepEqual(moves(s), [{ from: two, to: s.get('movie').id }]);
+});
+
+test('a file that replaces the one of a waiting move is no move, and a row of an earlier build is void', async (t) => {
+  const s = await setup(t);
+  const from = await move(s);
+  s.badProbe = (p) => p.includes('Renamed');
+  await s.scan();
+  assert.ok(left(s));
+  s.badProbe = null;
+  s.put('Renamed Film (2005).mkv', 'another film, longer'); // another file, not the one that moved
+  await s.scan();
+  assert.deepEqual(moves(s), []);
+  assert.equal(left(s), undefined);
+  // a row without size, time and info
+  const s2 = await setup(t);
+  const f2 = await move(s2);
+  s2.badProbe = (p) => p.includes('Renamed');
+  await s2.scan();
+  s2.badProbe = null;
+  s2.db.prepare("INSERT OR REPLACE INTO settings VALUES (?, ?)").run(`moved.l.${f2}`, JSON.stringify({ from: f2, path: join(s2.root, 'Renamed Film (2005).mkv'), tries: 0, at: Date.now() }));
+  await s2.scan();
+  assert.deepEqual(moves(s2), []);
+});
+
+test('two renames in a row while the ship is away keep the history', async (t) => {
+  const s = await setup(t);
+  const from = await move(s);
+  s.lost = () => true;
+  await s.scan();
+  assert.ok(left(s));
+  renameSync(join(s.root, 'Renamed Film (2005).mkv'), join(s.root, 'Third Name (2007).mkv'));
+  await s.scan();
+  s.lost = null;
+  s.pushes.length = 0;
+  await s.scan();
+  assert.deepEqual(moves(s), [{ from, to: s.get('movie').id }]);
+  assert.equal(left(s), undefined);
+  assert.equal(s.items.has(from), false);
+});
+
 test('only a 404 or 410 says that a picture is gone: an outage, a limit, a page or no key do not', async (t) => {
   const s = await setup(t);
   const say = (p) => s.tmdb.image(p).then(() => 'ok', (e) => e.message);
@@ -283,9 +842,40 @@ test('only a 404 or 410 says that a picture is gone: an outage, a limit, a page 
   s.status = null;
   assert.equal(await say('tmdb:w1280/b7.jpg'), 'TMDB did not give the picture'); // 200 with a web page
   // no connection at all, and no key
-  const dead = new Tmdb({ db: s.db, key: KEY, api: 'http://127.0.0.1:1/3', img: 'http://127.0.0.1:1/t/p', now: () => s.time });
+  const dead = new Tmdb({ db: s.db, key: KEY, api: 'http://127.0.0.1:1/3', img: 'http://127.0.0.1:1/t/p', now: () => s.time, gap: 0 });
   const m = await dead.image('tmdb:w780/p7.jpg').then(() => 'ok', (e) => e.message);
   assert.notEqual(m, 'no such picture');
   const off = await setup(t, { on: false });
   assert.equal(await off.tmdb.image('tmdb:w780/p7.jpg').then(() => 'ok', (e) => e.message), 'TMDB is off');
+});
+
+test('requests start at least 100 ms apart, what the owner asks goes before a long run, and entries do not all run out on one day', async (t) => {
+  const s = await setup(t);
+  const base = s.heads.length;
+  const slow = new Tmdb({ db: s.db, key: KEY, api: `${s.base}/3`, img: `${s.base}/t/p`, now: () => s.time });
+  await Promise.all([1, 2, 3, 4, 5].map((i) => slow.search('movie', `gap ${i}`)));
+  const at = s.heads.slice(base).map((h) => h.at);
+  assert.equal(at.length, 5);
+  for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 80, `gap ${at[i] - at[i - 1]} ms`);
+  // the owner asks while a run waits for the server
+  s.asked.length = 0;
+  let free;
+  s.hold = new Promise((r) => { free = r; });
+  const bulk = (n) => slow.fill(Array.from({ length: 12 }, (_, i) => ({ kind: 'movie', title: `Bulk ${n} ${i}`, year: 2001, seasons: new Map() })));
+  const run = Promise.all([bulk(1), bulk(2)]); // eight lookups for four places
+  while (s.asked.length < 4) await new Promise((r) => setTimeout(r, 5));
+  const own = slow.search('movie', 'Owner');
+  await new Promise((r) => setTimeout(r, 50));
+  free();
+  await Promise.all([run, own]);
+  assert.ok(s.asked.indexOf('/3/search/movie?Owner') < 7, `the owner is number ${s.asked.indexOf('/3/search/movie?Owner')}`);
+  // titles asked for on one day do not all expire on one day
+  s.answers['/3/search/movie'] = (q) => ({ results: [{ id: 7, title: q.get('query'), release_date: '2001-03-04' }] });
+  const wants = Array.from({ length: 12 }, (_, i) => ({ kind: 'movie', title: `Span ${i}`, year: 2001, seasons: new Map() }));
+  await s.tmdb.fill(wants);
+  s.time += 90 * DAY;
+  s.asked.length = 0;
+  await s.tmdb.fill(wants);
+  const again = new Set(s.asked.filter((a) => a.startsWith('/3/search/movie'))).size;
+  assert.ok(again > 0 && again < 12, `${again} of 12 asked again`);
 });

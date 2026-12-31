@@ -51,16 +51,3 @@ export function Search({ q, owner }: { q: URLSearchParams; owner: boolean }) {
     </section>
   )
 }
-
-export function Person({ name }: { name: string }) {
-  const { data, error, reload } = useApi<{ name: string; items: Card[] }>('/api/person?name=' + encodeURIComponent(name))
-  useRestore(!!data)
-  return (
-    <section class="page">
-      <div class="head"><h1>{name}</h1></div>
-      {error ? <p class="lede">{error.message} <button class="btn" onClick={reload}><Icon n="retry" />Try again</button></p> : !data ? <div class="grid">{Array.from({ length: 6 }, (_, i) => <div key={i} class="sk sk-card" />)}</div>
-        : !data.items.length ? <p class="lede">No titles with {name} that you can see.</p>
-        : <div class="grid">{data.items.map(c => <CardView key={c.ref} c={c} />)}</div>}
-    </section>
-  )
-}

@@ -44,6 +44,15 @@ const makeId = (lid, key) => sha(`${lid}\0${key}`).slice(0, 16);
 const sameFile = (size, mtime, info) => `${size} ${mtime} ${Math.round(Number(info?.duration) || 0)}`;
 
 // Embedded tags, when the probe reports them.
+// What of the probe info must be the same for a file that moved. It is small and sorted, so that another ffprobe, or another order, still gives the same.
+function fp(info) {
+  try {
+    const i = typeof info === 'string' ? JSON.parse(info) : info;
+    return i && typeof i === 'object' ? { d: Math.round(Number(i.duration) / 1000) || 0, v: [i.video?.width ?? null, i.video?.height ?? null], a: (i.audio ?? []).map((x) => `${x.codec}/${x.channels}`).sort() } : null;
+  } catch { return null; }
+}
+const alike = (a, b) => Math.abs(a.d - b.d) <= 1 && JSON.stringify(a.v) === JSON.stringify(b.v) && JSON.stringify(a.a) === JSON.stringify(b.a);
+
 function tagsOf(info) {
   const t = info?.tags;
   if (!t || typeof t !== 'object') return null;
@@ -501,6 +510,7 @@ export class Scanner extends EventEmitter {
   #series = new Map(); // film library: { seen, again, roots, dirs, failed }, to make its series anew without its disk
   #soon;
   #timer = null;
+  #fill = null; // the controller of a TMDB run, ended by a new scan
   #late = false; // the timer is for what failed
   #tries = 0;
   #owes = new Set(); // libraries with shared limits that could not be sent
@@ -538,6 +548,7 @@ export class Scanner extends EventEmitter {
   // It resolves with the status and does not reject: problems are in status.errors.
   scan(lid) {
     const key = lid ?? '*';
+    this.#fill?.abort(); // the lookup of titles must not keep new files waiting
     let p = this.#pending.get(key);
     if (!p) {
       // joined only until it starts: what it reads is read at its start
@@ -840,6 +851,41 @@ export class Scanner extends EventEmitter {
       const keys = lostKeys(lid, known, had, new Set(gone));
       this.#tx(() => keys.forEach((key, iid) => db.prepare('UPDATE pushed SET key = ? WHERE iid = ?').run(key, iid)));
     }
+    // A file that went and one that came in, alike in size and time and alone in that, is a title that moved: each keeps its
+    // history, whether it is one film or a folder of them. In doubt it is not told. Each move has a row of its own, kept
+    // until the agent has it. Films and episodes follow, a show or season does not (it has no files of its own).
+    if (lib.kind !== 'music') {
+      const sig = (r) => `${r.size} ${r.mtime}`;
+      const group = (rs) => rs.reduce((m, r) => (m.get(sig(r))?.push(r) ?? m.set(sig(r), [r]), m), new Map());
+      const went = group(gone.map((p) => old.get(p)));
+      const waiting = new Map(); // path of the file: the rows that wait for it (a double episode has one for each item)
+      for (const r of db.prepare('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`)) (waiting.get(JSON.parse(r.value).path) ?? waiting.set(JSON.parse(r.value).path, []).get(JSON.parse(r.value).path)).push(r);
+      // The file that came may have been read at an earlier scan, while the old one lay in a folder that could not be read.
+      for (const [k, [n, ...more]] of group(files.filter((f) => !old.has(f.abs) || (went.has(sig(f)) && !db.prepare('SELECT 1 FROM file_items WHERE file IN (SELECT id FROM files WHERE path = ? AND lid = ?)').get(f.abs, lid))))) {
+        // a stopped scan can have left the new name of the file as a file that is no item yet: it is the same file
+        const all = went.get(k), o = all?.filter((r) => db.prepare('SELECT 1 FROM file_items WHERE file IN (SELECT id FROM files WHERE path = ? AND lid = ?)').get(r.path, lid));
+        if (more.length || !all || (all.length > 1 && o.length !== 1)) continue;
+        // a move that waits, and whose file moved again: it follows the file (the same rule is checked again before it is told).
+        // It also follows a file that was never an item, since a stopped scan or a ship that was down left it so.
+        for (const r of all) for (const w of waiting.get(r.path) ?? []) db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(JSON.stringify({ ...JSON.parse(w.value), path: n.abs }), w.key);
+        if (!o.length) continue;
+        const from = db.prepare('SELECT DISTINCT iid FROM file_items WHERE file IN (SELECT id FROM files WHERE path = ? AND lid = ?)').all(o[0].path, lid);
+        // the probe info of the old file is gone by the time it is told, so it is kept here. Two films can have the same size and time.
+        const was = fp(db.prepare('SELECT info FROM files WHERE path = ? AND lid = ?').get(o[0].path, lid)?.info);
+        // One file that was two items (a double episode) has a row for each. They are not told, but the limits of each hold (see #build).
+        // Two files of one title that move have a row each, so that the first is not lost.
+        const keyOf = (iid) => {
+          const k = `moved.${lid}.${iid}`, at = db.prepare('SELECT value FROM settings WHERE key = ?').get(k);
+          return !at || JSON.parse(at.value).path === n.abs ? k : `${k}.${n.size}.${n.mtime}`;
+        };
+        for (const { iid } of from) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(keyOf(iid), JSON.stringify({ from: iid, path: n.abs, size: n.size, mtime: n.mtime, fp: was, many: from.length > 1, tries: 0, at: Date.now() }));
+      }
+    }
+    // a move whose new file is gone has nothing to wait for
+    for (const r of db.prepare('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`)) {
+      const p = JSON.parse(r.value).path;
+      if (!here.has(p) && !under(p, failed)) db.prepare('DELETE FROM settings WHERE key = ?').run(r.key);
+    }
     if (gone.length) {
       this.#still(lid);
       this.#tx(() => {
@@ -858,11 +904,28 @@ export class Scanner extends EventEmitter {
     const rows = this.#rows(lid);
     const wants = await this.#send(lid, lib, roots, rows, dirs, failed);
     if (!this.#tmdb || lib.kind === 'music') return;
-    // 5. Films are there at once. What TMDB knows about them comes after.
-    const { changed, error } = await this.#tmdb.fill(wants, sig);
+    // 5. Films are there at once. What TMDB knows about them comes after, in parts that are sent as they come, so that a
+    // stop loses nothing. A new scan ends this one, and goes on from what was kept.
+    const fc = this.#fill = new AbortController();
+    if (this.#pending.size) fc.abort(); // a scan is waiting
+    const fsig = AbortSignal.any([sig, fc.signal]);
+    const files_ = { seen: this.#st.seen, total: this.#st.total };
+    this.#st.phase = 'tmdb';
+    this.#tick(true);
+    let res;
+    try {
+      res = await this.#tmdb.fill(wants, fsig, {
+        part: () => this.#send(lid, lib, roots, rows, dirs, failed),
+        tick: (seen, total) => { Object.assign(this.#st, { seen, total }); this.#tick(); },
+      });
+    } finally {
+      this.#fill = null;
+      delete this.#st.phase;
+      Object.assign(this.#st, files_);
+    }
     if (sig.aborted) throw new Error('stopped');
-    if (error) this.#err(error);
-    if (changed) await this.#send(lid, lib, roots, rows, dirs, failed);
+    if (res.error && !fsig.aborted) this.#err(res.error);
+    if (res.changed) await this.#send(lid, lib, roots, rows, dirs, failed);
   }
 
   // Makes the items of a library and sends the ones that changed. Gives the titles to look up.
@@ -941,9 +1004,70 @@ export class Scanner extends EventEmitter {
     });
     const hash = new Map(items.map((i) => [i.id, digest(i)]));
     const set = items.filter((i) => !kept.has(i.id) && (prev.get(i.id) !== hash.get(i.id) || (have !== null && !(have && have(i.id)))));
-    const del = [...prev.keys()].filter((k) => !hash.has(k));
+    // A move that cannot be told yet (its new file was not read) keeps the old title for a day, or its history is gone
+    // The agent gives the new item the edit of the old one. An edit with labels or a rating replaces the limits of the new item
+    // (tags only add), so the move is told only when that takes none away. When the edits are not known the scan waits.
+    const rowsOf = db.prepare('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`);
+    const eds = rowsOf.length ? await this.#edits() : null;
+    const tame = (from, n) => {
+      if (!eds) {
+        this.#series.set(lid, { again: true }); // scanned again when the ship is there
+        this.#later(true);
+        throw new Error('waits for the ship, to keep the history of what moved');
+      }
+      const e = eds[from];
+      if (!e) return true;
+      const rated = e.rating || e.clear?.includes('rating');
+      return (!e.labels || (n.labels ?? []).every((l) => e.labels.includes(l))) && (!rated || !n.rating || n.rating === e.rating || (!!e.rating && n.rating === nr(e.rating))); // "NR / PG" is a match that was not sure, and the PG is the owner's
+    };
+    const moving = rowsOf.map((r) => {
+      const mv = JSON.parse(r.value);
+      const at = rows.find((x) => x.path === mv.path);
+      const to = at && links.filter((l) => l[0] === at.id).map((l) => l[1]);
+      const kind = known.get(mv.from)?.startsWith('m|') ? 'movie' : known.get(mv.from)?.startsWith('e|') ? 'episode' : null;
+      const live = kind && prev.has(mv.from) && !hash.has(mv.from);
+      const now = at && fp(at.info);
+      const wait = () => (Date.now() - (mv.at ?? 0) < 86_400_000 ? 'hold' : 'void');
+      const item = to?.length === 1 && !prev.has(to[0]) && items.find((i) => i.id === to[0] && i.kind === kind);
+      // a row of an earlier build has no size, time or info: void. A file that is not read yet waits. Another film is no move.
+      const act = !live || !mv.fp || mv.size == null || mv.many ? 'void' : !now ? wait()
+        : mv.size !== at.size || mv.mtime !== at.mtime || !alike(mv.fp, now) ? 'void'
+        : item && tame(mv.from, item) ? 'send' : 'void';
+      return { key: r.key, mv, act, to: to?.[0] };
+    });
+    const held = new Set(moving.filter((m) => m.act === 'hold').map((m) => m.mv.from));
+    // a held episode keeps its season and show, since an episode without its parent is seen by nobody
+    const ties = new Set([...held].flatMap((id) => { const k = (known.get(id) ?? '').split('|'); return k[0] === 'e' ? [`n|${k.slice(1, 4).join('|')}`, `s|${k.slice(1, 3).join('|')}`] : []; }));
+    const del = [...prev.keys()].filter((k) => !hash.has(k) && !held.has(k) && !ties.has(known.get(k)));
+    let copied = false;
     try {
       if (have === false && db.prepare('SELECT 1 FROM libraries WHERE lid = ?').get(lid)) await this.#push({ library: { lid, library: { name: lib.name, kind: lib.kind } } });
+      // before the new item, so that the agent can copy what the old one had
+      // Each is kept in settings until the agent took it, so a restart, a refused poke or an answer that was lost does not lose it.
+      // The agent does nothing the second time, or the same again, so sending it twice does no harm.
+      // Only a clear no counts as a try. A ship that does not answer is asked again at the next scan, however often.
+      for (const { key, mv, act, to } of moving) {
+        if (act === 'send') {
+          try {
+            await this.#push({ moved: { from: mv.from, to } });
+          } catch (e) {
+            if (e?.code !== 'nack') throw e;
+            if ((mv.tries ?? 0) < 2) {
+              db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(JSON.stringify({ ...mv, tries: (mv.tries ?? 0) + 1 }), key);
+              throw e;
+            }
+            this.#err(`moved: given up, ${short(e)}`); // for good after three: the scan goes on, and the film has a new history
+          }
+          // a choice made by hand goes with the film, also when the agent keeps no history
+          const pick = db.prepare('SELECT tmdb FROM titles WHERE iid = ? AND picked = 1').get(mv.from);
+          if (pick) {
+            db.prepare('INSERT OR REPLACE INTO titles (iid, tmdb, picked) VALUES (?, ?, 1)').run(to, pick.tmdb);
+            db.prepare('DELETE FROM titles WHERE iid = ?').run(mv.from); // it has moved, and does not match a title of its own any more
+            copied = true;
+          }
+        }
+        if (act !== 'hold') db.prepare('DELETE FROM settings WHERE key = ?').run(key);
+      }
       for (const chunk of chunks(set)) {
         this.#still(lid);
         // The agent may take it and the answer be lost. Then the next scan sends it again, or deletes it.
@@ -961,7 +1085,7 @@ export class Scanner extends EventEmitter {
       for (let i = 0; i < del.length; i += CHUNK) {
         const chunk = del.slice(i, i + CHUNK);
         await this.#push({ set: [], del: chunk });
-        this.#tx(() => chunk.forEach((k) => db.prepare('DELETE FROM pushed WHERE iid = ?').run(k)));
+        this.#tx(() => chunk.forEach((k) => (db.prepare('DELETE FROM pushed WHERE iid = ?').run(k), db.prepare('DELETE FROM titles WHERE iid = ? AND picked = 0').run(k))));
       }
     } catch (e) {
       this.#err(`push: ${short(e)}`); // pushed was not updated for what failed, so it is sent again
@@ -969,6 +1093,7 @@ export class Scanner extends EventEmitter {
       this.#later(true);
       return wants;
     }
+    if (copied && turn < 3) return this.#send(lid, lib, roots, rows, dirs, failed, turn + 1); // the new item reads the pick
     if (turn < 3 && wait.length && (await this.#seen(lid, before))) return this.#send(lid, lib, roots, rows, dirs, failed, turn + 1);
     if (again || this.#owes.has(lid)) return wants;
     this.#tries = 0;
@@ -1038,6 +1163,7 @@ export class Scanner extends EventEmitter {
   async #build(lid, kind, roots, rows, dirs, since, known, now, fresh) {
     if (kind === 'music') return buildMusic(lid, roots, rows, dirs, since, known);
     const recs = new Map();
+    // the titles that moved and are not told yet: iid of the old one, and the file that went
     const get = (iid, init) => {
       let r = recs.get(iid);
       if (!r) recs.set(iid, (r = { iid, files: [], up: null, added: Infinity, art: {}, ...init }));
@@ -1279,8 +1405,17 @@ export class Scanner extends EventEmitter {
     // what TMDB said about a film or show before, and a note to ask when it said nothing yet
     const look = (r, nfo) => {
       const q = { kind: r.kind, title: nfo?.title || r.names.title, year: nfo?.year ?? r.names.year, seasons: r.seasons };
+      // what the owner picked is not looked for. The pick is kept in titles, by the id that the scanner made.
+      const pick = this.#db.prepare('SELECT tmdb FROM titles WHERE iid = ? AND picked = 1').get(r.iid);
+      if (pick) {
+        if (pick.tmdb && this.#tmdb?.on) wants.push({ ...q, id: pick.tmdb }); // asked for again when it is old
+        return (r.web = pick.tmdb && this.#tmdb?.byId(q.kind, pick.tmdb));
+      }
       wants.push(q);
-      return (r.web = this.#tmdb?.title(q.kind, q.title, q.year));
+      r.web = this.#tmdb?.title(q.kind, q.title, q.year);
+      if (r.web) this.#db.prepare('INSERT INTO titles (iid, tmdb) VALUES (?, ?) ON CONFLICT(iid) DO UPDATE SET tmdb = excluded.tmdb WHERE picked = 0').run(r.iid, r.web.id);
+      else if (this.#tmdb?.on) this.#db.prepare('DELETE FROM titles WHERE iid = ? AND picked = 0').run(r.iid); // with the lookup off, what was found stays: it is only an id
+      return r.web;
     };
     const web = (d, kind, size) => (d ? this.#tmdb.art(d[kind], size, d.at) : null);
     const finish = (r, nfo, tag) => {
