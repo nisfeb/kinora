@@ -109,6 +109,18 @@ test('watch state follows facts, lists are cached', async (t) => {
   assert.deepEqual(await mirror.lists('owner'), { later: [], playlists: {} });
 });
 
+test('a lists fact drops the cached lists of that profile', async (t) => {
+  const { fake, mirror } = await rig(t);
+  assert.deepEqual(await mirror.lists('owner'), { later: [], playlists: {} });
+  fake.data.lists.owner = { later: ['~fed:film0001a'], playlists: {} };
+  assert.deepEqual((await mirror.lists('owner')).later, [], 'still cached');
+  const seen = [];
+  mirror.on('lists', (e) => seen.push(e.pid));
+  fake.fact({ lists: { pid: 'owner' } });
+  await until(() => seen.length);
+  assert.deepEqual((await mirror.lists('owner')).later, ['~fed:film0001a']);
+});
+
 test('it throws Unavailable while the subscription is down and recovers', async (t) => {
   const { fake, mirror, ship } = await rig(t, (d) => d.items.set('film0001a', item('film0001a')));
   await mirror.visible('owner');

@@ -39,6 +39,7 @@ export class FakeShip {
     shelves: {},
     shares: {},
     watch: {},
+    lists: {}, // pid -> { later, playlists } as /lists answers it
     rooms: {},
   };
   #server;
@@ -262,7 +263,7 @@ export class FakeShip {
         return send(ok ? { ok: true, height: null } : { ok: false, reason: 'missing' });
       }
       case 'watch': return send(Object.entries(d.watch[seg[1]] ?? {}).map(([ref, w]) => ({ ref, ...w })));
-      case 'lists': return send({ later: [], playlists: {} });
+      case 'lists': return send(d.lists[seg[1]] ?? { later: [], playlists: {} });
       case 'rooms': {
         const p = d.profiles[seg[1]];
         if (!p) return miss();
