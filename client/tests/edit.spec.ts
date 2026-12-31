@@ -112,7 +112,7 @@ test.describe('editing that sticks', () => {
   })
 
   test('when the ship cannot say who a change reaches, the form says so and Save asks first', async ({ page }) => {
-    await page.route('**/api/admin/would/**', r => r.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'cannot-tell', message: 'The ship could not say who this changes.' }) }))
+    await page.route('**/api/admin/would', r => r.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'cannot-tell', message: 'The ship could not say who this changes.' }) }))
     const sent = spy(page)
     const dlg = await open(page)
     await dlg.getByLabel('Studio', { exact: true }).fill('Elsewhere')

@@ -6,37 +6,25 @@ import { adm } from './common'
 // way is never read as "nothing changes".
 export type Side = { count: number; titles: { ref: string; title: string }[] }
 type Row = { gain: Side; lose: Side }
-export type Answer = { covers: string; profiles: Record<string, Row>; ships: Record<string, Row> }
+export type Answer = { covers: string; profiles: Record<string, Row>; ships: Record<string, Row>; order?: ('edit' | 'tags')[] }
 export type Ask = { state: 'idle' } | { state: 'loading' } | { state: 'failed'; message: string } | { state: 'done'; answer: Answer }
 export type Question = { path: string; body: unknown }
 
-const join = (a: Side, b: Side): Side => {
-  const seen = new Set(a.titles.map(t => t.ref))
-  const both = b.titles.filter(t => seen.has(t.ref)).length
-  return { count: a.count + b.count - both, titles: [...a.titles, ...b.titles.filter(t => !seen.has(t.ref))].slice(0, 20) }
-}
-const merge = (a: Answer, b: Answer): Answer => {
-  const one = (x: Record<string, Row>, y: Record<string, Row>) => {
-    const out = { ...x }
-    for (const [k, v] of Object.entries(y)) out[k] = out[k] ? { gain: join(out[k].gain, v.gain), lose: join(out[k].lose, v.lose) } : v
-    return out
-  }
-  return { covers: a.covers, profiles: one(a.profiles, b.profiles), ships: one(a.ships, b.ships) }
-}
-
-// Asks after a pause, once for each question, and again when one changes. No question is idle.
-export function useWould(qs: Question[]) {
+// Asks after a pause, once for each question, and again when it changes. No question is idle.
+// The edit and the tags of one save are in one question, because together they can open a title that
+// neither opens alone.
+export function useWould(q: Question | null) {
   const [ask, setAsk] = useState<Ask>({ state: 'idle' })
   const [names, setNames] = useState<Record<string, string>>({})
   useEffect(() => { adm<{ id: string; name: string }[]>('/profiles').then(p => setNames(Object.fromEntries(p.map(x => [x.id, x.name]))), () => {}) }, [])
-  const key = JSON.stringify(qs)
+  const key = JSON.stringify(q)
   useEffect(() => {
-    if (!qs.length) { setAsk({ state: 'idle' }); return }
+    if (!q) { setAsk({ state: 'idle' }); return }
     setAsk({ state: 'loading' })
     let live = true
     const t = setTimeout(() => {
-      Promise.all(qs.map(q => adm<Answer>(q.path, 'POST', q.body))).then(
-        r => live && setAsk({ state: 'done', answer: r.reduce(merge) }),
+      adm<Answer>(q.path, 'POST', q.body).then(
+        r => live && setAsk({ state: 'done', answer: r }),
         e => live && setAsk({ state: 'failed', message: (e as Error).message }))
     }, 400)
     return () => { live = false; clearTimeout(t) }

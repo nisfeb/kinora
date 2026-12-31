@@ -149,6 +149,17 @@ export function makeAdmin(S) {
     for (const [s, sh] of shares) out.set('ships/' + s, new Set(visibleTo(sh.limits).map(i => i.ref)))
     return out
   }
+  // the checks of the gateway for the titles and the tags of a tag request
+  const tagPlan = (body) => {
+    const b = obj(body)
+    const refs = list(b.refs, 'refs', 5000, r => typeof r === 'string')
+    const add = b.add === undefined ? [] : list(b.add, 'add', 50, t => typeof t === 'string' && t.length > 0 && t.length <= 100)
+    const del = b.del === undefined ? [] : list(b.del, 'del', 50, t => typeof t === 'string' && t.length > 0 && t.length <= 100)
+    if (!refs.length || !(add.length || del.length)) throw bad('Name the titles and the tags.')
+    for (const r of refs) if (!r.startsWith('~fed:') || !IID.test(r.slice(5))) throw err(404, 'missing', 'One of the titles is not ours.')
+    const its = refs.filter(r => items.get(r.slice(5)) && !items.get(r.slice(5)).from).map(r => items.get(r.slice(5)))
+    return { refs, add, del, its, missing: refs.filter(r => !its.some(it => `~fed:${it.id}` === r)) }
+  }
   const would = (ids, change) => {
     const keep = ids.map(id => [id, clone(items.get(id)), edits.has(id) ? clone(edits.get(id)) : undefined, scan0.has(id)])
     const was = sees()
@@ -252,26 +263,26 @@ export function makeAdmin(S) {
       S.emit('library')
       return { ok: true }
     }
-    if (is('POST', /^\/would\/items\/([^/]+)$/)) {
-      const it = mine(m[1])
-      const e = parseEdit(obj(body), it)
-      return would([it.id], () => applyEdit(it, e))
-    }
-    if (is('POST', /^\/tags$/) || is('POST', /^\/would\/tags$/)) {
-      const ask = m.input.startsWith('/would')
+    if (is('POST', /^\/would$/)) {
       const b = obj(body)
-      const refs = list(b.refs, 'refs', 5000, r => typeof r === 'string')
-      const add = b.add === undefined ? [] : list(b.add, 'add', 50, t => typeof t === 'string' && t.length > 0 && t.length <= 100)
-      const del = b.del === undefined ? [] : list(b.del, 'del', 50, t => typeof t === 'string' && t.length > 0 && t.length <= 100)
-      if (!refs.length || !(add.length || del.length)) throw bad('Name the titles and the tags.')
-      for (const r of refs) if (!r.startsWith('~fed:') || !IID.test(r.slice(5))) throw err(404, 'missing', 'One of the titles is not ours.')
-      const its = refs.filter(r => items.get(r.slice(5)) && !items.get(r.slice(5)).from).map(r => items.get(r.slice(5)))
-      const missing = refs.filter(r => !its.some(it => `~fed:${it.id}` === r))
-      const tag = () => { for (const it of its) tagIt(it, add, del) }
-      if (ask) return would(its.map(i => i.id), tag)
+      const it = b.edit === undefined ? null : mine(b.iid)
+      const e = it && parseEdit(obj(b.edit), it)
+      const t = b.tags === undefined ? null : tagPlan(b.tags)
+      if (!it && !t) throw bad('Name a change.')
+      const doEdit = () => applyEdit(it, e), doTags = () => { for (const i of t.its) tagIt(i, t.add, t.del) }
+      const ids = [...(it ? [it.id] : []), ...(t ? t.its.map(i => i.id) : [])]
+      const out = would(ids, () => { if (it) doEdit(); if (t) doTags() })
+      if (it && t) {
+        const n = r => Object.values({ ...r.profiles, ...r.ships }).reduce((x, v) => x + v.gain.count, 0)
+        out.order = n(would(ids, doTags)) < n(would(ids, doEdit)) ? ['tags', 'edit'] : ['edit', 'tags']
+      }
+      return out
+    }
+    if (is('POST', /^\/tags$/)) {
+      const { refs, add, del, its, missing } = tagPlan(body)
       // a tag named Jammed is how a test makes the ship refuse the second poke of 200
       if (add.includes('Jammed')) return { changed: refs.slice(0, 200), unchanged: refs.slice(200), unknown: [], missing: [], error: 'The ship did not accept that change.', ...(refs.length <= 200 && { changed: [], unchanged: refs }) }
-      tag()
+      for (const it of its) tagIt(it, add, del)
       S.emit('library')
       return { changed: refs.filter(r => !missing.includes(r)), unchanged: [], unknown: [], missing, error: null }
     }

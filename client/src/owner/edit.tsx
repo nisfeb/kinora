@@ -5,7 +5,7 @@ import { Card, Detail, forget } from '../api'
 import { Icon, toast } from '../ui'
 import { adm, Busy, Confirm, enc, Fail, Field, Modal, useAct } from './common'
 import { words } from './limits'
-import { guard, Question, useWould, Would } from './would'
+import { guard, useWould, Would } from './would'
 
 // The item as the agent keeps it: what the scan found, and what the owner changed. Null is not changed.
 type Person = { name: string; role: string; job: string }
@@ -142,15 +142,23 @@ function Form({ d, got, onClose }: { d: Detail; got: Loaded; onClose: () => void
   const add = tags.filter(t => !ed.tags.includes(t)), del = ed.tags.filter(t => !tags.includes(t))
   const first = FIELDS.find(f => problem(f))
   const b = body()
-  const qs: Question[] = []
-  if (!first && Object.keys(b).length) qs.push({ path: '/would/items/' + enc(d.id), body: b })
-  if (add.length || del.length) qs.push({ path: '/would/tags', body: { refs: [d.ref], add, del } })
-  const { ask, names } = useWould(qs)
+  const fields = !first && Object.keys(b).length > 0, tagged = add.length > 0 || del.length > 0
+  const { ask, names } = useWould(fields || tagged ? { path: '/would', body: { ...(fields && { iid: d.id, edit: b }), ...(tagged && { tags: { refs: [d.ref], add, del } }) } } : null)
   const gate = guard(ask, names)
+  // The ship says which poke opens fewer titles, and that one goes first. If the second is refused, the
+  // first has been saved and nobody has seen more than the answer said.
   const send = () => run(async () => {
-    if (Object.keys(b).length) await adm('/items/' + enc(d.id), 'PUT', b)
-    if (add.length || del.length) {
-      try { await adm('/tags', 'POST', { refs: [d.ref], add, del }) } catch (e) { forget(); throw new Error('Your other changes were saved. The tags were not: ' + (e as Error).message) }
+    const parts: Record<string, () => Promise<unknown>> = {
+      edit: () => adm('/items/' + enc(d.id), 'PUT', b),
+      tags: () => adm('/tags', 'POST', { refs: [d.ref], add, del }),
+    }
+    const order = (ask.state === 'done' && ask.answer.order) || ['edit', 'tags']
+    const todo = order.filter(k => (k === 'edit' ? Object.keys(b).length > 0 : add.length > 0 || del.length > 0))
+    for (const [i, k] of todo.entries()) {
+      try { await parts[k]() } catch (e) {
+        if (i) forget()
+        throw new Error((i ? `The ${todo[0] === 'edit' ? 'field changes' : 'tags'} were saved. The ${k === 'edit' ? 'field changes were' : 'tags were'} not: ` : '') + (e as Error).message)
+      }
     }
     forget(); onClose(); toast('Saved')
   })
@@ -226,7 +234,7 @@ export function BulkTags({ cards, onClose, onDone }: { cards: Card[]; onClose: (
   const { busy, run, err } = useAct()
   const [a, r] = [words(add), words(del)]
   const refs = res ? res.unchanged : mine.map(c => c.ref)
-  const { ask, names } = useWould(refs.length && (a.length || r.length) ? [{ path: '/would/tags', body: { refs, add: a, del: r } }] : [])
+  const { ask, names } = useWould(refs.length && (a.length || r.length) ? { path: '/would', body: { tags: { refs, add: a, del: r } } } : null)
   const gate = guard(ask, names)
   const name = (ref: string) => cards.find(c => c.ref === ref)?.title ?? ref
   const send = () => run(async () => {

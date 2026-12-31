@@ -190,44 +190,80 @@ test('the ship being down changes nothing of a tag request, and says so', async 
   assert.deepEqual([r.body.changed, r.body.unchanged.length], [[], 1]);
 });
 
-// what the agent is asked, read back from the path
+// what the agent is asked, read back from the path: a list of actions
 const asked = (p) => JSON.parse(Buffer.from(p.slice('/would/'.length), 'hex').reverse().toString());
 const answer = (gain, lose = { count: 0, refs: [] }) => ({ profiles: { kid: { gain, lose } }, ships: {} });
+const would = (routes, body) => call(routes, 'POST', '/api/admin/would', { body });
 
 test('the question who sees more goes to the agent, with the same checks as the write, and names the titles', async () => {
   const { ctx, routes } = setup({ items: [item('m0000001', { title: 'Mine' })] });
   const seen = [];
   ctx.ship.scry = async (p) => { seen.push(p); return answer({ count: 1, refs: ['~fed:m0000001'] }); };
-  const r = await call(routes, 'POST', '/api/admin/would/items/m0000001', { body: { rating: 'PG' } });
+  const r = await would(routes, { iid: 'm0000001', edit: { rating: 'PG' } });
   assert.equal(r.need, 'owner');
-  assert.deepEqual(asked(seen[0]), { edit: { iid: 'm0000001', edit: { rating: 'PG' } } });
+  assert.deepEqual(asked(seen[0]), [{ edit: { iid: 'm0000001', edit: { rating: 'PG' } } }]);
   assert.deepEqual(r.body, { covers: 'ours', ships: {}, profiles: { kid: { gain: { count: 1, titles: [{ ref: '~fed:m0000001', title: 'Mine' }] }, lose: { count: 0, titles: [] } } } });
-  for (const [u, body] of [['m0000001', { year: 10 }], ['m0000009', { year: 1999 }], ['m0000001', { aired: [''] }]]) {
-    assert.ok([400, 404].includes((await call(routes, 'POST', '/api/admin/would/items/' + u, { body })).status), u);
+  for (const body of [{ iid: 'm0000001', edit: { year: 10 } }, { iid: 'm0000009', edit: { year: 1999 } }, { iid: 'm0000001', edit: { aired: [''] } }, {}, { tags: { refs: ['~fed:m0000001'] } }]) {
+    assert.ok([400, 404].includes((await would(routes, body)).status), JSON.stringify(body));
   }
   assert.equal(seen.length, 1, 'a request that is not valid is not asked');
   assert.equal(ctx.pokes.length, 0, 'asking changes nothing');
 });
 
-test('a tag request is asked in parts and the answers are added', async () => {
-  const items = Array.from({ length: 100 }, (_, i) => item('m' + String(i).padStart(7, '0'), { title: 'T' + i }));
+test('the fields and the tags of one save reach the agent as one question, in order', async () => {
+  const { ctx, routes } = setup();
+  const seen = [];
+  ctx.ship.scry = async (p) => { seen.push(asked(p)); return answer({ count: 0, refs: [] }); };
+  const r = await would(routes, { iid: 'm0000001', edit: { rating: 'PG' }, tags: { refs: ['~fed:m0000001'], del: ['adult'] } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(seen[0], [{ edit: { iid: 'm0000001', edit: { rating: 'PG' } } }, { tag: { iids: ['m0000001'], add: [], del: ['adult'] } }]);
+  assert.equal(seen.filter((x) => x.length === 2).length, 1, 'only one question holds both');
+});
+
+test('the part that opens fewer titles is saved first', async () => {
+  const { ctx, routes } = setup();
+  const asks = async (gainOf) => {
+    ctx.ship.scry = async (p) => { const a = asked(p); return answer({ count: gainOf(a), refs: [] }); };
+    return (await would(routes, { iid: 'm0000001', edit: { rating: 'PG' }, tags: { refs: ['~fed:m0000001'], del: ['adult'] } })).body.order;
+  };
+  // each alone opens nothing, or the edit alone opens one: the tags go first
+  assert.deepEqual(await asks((a) => (a.length === 1 && a[0].edit ? 1 : 0)), ['tags', 'edit']);
+  assert.deepEqual(await asks((a) => (a.length === 1 && a[0].tag ? 1 : 0)), ['edit', 'tags']);
+});
+
+test('tags that cannot affect each other are asked in parts, and a family is never split', async () => {
+  const items = [
+    ...Array.from({ length: 380 }, (_, i) => item('m' + String(i).padStart(7, '0'), { title: 'T' + i })),
+    item('show0001', { kind: 'show' }), item('seas0001', { kind: 'season', parent: 'show0001' }), item('epis0001', { kind: 'episode', parent: 'seas0001' }),
+  ];
   const { ctx, routes } = setup({ items });
   const seen = [];
-  ctx.ship.scry = async (p) => { seen.push(asked(p).tag.iids); return answer({ count: seen.at(-1).length, refs: seen.at(-1).slice(0, 20).map((x) => '~fed:' + x) }); };
-  const refs = items.map((i) => '~fed:' + i.id);
-  const r = await call(routes, 'POST', '/api/admin/would/tags', { body: { refs, add: ['Heist'] } });
-  assert.deepEqual(seen.map((x) => x.length), [40, 40, 20]);
-  assert.equal(r.body.profiles.kid.gain.count, 100);
-  assert.equal(r.body.profiles.kid.gain.titles.length, 20, 'twenty are named');
-  assert.equal((await call(routes, 'POST', '/api/admin/would/tags', { body: { refs: [...refs, '~pel:m0000001'], add: ['x'] } })).status, 404);
+  ctx.ship.scry = async (p) => { const a = asked(p); seen.push(a); return answer({ count: a[0].tag.iids.length, refs: [] }); };
+  // the members of the family are far apart in the selection
+  const refs = [items[380], ...items.slice(0, 380), items[381], items[382]].map((i) => '~fed:' + i.id);
+  const r = await would(routes, { tags: { refs, add: ['Heist'] } });
+  assert.equal(r.status, 200, r.message);
+  assert.ok(seen.length > 1, 'it did not fit in one path');
+  const fam = seen.filter((a) => a[0].tag.iids.some((x) => ['show0001', 'seas0001', 'epis0001'].includes(x)));
+  assert.equal(fam.length, 1, 'the show, its season and its episode are in one question');
+  assert.deepEqual(fam[0][0].tag.iids.filter((x) => /^(show|seas|epis)/.test(x)).sort(), ['epis0001', 'seas0001', 'show0001']);
+  assert.equal(seen.flatMap((a) => a[0].tag.iids).length, 383, 'every title once');
+  assert.equal(r.body.profiles.kid.gain.count, 383);
+  assert.equal((await would(routes, { tags: { refs: [...refs, '~pel:m0000001'], add: ['x'] } })).status, 404);
+});
+test('a family that does not fit in a path, and too many titles, cannot be told', async () => {
+  const items = [item('show0001', { kind: 'show' }), ...Array.from({ length: 400 }, (_, i) => item('e' + String(i).padStart(7, '0'), { kind: 'episode', parent: 'show0001' }))];
+  const { ctx, routes } = setup({ items });
+  ctx.ship.scry = async () => answer({ count: 0, refs: [] });
+  const one = (list) => would(routes, { tags: { refs: list.map((i) => '~fed:' + i.id), add: ['x'] } });
+  assert.equal((await one(items)).error, 'too-big');
   const big = Array.from({ length: 401 }, (_, i) => item('n' + String(i).padStart(7, '0')));
-  const w = setup({ items: big });
-  assert.equal((await call(w.routes, 'POST', '/api/admin/would/tags', { body: { refs: big.map((i) => '~fed:' + i.id), add: ['x'] } })).error, 'too-big');
+  assert.equal((await would(setup({ items: big }).routes, { tags: { refs: big.map((i) => '~fed:' + i.id), add: ['x'] } })).error, 'too-big');
 });
 
 test('when the ship cannot say, it says so and does not answer nothing changes', async () => {
   const { ctx, routes } = setup();
-  const ask = (body = { rating: 'G' }) => call(routes, 'POST', '/api/admin/would/items/m0000001', { body });
+  const ask = (edit = { rating: 'G' }) => would(routes, { iid: 'm0000001', edit });
   ctx.ship.scry = async () => { throw Object.assign(new Error('x'), { status: 404 }); };
   assert.deepEqual([(await ask()).status, (await ask()).error], [502, 'cannot-tell']);
   ctx.ship.scry = async () => { throw Object.assign(new Error('x'), { name: 'Unavailable' }); };

@@ -77,8 +77,7 @@ export const wouldShape = (r, byRef) => {
 };
 
 const CHUNK = 200;
-// A scry path is short. A tag request is asked in parts of 40 titles, and a path may not be longer than this.
-const WOULD_CHUNK = 40;
+// A scry path may not be longer than this. The path is the hex of the JSON, so the JSON may be half of it.
 const WOULD_PATH = 7000;
 
 export function edit(ctx) {
@@ -149,41 +148,70 @@ export function edit(ctx) {
     return out;
   };
 
-  // Who would see more or less after this change, asked of the agent, which runs the real poke on a copy
-  // of its state. The answer is for our own titles. Nothing is stored. A tag request is asked in parts,
-  // so a title and the titles below it that are tagged in different parts may be counted twice.
-  const ask = async (action) => {
-    const path = `/would/${Buffer.from(JSON.stringify(action)).reverse().toString('hex')}`;
+  // Who would see more or less after these changes, asked of the agent, which runs the real pokes one
+  // after the other on a copy of its state and compares once. The answer is for our own titles. Nothing
+  // is stored. Changes that can affect each other go in one question: a title and every selected title
+  // above or below it. A family that does not fit in a path, or too many titles, is "too-big".
+  const ask = async (actions) => {
+    const path = `/would/${Buffer.from(JSON.stringify(actions)).reverse().toString('hex')}`;
     if (path.length > WOULD_PATH) throw fail(400, 'too-big', 'This change is too long to check.');
     const r = await ctx.ship.scry(path).catch((e) => { if (e?.status === 404) throw fail(502, 'cannot-tell', 'The ship could not say who this changes.'); throw e; });
     if (r?.error) throw fail(409, 'refused', 'The ship would not accept that change.');
     return r;
   };
-  const names = async (r) => wouldShape(r, (await ix()).byRef);
-  const wouldEdit = async ({ params, body }) => {
-    const it = await mine(params.iid);
-    return names(await ask({ edit: { iid: params.iid, edit: parseEdit(obj(body), it) } }));
-  };
-  const wouldTags = async ({ body }) => {
-    const { add, del, todo } = await plan(body);
-    if (todo.length > 400) throw fail(400, 'too-big', 'Too many titles to check.');
-    const sum = { profiles: {}, ships: {} };
-    const join = (a, b) => ({ count: a.count + b.count, refs: [...a.refs, ...b.refs].slice(0, 20) });
-    for (let i = 0; i < todo.length; i += WOULD_CHUNK) {
-      const r = await ask({ tag: { iids: todo.slice(i, i + WOULD_CHUNK).map((x) => x.slice(self().length + 1)), add, del } });
+  const join = (a, b) => ({ count: a.count + b.count, refs: [...a.refs, ...b.refs].slice(0, 20) });
+  const sum = (rs) => {
+    const out = { profiles: {}, ships: {} };
+    for (const r of rs) {
       for (const k of ['profiles', 'ships']) {
         for (const [who, v] of Object.entries(r[k])) {
-          const o = sum[k][who] ??= { gain: { count: 0, refs: [] }, lose: { count: 0, refs: [] } };
+          const o = out[k][who] ??= { gain: { count: 0, refs: [] }, lose: { count: 0, refs: [] } };
           o.gain = join(o.gain, v.gain);
           o.lose = join(o.lose, v.lose);
         }
       }
     }
-    return names(sum);
+    return out;
+  };
+  const gains = (r) => Object.values({ ...r.profiles, ...Object.fromEntries(Object.entries(r.ships).map(([k, v]) => ['s' + k, v])) }).reduce((n, v) => n + v.gain.count, 0);
+  // The titles that share a top: the only ones whose answers can depend on each other.
+  const families = (refs, byRef) => {
+    const top = (r) => { const seen = new Set(); while (byRef.get(r)?.parent && !seen.has(r)) { seen.add(r); r = byRef.get(r).parent; } return r; };
+    const fam = new Map();
+    for (const r of refs) { const t = top(r); (fam.get(t) ?? fam.set(t, []).get(t)).push(r.slice(self().length + 1)); }
+    return [...fam.values()];
+  };
+  const wouldBoth = async ({ body }) => {
+    const b = obj(body);
+    const edit = b.edit === undefined ? null : { edit: { iid: b.iid, edit: parseEdit(obj(b.edit), await mine(b.iid)) } };
+    const tag = b.tags === undefined ? null : await plan(b.tags);
+    if (!edit && !tag) throw bad('Name a change.');
+    if (tag && tag.todo.length > 400) throw fail(400, 'too-big', 'Too many titles to check.');
+    const byRef = (await ix()).byRef;
+    // with an edit the tags go in the same question, so the edit and the tags may touch the same family
+    let parts = [];
+    if (tag) {
+      const mk = (iids) => ({ tag: { iids, add: tag.add, del: tag.del } });
+      const fams = edit ? [tag.todo.map((r) => r.slice(self().length + 1))] : families(tag.todo, byRef);
+      let cur = [];
+      for (const f of fams) {
+        const next = [...cur, ...f];
+        if (cur.length && JSON.stringify(mk(next)).length * 2 > WOULD_PATH - 100) { parts.push(cur); cur = [...f]; } else cur = next;
+      }
+      if (cur.length) parts.push(cur);
+      parts = parts.map(mk);
+    }
+    const tagsOnly = async () => sum(await Promise.all(parts.map((p) => ask([p]))));
+    const whole = !edit ? await tagsOnly() : sum(await Promise.all((parts.length ? parts : [null]).map((p) => ask(p ? [edit, p] : [edit]))));
+    const out = wouldShape(whole, byRef);
+    // Saving is one poke for the fields and one for the tags. The one that opens fewer titles goes first,
+    // so a title is not open in between, nor left open if the second poke is refused.
+    if (edit && tag) out.order = gains(await tagsOnly()) < gains(await ask([edit])) ? ['tags', 'edit'] : ['edit', 'tags'];
+    return out;
   };
 
   const r = (m, p, f) => [m, `/api/admin${p}`, 'owner', guard(f)];
-  return [r('GET', '/items/:iid', getItem), r('PUT', '/items/:iid', editItem), r('POST', '/tags', tags), r('POST', '/would/items/:iid', wouldEdit), r('POST', '/would/tags', wouldTags)];
+  return [r('GET', '/items/:iid', getItem), r('PUT', '/items/:iid', editItem), r('POST', '/tags', tags), r('POST', '/would', wouldBoth)];
 }
 
 export default edit;
