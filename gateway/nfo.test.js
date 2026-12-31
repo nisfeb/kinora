@@ -89,6 +89,8 @@ test('a certificate with several parts keeps the strictest one, and an unknown p
   assert.equal(rated('United States:PG | Germany:FSK 16'), 'FSK 16');
   assert.equal(rated('US:R'), 'R');
   for (const s of ['US:R:G', 'US:R / G / nonsense', 'nonsense|G', `PG${' '.repeat(30)}x`, 'Rated Banana for strong language']) assert.equal(ageOf(rated(s)), null, s);
+  // unrated, and at least as strict as the strictest of the others
+  for (const [s, want] of [['NR / PG', 'NR / PG'], ['NR / PG / R', 'NR / R'], ['R/NR / PG', 'NR / R'], ['NR / NR / PG', 'NR / PG'], [`NR / PG${' '.repeat(20)}/ TV-MA`, 'NR / TV-MA'], ['NR', 'NR']]) assert.equal(rated(s), want, s);
 });
 
 test('long Kodi text after a known rating keeps only the rating', () => {

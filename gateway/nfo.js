@@ -78,13 +78,17 @@ const one = (n, name, max = 300) => clip(n.kids.find((k) => k.name === name)?.te
 const many = (n, name, max, cap) =>
   n.kids.filter((k) => k.name === name).map((k) => clip(k.text, max)).filter(Boolean).slice(0, cap);
 
+// Unrated, and at least as strict as this one.
+export const nr = (rating) => (/^NR\b/.test(rating) ? rating : `NR / ${rating}`);
+
 // "US:R / UK:15" keeps the highest part, without its country. When one part is
-// unknown the whole is kept as it is, so that it stays unknown and nothing is let through.
+// unknown it stays unknown, so that nothing is let through, and at least as strict as the highest of the others.
 export function cert(s) {
   s = s.replace(/^rated\s+/i, '').trim();
   const lead = /^(\S{1,8})\s+for\s/i.exec(s)?.[1]; // "R for language": the words after the rating are only a reason
   if (lead && ageOf(lead) !== null) s = lead;
-  if (ageOf(s) === null) return ageOf(s.slice(0, 24)) === null ? s.slice(0, 24) : '?';
+  const known = s.split(/[/,;|]/).filter((p) => ageOf(p) !== null);
+  if (ageOf(s) === null) return known.length ? nr(cert(known.join('/'))) : ageOf(s.slice(0, 24)) === null ? s.slice(0, 24) : '?';
   const top = s.split(/[/,;|]/).reduce((a, b) => (ageOf(b) > ageOf(a) ? b : a));
   return top.split(':').pop().trim().replace(/^rated\s+/i, '').slice(0, 24);
 }

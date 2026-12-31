@@ -57,12 +57,12 @@ async function sequence(seed, t) {
   };
   const remove = (rel) => { rmSync(join(root, rel)); rmSync(join(root, nfo(rel)), { force: true }); files.delete(rel); uid.delete(rel); };
   // a file that goes to another name, and is another title there when to is of one
-  const unsure = new Set(); // files that came with another time: a title that they may be, and not surely
+  const unsure = new Map(); // files that came with another time: a title that they may be, and not surely. With the age of what they were.
   const shift = (rel, to, title) => {
     mkdirSync(dirname(join(root, to)), { recursive: true });
     renameSync(join(root, rel), join(root, to));
     if (title) { rmSync(join(root, nfo(rel)), { force: true }); note(to, title); } else if (existsSync(join(root, nfo(rel)))) renameSync(join(root, nfo(rel)), join(root, nfo(to)));
-    if (title && chance(0.4)) { utimesSync(join(root, to), 1e6 + int(1e6), 1e6 + int(1e6)); unsure.add(uid.get(rel)); hidden.delete(uid.get(rel)); } // not surely the same file
+    if (title && chance(0.4)) { utimesSync(join(root, to), 1e6 + int(1e6), 1e6 + int(1e6)); unsure.set(uid.get(rel), Math.max(-1, ...(links().get(rel) ?? []).map(least))); hidden.delete(uid.get(rel)); } // not surely the same file
     files.set(to, title ?? files.get(rel));
     files.delete(rel);
     uid.set(to, uid.get(rel));
@@ -87,7 +87,16 @@ async function sequence(seed, t) {
     for (let i = view.get(id); i; i = view.get(i.parent)) { line.push(i); if (!i.parent) break; }
     if (!line.length || line.at(-1).parent || line.some((i) => i.labels.includes(who.block))) return false;
     const rating = line.find((i) => i.rating)?.rating;
-    return who.age == null || (!!rating && (ageOf(rating) ?? 99) <= who.age);
+    return who.age == null || (who.unrated ? least(id) <= who.age : !!rating && (ageOf(rating) ?? 99) <= who.age);
+  };
+  // As the desk reads it: the highest age of the parts that are known, up to the first item of which all are. -1: none is.
+  const least = (id) => {
+    let age = -1;
+    for (let i = view.get(id); i; i = view.get(i.parent)) {
+      if (i.rating) age = Math.max(age, ...i.rating.split('/').map((r) => ageOf(r.trim()) ?? -1));
+      if (i.rating && ageOf(i.rating) !== null) break;
+    }
+    return age;
   };
 
   // ---- the scanner
@@ -139,12 +148,12 @@ async function sequence(seed, t) {
       const x = titles.get(is), item = view.get(i);
       if (!item) continue;
       for (const l of [...x.nfo.labels, ...(x.edited ? ['adult'] : [])]) check(!sees(i, { block: l }), `${is} (${i}) is seen in spite of ${l}`, x.edited);
-      if (x.edited || x.nfo.rating) check(!sees(i, { age: 13 }), `${is} (${i}) is seen by a child`, x.edited);
+      if (x.edited || x.nfo.rating) for (const unrated of [false, true]) check(!sees(i, { age: 13, unrated }), `${is} (${i}) is seen by a child${unrated ? ' who may see what has no rating' : ''}`, x.edited);
     }
     // What the owner hid stays hidden when its file is renamed, moved or regrouped, unless it joins a title that anyone saw.
     for (const [rel, ids] of now) if (hidden.has(uid.get(rel)) && !unsure.has(uid.get(rel))) for (const i of ids) check(!view.has(i) || seen.has(i) || !sees(i, { block: 'adult' }), `${rel} was hidden and ${i} is seen`, true);
-    // An unrated title that is not surely the old one has no rating from it: a child must not see it.
-    for (const [rel, ids] of now) if (unsure.has(uid.get(rel)) && !hidden.has(uid.get(rel))) for (const i of ids) { const x = titles.get(was.get(rel)); if ([...now.values()].flat().filter((j) => j === i).length === 1 && x && !ever.has(i) && !x.edited && !x.nfo.rating && !x.nfo.labels.length && view.has(i)) check(!view.get(i).rating, `${rel} has no rating and is not surely a title that had ${view.get(i).rating}`, true); }
+    // An unrated title that is not surely the old one stays unrated, and is no milder than it: "NR / R".
+    for (const [rel, ids] of now) if (unsure.has(uid.get(rel)) && !hidden.has(uid.get(rel))) for (const i of ids) { const x = titles.get(was.get(rel)); if ([...now.values()].flat().filter((j) => j === i).length === 1 && x && !ever.has(i) && !x.edited && !x.nfo.rating && !x.nfo.labels.length && view.has(i)) check(!view.get(i).rating || (/^NR \/ /.test(view.get(i).rating) && least(i) >= unsure.get(uid.get(rel))), `${rel} has no rating and is not surely a title of ${unsure.get(uid.get(rel))} years, and has ${view.get(i).rating}`, true); }
     for (const i of view.keys()) if (sees(i, { block: 'adult' })) seen.add(i);
     before = now;
   };
