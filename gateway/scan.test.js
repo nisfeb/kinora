@@ -37,7 +37,7 @@ function setup(kind = 'movie', opts = {}) {
       a.set.forEach((i) => s.items.set(i.id, i));
       a.del.forEach((i) => s.items.delete(i));
     },
-    probe: opts.probe ?? (async (p) => (s.probed.push(p), info())),
+    probe: 'probe' in opts ? opts.probe : async (p) => (s.probed.push(p), info()),
     keyframes: opts.keyframes ?? (async () => [0, 6000]),
     ...(opts.limit ? { limit: opts.limit } : {}),
     ...(opts.fs ? { fs: opts.fs } : {}),
@@ -701,6 +701,24 @@ test('a probe that runs out of time is told to stop', async (t) => {
   const st = await s.scanner.scan('l');
   assert.ok(sig.aborted);
   assert.match(st.errors[0], /timed out/);
+});
+
+test('a film whose end is slow to read is still added', async (t) => {
+  const bin = mkdtempSync(join(tmpdir(), 'kinora-bin-'));
+  writeFileSync(join(bin, 'ffprobe'), `#!/bin/sh
+case "$*" in
+  *show_streams*) echo '{"format":{"format_name":"avi","duration":"7200"},"streams":[{"index":0,"codec_type":"video","codec_name":"mpeg4","width":640,"height":480,"avg_frame_rate":"24/1"}]}';;
+  *) exec sleep 20;;
+esac
+`, { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  const s = setup('movie', { limit: 1500, probe: undefined });
+  t.after(() => { process.env.PATH = path; rmSync(bin, { recursive: true }); return s.done(); });
+  s.put('Big Film (2001).avi');
+  const st = await s.scanner.scan('l');
+  assert.deepEqual(st.errors, []);
+  assert.equal(JSON.parse(s.db.prepare('SELECT info FROM files').get().info).duration, 7200000);
 });
 
 // ---------- music ----------

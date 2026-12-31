@@ -364,7 +364,7 @@ export class Scanner extends EventEmitter {
     this.#have = have;
     this.#fs = fs;
     this.#tmdb = tmdb;
-    this.#probe = probe ?? ((p, sig) => import('./media/probe.js').then((m) => m.probe(p, sig)));
+    this.#probe = probe ?? ((p, sig) => import('./media/probe.js').then((m) => m.probe(p, sig, this.#limit)));
     this.#keyframes = keyframes ?? ((p, i, sig) => import('./media/keyframes.js').then((m) => m.keyframes(p, i, sig)));
     this.#probes = probes;
     this.#limit = limit;
@@ -420,10 +420,10 @@ export class Scanner extends EventEmitter {
   }
 
   // f gets a signal that is aborted on the timeout, so a child process can be killed
-  #slow(f) {
+  #slow(f, limit = this.#limit) {
     let t;
     const ac = new AbortController();
-    const late = new Promise((_, rej) => (t = setTimeout(() => { ac.abort(); rej(new Error('timed out')); }, this.#limit).unref()));
+    const late = new Promise((_, rej) => (t = setTimeout(() => { ac.abort(); rej(new Error('timed out')); }, limit).unref()));
     return Promise.race([Promise.resolve().then(() => f(ac.signal)), late]).finally(() => clearTimeout(t));
   }
 
@@ -560,7 +560,7 @@ export class Scanner extends EventEmitter {
     const probeOne = async (f) => {
       let row;
       try {
-        const info = await this.#slow((ps) => this.#probe(f.abs, ps));
+        const info = await this.#slow((ps) => this.#probe(f.abs, ps), 3 * this.#limit); // the header, the end and, for sound, all of it: each has its own limit
         if (!info || typeof info !== 'object') throw new Error('no media info');
         if (lib.kind === 'music') {
           // moving pictures in a music file (the chapter pictures of an audiobook) are not shown: it plays as sound
