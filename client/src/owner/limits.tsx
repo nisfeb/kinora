@@ -96,7 +96,8 @@ export function LimitsForm({ value: v, onChange, libs, share }: { value: Limits;
           </div>
           <Field label="Streams at once" help="How many things they may watch at the same time. Empty means no limit.">
             <input type="number" min={1} max={100} step={1} inputMode="numeric" value={v.streams ?? ''} placeholder="No limit"
-              onInput={e => { const n = e.currentTarget.valueAsNumber; set({ streams: Number.isInteger(n) && n >= 1 && n <= 100 ? n : null }) }} />
+              // a number that is not allowed stays in the field, where the form refuses it
+              onInput={e => { if (e.currentTarget.validity.valid) set({ streams: e.currentTarget.value ? e.currentTarget.valueAsNumber : null }) }} />
           </Field>
           <div class="field">
             <span class="lab">Share ends</span>
