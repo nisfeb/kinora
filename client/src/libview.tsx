@@ -1,0 +1,60 @@
+import './libview.css'
+import { useState } from 'preact/hooks'
+import { Card, fmtRun, seed } from './api'
+import { go, href } from './route'
+import { Icon, Menu } from './ui'
+
+// How a library is shown: posters of three sizes, or a list. The choice is kept on this device.
+// Small is made so that three rows fit on a computer's screen (libview.css).
+export type View = 'small' | 'medium' | 'large' | 'list'
+const KEY = 'kinora.view'
+const VIEWS: { value: View; label: string }[] = [
+  { value: 'small', label: 'Small posters' }, { value: 'medium', label: 'Medium posters' }, { value: 'large', label: 'Large posters' }, { value: 'list', label: 'List' },
+]
+const read = (): View => VIEWS.find(v => v.value === localStorage.getItem(KEY))?.value ?? 'small'
+// every grid follows it, so search and the playlists match the library
+const apply = (v: View) => { document.documentElement.dataset.view = v }
+apply(read())
+
+export function useView() {
+  const [view, set] = useState(read)
+  return [view, (v: View) => { localStorage.setItem(KEY, v); apply(v); set(v) }] as const
+}
+export const ViewMenu = ({ view, onPick }: { view: View; onPick: (v: View) => void }) =>
+  <Menu label="View" text={'View: ' + VIEWS.find(v => v.value === view)!.label.split(' ')[0]} value={view} options={VIEWS} onPick={onPick} />
+
+const day = (ms?: number) => ms ? new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : ''
+const CELL: Record<string, (c: Card) => string> = {
+  year: c => c.year ? String(c.year) : '', rating: c => c.rating ?? '', duration: c => c.duration ? fmtRun(c.duration) : '', added: c => day(c.added),
+}
+
+export function ListView({ items, sorts, sort, dir, onSort }: {
+  items: Card[]; sorts: { value: string; label: string }[]; sort: string; dir: string; onSort: (sort: string, dir: string) => void
+}) {
+  const cols = ['title', 'year', 'rating', 'duration', 'added'].flatMap(k => sorts.find(s => s.value === k) ?? [])
+  return (
+    <table class="list">
+      <thead><tr>{cols.map(({ value: k, label }) => (
+        <th key={k} class={'c-' + k} scope="col" aria-sort={sort === k ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+          <button type="button" onClick={() => onSort(k, sort === k ? (dir === 'asc' ? 'desc' : 'asc') : '')}>
+            {k === 'added' ? 'Added' : label}{sort === k && <Icon n={dir === 'asc' ? 'up' : 'down'} />}
+          </button>
+        </th>
+      ))}</tr></thead>
+      <tbody>{items.map(c => {
+        const open = () => seed('/api/items/' + c.ref, c)
+        return (
+          <tr key={c.ref} onClick={e => { if (!(e.target as Element).closest('a')) { open(); go(href('i', c.ref)) } }}>
+            {cols.map(({ value: k }) => k === 'title'
+              ? <td key={k}><a href={href('i', c.ref)} data-fk={c.ref} onClick={open}>
+                  <b>{c.title}</b>{c.from && <small>{c.from}</small>}
+                  {c.watch?.done && <span class="done in" title="Watched"><Icon n="check" /></span>}
+                  {!!c.unwatched && !c.watch?.done && <small>{c.unwatched} unwatched</small>}
+                </a></td>
+              : <td key={k} class={'c-' + k}>{CELL[k](c)}</td>)}
+          </tr>
+        )
+      })}</tbody>
+    </table>
+  )
+}

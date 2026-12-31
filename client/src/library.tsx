@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { api, Card, Items, keep, Library, peek, useApi } from './api'
 import { useRestore } from './focus'
+import { ListView, useView, ViewMenu } from './libview'
 import { go } from './route'
 import { TrackList } from './musicui'
 import { CardView, Icon, Menu } from './ui'
@@ -38,6 +39,7 @@ export function LibraryPage({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   // The later pages are kept with the cached ones, so Back finds the title it left.
   const held = base + '&more', more = peek<Card[]>(held) ?? NONE
   const [, tick] = useState(0)
+  const [view, setView] = useView()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const now = useRef(base)
@@ -89,7 +91,7 @@ export function LibraryPage({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   useRestore(!!first.data)
 
   return (
-    <section class="page">
+    <section class="page library">
       <div class="head">
         <h1>{ref0 ? lib?.name || '\u00a0' : 'All titles'}</h1>
         {first.data && <span class="muted">{total} {(music ? UNIT[kind] : ['title', 'titles'])[total === 1 ? 0 : 1]}</span>}
@@ -99,6 +101,7 @@ export function LibraryPage({ ref0, q }: { ref0: string; q: URLSearchParams }) {
         <Menu label="Sort by" text={'Sort: ' + sorts.find(s => s.value === sort)?.label} value={sort} options={sorts}
           onPick={v => nav({ sort: v, dir: '' })} />
         <button class="btn" aria-label={dir === 'asc' ? 'Ascending' : 'Descending'} title="Change order" onClick={() => nav({ dir: dir === 'asc' ? 'desc' : 'asc' })}>{ORDER[sort][dir === 'asc' ? 0 : 1]}</button>
+        {kind !== 'track' && <ViewMenu view={view} onPick={setView} />}
         {!first.data && !first.error && <><span class="sk sk-pill" /><span class="sk sk-pill" /><span class="sk sk-pill" /></>}
         {genres.length > 0 && <Menu label="Genre" text={genre || 'All genres'} value={genre}
           options={[{ value: '', label: 'All genres' }, ...genres.map(g => ({ value: g, label: g }))]} onPick={v => nav({ genre: v })} />}
@@ -114,6 +117,7 @@ export function LibraryPage({ ref0, q }: { ref0: string; q: URLSearchParams }) {
         !first.data ? <div class="grid">{Array.from({ length: 18 }, (_, i) => <div key={i} class="sk sk-card" />)}</div> :
         !items.length ? <p class="lede">Nothing matches.</p> :
         kind === 'track' ? <TrackList items={items} /> :
+        view === 'list' ? <ListView items={items} sorts={sorts} sort={sort} dir={dir} onSort={(sort, dir) => nav({ sort, dir })} /> :
         <div class="grid">{items.map(c => <CardView key={c.ref} c={c} />)}</div>}
       {failed && <p class="lede">Could not load more. <button class="btn" onClick={() => setFailed(false)}>Try again</button></p>}
       <div ref={end} class="end" aria-hidden="true" />

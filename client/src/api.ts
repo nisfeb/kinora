@@ -8,7 +8,7 @@ export type Card = {
   kind: 'movie' | 'show' | 'season' | 'episode' | 'artist' | 'album' | 'track'
   title: string; year: number | null; rating: string | null; index: number | null
   genres: string[]; collections?: string[]; labels?: string[]; people: Person[]; tagline: string; summary: string; studio: string
-  duration: number; height: number; art: Art
+  duration: number; height: number; added?: number; art: Art
   watch: Watch | null; later: boolean; unwatched?: number
   show?: string | null; season?: number | null // episodes only
 }

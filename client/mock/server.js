@@ -221,7 +221,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
     const w = watch.get(c.ref) || null
     const out = {
       ref: c.ref, ship: c.ship, from: c.from, id: c.id, kind: c.kind, title: c.title, year: c.year, rating: c.rating, index: c.index,
-      genres: c.genres, people: c.people, tagline: c.tagline, summary: c.summary, studio: c.studio, duration: c.duration, height: c.height,
+      genres: c.genres, people: c.people, tagline: c.tagline, summary: c.summary, studio: c.studio, duration: c.duration, height: c.height, added: c.added,
       art: {}, watch: w && { pos: w.pos, duration: w.duration, done: w.done }, later: later.has(c.ref), labels: c.labels ?? [], collections: c.collections ?? [], sort: c.sort ?? c.title.toLowerCase(),
     }
     const tag = 'a1b2c3d4'
