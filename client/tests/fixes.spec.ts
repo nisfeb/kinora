@@ -824,3 +824,22 @@ test('[U67] Home asks for the rooms once at load', async ({ page }) => {
   await page.waitForTimeout(1500)
   expect(n).toBe(1)
 })
+
+test.describe('[U53] the layout item', () => {
+  test('is in the profile menu of a browser', async ({ page }) => {
+    await owner(page)
+    await page.goto('/#/')
+    await page.locator('.who .trigger').click()
+    await expect(page.getByRole('menuitem', { name: /^TV layout/ })).toBeVisible()
+  })
+  test.describe('on a TV user agent', () => {
+    test.use({ userAgent: 'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 Chrome/94 TV Safari/537.36' })
+    test('is not in the menu', async ({ page }) => {
+      await owner(page)
+      await page.goto('/#/')
+      await page.locator('.who .trigger').click()
+      await expect(page.getByRole('menuitem', { name: 'Watchlist' })).toBeVisible()
+      await expect(page.getByRole('menuitem', { name: /^TV layout/ })).toHaveCount(0)
+    })
+  })
+})

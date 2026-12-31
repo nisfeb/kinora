@@ -9,10 +9,11 @@ export const getLayout = (): Layout => {
   const v = q.get('layout') || localStorage.getItem(KEY)
   return v === 'tv' || v === 'normal' ? v : 'auto'
 }
+export const tvAgent = () => /Tizen|Web0S|WebOS|SMART-TV|AppleTV|CrKey|AFTT|Android TV|BRAVIA/i.test(navigator.userAgent)
 export const isTv = () => {
   const l = getLayout()
   if (l !== 'auto') return l === 'tv'
-  return /Tizen|Web0S|WebOS|SMART-TV|AppleTV|CrKey|AFTT|Android TV|BRAVIA/i.test(navigator.userAgent) ||
+  return tvAgent() ||
     (innerWidth >= 1200 && matchMedia('(pointer: coarse) and (hover: none)').matches)
 }
 export const setLayout = (l: Layout) => { localStorage.setItem(KEY, l); applyLayout() }
