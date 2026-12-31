@@ -113,6 +113,20 @@ type Selection = ReturnType<typeof useSelection>
 
 export const SelectButton = ({ sel }: { sel: Selection }) => <button class="btn selbtn" aria-pressed={sel.on} onClick={sel.toggle}>Select</button>
 
+// Tags for the selected titles. The tools are their own chunk, like the folder tools. The dialog keeps the titles it was opened with.
+function TagTitles({ cards }: { cards: Card[] }) {
+  const [t, set] = useState<typeof import('./owner/edit') | null>(null)
+  const [open, setOpen] = useState<Card[] | null>(null)
+  const close = () => { setOpen(null); setTimeout(() => { const b = document.querySelector<HTMLElement>('[data-fk="tagtitles"]'); if (b) focusEl(b) }) }
+  if (!cards.length && !open) return null
+  return (
+    <>
+      <button class="btn" data-fk="tagtitles" onClick={() => import('./owner/edit').then(m => { set(m); setOpen(cards) }, () => toast('Could not load the tag tools. Try again.'))}>Tag</button>
+      {t && open && <t.BulkTags cards={open} onClose={close} onDone={close} />}
+    </>
+  )
+}
+
 // The count and the actions. It comes before the titles in the page, so Tab and a screen reader need not pass them all.
 export function SelectBar({ sel }: { sel: Selection }) {
   const box = useRef<HTMLDivElement>(null)
@@ -152,7 +166,7 @@ export function SelectBar({ sel }: { sel: Selection }) {
         <button class="btn" onClick={sel.clear}>Clear</button>
         <AddToFolder owner refs={cards.map(c => c.ref)} onResult={sel.filed}
           onClosed={() => { if (!cards.length) setTimeout(first) }} /> {/* its button goes with the last title, and the focus with it */}
-        {/* "Tag" goes here: a button that loads BulkTags from owner/edit.tsx and gives it `cards`. */}
+        <TagTitles cards={cards} />
         <button class="btn" onClick={leave}><Icon n="close" />Done</button>
       </div>
       <div class="selnotes" role="status">

@@ -30,6 +30,13 @@ test.describe('editing that sticks', () => {
     let dlg = await open(page)
     const found = await dlg.getByLabel('Title', { exact: true }).inputValue()
     await expect(dlg.getByRole('button', { name: /Use the found/ })).toHaveCount(0)
+    // "Found" is said only for a value that was found, and the hint is not run into it
+    await expect(dlg.locator('#ef-title-help')).toHaveText(/^Found\.\s*$/)
+    await expect(dlg.locator('#ef-summary-help')).toHaveText(/^Found\./)
+    const year = dlg.locator('#ef-year-help')
+    await expect(year).toHaveText('Found. Between 1800 and 2200. Empty shows no year.')
+    await expect(year.locator('.hint')).toHaveText('Between 1800 and 2200. Empty shows no year.')
+    await expect(dlg.locator('#ef-collections-help')).toHaveText(/^Nothing found\. Separated by commas\.$/)
     await dlg.getByLabel('Title', { exact: true }).fill('Marigold Lane')
     await dlg.getByLabel('Studio', { exact: true }).fill('My Studio')
     await save(dlg)
@@ -45,6 +52,27 @@ test.describe('editing that sticks', () => {
     dlg = await open(page)
     await expect(dlg.getByLabel('Title', { exact: true })).toHaveValue(found)
     await expect(dlg.getByLabel('Studio', { exact: true })).toHaveValue('My Studio')
+  })
+
+  test('an edit made right after another one keeps both', async ({ page }) => {
+    const sent = spy(page)
+    let dlg = await open(page)
+    await dlg.getByLabel('Studio', { exact: true }).fill('First Studio')
+    await save(dlg)
+    await expect(dlg).toHaveCount(0)
+    // the page behind has the new value, and the next form is opened at once, without leaving the page
+    await expect(page.locator('main')).toContainText('First Studio')
+    dlg = await open(page)
+    await expect(dlg.getByLabel('Studio', { exact: true })).toHaveValue('First Studio')
+    await dlg.getByLabel('Tagline', { exact: true }).fill('Second line')
+    await save(dlg)
+    await expect(dlg).toHaveCount(0)
+    expect(sent.map(x => x[2])).toEqual([{ studio: 'First Studio' }, { tagline: 'Second line' }])
+    dlg = await open(page)
+    await expect(dlg.getByLabel('Studio', { exact: true })).toHaveValue('First Studio')
+    await expect(dlg.getByLabel('Tagline', { exact: true })).toHaveValue('Second line')
+    const it = await (await page.request.get('/api/items/~fed:marigold')).json()
+    expect([it.studio, it.tagline]).toEqual(['First Studio', 'Second line'])
   })
 
   test('a rating is cleared only after a warning, and cancelling sends nothing', async ({ page }) => {
@@ -178,6 +206,54 @@ test.describe('editing that sticks', () => {
     expect(t).not.toContain('(in the group')
   })
 
+  // Save is pressed while the answer is on its way. The confirm that opens keeps its question.
+  const late = async (page: any, answer: unknown) => {
+    let release!: () => void
+    const held = new Promise<void>(r => { release = r })
+    await page.route('**/api/admin/would', async (r: any) => { await held; await r.fulfill({ json: answer }) })
+    return release
+  }
+  const none = { covers: 'all', profiles: {}, ships: {} }
+  const more = { covers: 'all', profiles: { kid: { gain: { count: 1, titles: [{ ref: '~fed:marigold', title: 'Marigold' }] }, lose: { count: 0, titles: [] } } }, ships: {} }
+
+  test('a confirm opened before the answer stays until it is answered, also when the answer says nothing changes', async ({ page }) => {
+    const release = await late(page, none)
+    const sent = spy(page)
+    const dlg = await open(page)
+    await dlg.getByLabel('Studio', { exact: true }).fill('Late')
+    await dlg.getByRole('button', { name: 'Save' }).click()
+    const ask = page.getByRole('alertdialog', { name: 'Cannot tell who this changes' })
+    await expect(ask).toBeVisible()
+    release()
+    await expect(dlg.getByText('No profile or friend sees more')).toBeVisible()
+    await expect(ask).toBeVisible()
+    expect(sent).toEqual([])
+    await ask.getByRole('button', { name: 'Save anyway' }).click()
+    await expect(dlg).toHaveCount(0)
+    expect(sent.map(x => x[2])).toEqual([{ studio: 'Late' }])
+  })
+
+  test('a confirm opened before the answer never saves what the answer then says opens titles, without asking again', async ({ page }) => {
+    const release = await late(page, more)
+    const sent = spy(page)
+    const dlg = await open(page)
+    await dlg.getByLabel('Studio', { exact: true }).fill('Later')
+    await dlg.getByRole('button', { name: 'Save' }).click()
+    const ask = page.getByRole('alertdialog', { name: 'Cannot tell who this changes' })
+    await expect(ask.getByRole('button', { name: 'Save anyway' })).toBeVisible()
+    release()
+    await expect(dlg.getByRole('status').getByText(/will see 1 more title/)).toBeVisible()
+    // the button is not changed under the finger
+    await expect(ask.getByRole('button', { name: 'Save anyway' })).toBeVisible()
+    await ask.getByRole('button', { name: 'Save anyway' }).click()
+    expect(sent).toEqual([])
+    const sure = page.getByRole('alertdialog', { name: 'This lets people see more' })
+    await expect(sure).toContainText('will see 1 more title')
+    await sure.getByRole('button', { name: 'Save and let them see it' }).click()
+    await expect(dlg).toHaveCount(0)
+    expect(sent.map(x => x[2])).toEqual([{ studio: 'Later' }])
+  })
+
   test('when the ship cannot say who a change reaches, the form says so and Save asks first', async ({ page }) => {
     await page.route('**/api/admin/would', r => r.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'cannot-tell', message: 'The ship could not say who this changes.' }) }))
     const sent = spy(page)
@@ -193,6 +269,19 @@ test.describe('editing that sticks', () => {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Save anyway' }).click()
     await expect(dlg).toHaveCount(0)
     expect(sent.map(x => x[2])).toEqual([{ studio: 'Elsewhere' }])
+  })
+
+  test('when there are too many titles to check, the confirm says so', async ({ page }) => {
+    await page.route('**/api/admin/would', r => r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'too-big', message: 'Too many titles to check.' }) }))
+    const sent = spy(page)
+    const dlg = await open(page)
+    await dlg.getByLabel('Studio', { exact: true }).fill('Many')
+    await expect(dlg.getByText('Cannot tell who this changes.')).toBeVisible()
+    await dlg.getByRole('button', { name: 'Save' }).click()
+    const ask = page.getByRole('alertdialog', { name: 'Too many titles to check at once' })
+    await expect(ask).toContainText('cannot check this many titles')
+    await ask.getByRole('button', { name: 'Cancel' }).click()
+    expect(sent).toEqual([])
   })
 
   test('a scanned year out of range does not block a save, and a bad one that you type is named at its field', async ({ page }) => {

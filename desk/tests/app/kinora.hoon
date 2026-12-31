@@ -582,6 +582,61 @@
     (ok %undone-keeps-labels =((sy ~['Mine' 'Heist']) labels.back))
     (ok %undone-edit-has-no-year &(?=(~ year.kb) =(`'Mine' title.kb)))
   ==
+::  every field that can be edited, edited, and a scan that brings another
+::  value for each of them. The edit wins in every field, and the picture
+::  that was put there wins over the scanned one.
+::
+++  test-every-edited-field-wins-over-a-rescan
+  =/  w  base
+  =/  mine=(list person:sur)  ~[['Ann' 'Mara' 'actor']]
+  =/  theirs=(list person:sur)  ~[['Bob' 'Rex' 'director']]
+  =/  e=edit:sur  *edit:sur
+  =.  e
+    %=  e
+      title  `'My title'  sort  `'my sort'  year  `1.999  rating  `'G'
+      labels  `(sy ~['my-label'])  summary  `'My summary'
+      genres  `~['My genre']  collections  `~['My collection']  people  `mine
+      studio  `'My studio'  tagline  `'My tagline'  aired  `'1999-12-31'
+    ==
+  =/  keys  (sy ~['title' 'sort' 'year' 'rating' 'labels' 'summary' 'genres' 'collections' 'people' 'studio' 'tagline' 'aired'])
+  =^  l  w  (go w fed t0 [%items ~[(mk 'a1' `'R')] ~])
+  =^  l  w  (go w fed t0 [%edit 'a1' e keys])
+  =^  l  w  (go w fed t0 [%tag ~['a1'] (sy ~['Heist']) ~])
+  =^  l  w  (go w fed t0 [%art 'a1' %poster `'mypostermine'])
+  =/  open=limits:sur  lim
+  =^  l  w  (go w fed t0 [%share pel open(unrated %.y) %.n])
+  =/  scan
+    ^-  item:sur
+    =/  i  (mk 'a1' `'R')
+    %=  i
+      title  'Scan title'  sort  'scan sort'  year  `2.001
+      labels  (sy ~['scan-label'])  summary  'Scan summary'
+      genres  ~['Scan genre']  collections  ~['Scan collection']  people  theirs
+      studio  'Scan studio'  tagline  'Scan tagline'  aired  '2001-01-01'
+      art  (my ~['poster'^'scanposter' 'backdrop'^'scanback'])
+    ==
+  =^  l  w  (go w fed t0 [%items ~[scan] ~])
+  =^  l  w  (go w fed t0 [%items ~[scan] ~])
+  =/  see
+    |=  w=world
+    (~(got by items:(~(got by shelves:(sav w pel)) fed)) 'a1')
+  =/  i  (see w)
+  ;:  weld
+    (ok %title =('My title' title.i))
+    (ok %sort =('my sort' sort.i))
+    (ok %year =(`1.999 year.i))
+    (ok %rating =(`'G' rating.i))
+    (ok %labels =((sy ~['my-label' 'Heist']) labels.i))
+    (ok %summary =('My summary' summary.i))
+    (ok %genres =(~['My genre'] genres.i))
+    (ok %collections =(~['My collection'] collections.i))
+    (ok %people =(mine people.i))
+    (ok %studio =('My studio' studio.i))
+    (ok %tagline =('My tagline' tagline.i))
+    (ok %aired =('1999-12-31' aired.i))
+    (ok %poster =(`'mypostermine' (~(get by art.i) 'poster')))
+    (ok %scanned-backdrop-still-shows =(`'scanback' (~(get by art.i) 'backdrop')))
+  ==
 ::  the scry that says who sees more judges the same pokes and stores nothing
 ::
 ++  would-path

@@ -107,3 +107,4 @@ html[data-tv] .owner { max-width: 80rem; }
   .switch i { transition: background .15s; }
   .switch i::after { transition: transform .15s; }
 }
+.help .hint { display: block; }

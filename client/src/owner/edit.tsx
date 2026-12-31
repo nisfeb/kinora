@@ -5,7 +5,7 @@ import { Card, Detail, forget } from '../api'
 import { Icon, toast } from '../ui'
 import { adm, Busy, Confirm, enc, Fail, Field, Modal, useAct } from './common'
 import { words } from './limits'
-import { guard, useWould, Would } from './would'
+import { guard, useSure, useWould, Would } from './would'
 
 // The item as the agent keeps it: what the scan found, and what the owner changed. Null is not changed.
 type Person = { name: string; role: string; job: string }
@@ -145,6 +145,7 @@ function Form({ d, got, onClose }: { d: Detail; got: Loaded; onClose: () => void
   const fields = !first && Object.keys(b).length > 0, tagged = add.length > 0 || del.length > 0
   const { ask, names } = useWould(fields || tagged ? { path: '/would', body: { ...(fields && { iid: d.id, edit: b }), ...(tagged && { tags: { refs: [d.ref], add, del } }) } } : null)
   const gate = guard(ask, names)
+  const who = useSure(gate)
   // The ship says which poke opens fewer titles, and that one goes first. If the second is refused, the
   // first has been saved and nobody has seen more than the answer said.
   const send = () => run(async () => {
@@ -162,7 +163,7 @@ function Form({ d, got, onClose }: { d: Detail; got: Loaded; onClose: () => void
     }
     forget(); onClose(); toast('Saved')
   })
-  const after = () => { if (gate) setStep('who'); else { setStep(null); send() } }
+  const after = () => { if (gate) { who.open(); setStep('who') } else { setStep(null); send() } }
   const save = (e: Event) => {
     e.preventDefault()
     if (first) { document.getElementById(first.k === 'people' ? 'ef-people-0' : 'ef-' + first.k)?.focus(); return }
@@ -174,11 +175,11 @@ function Form({ d, got, onClose }: { d: Detail; got: Loaded; onClose: () => void
     const was = found(f)
     const shown = f.k === 'people' ? ((sc.people.length ? sc.people.length + ' people' : '')) : was
     return (
-      <span class="help" id={'ef-' + f.k + '-help'}><strong>{mine ? 'Yours' : 'Found'}</strong>
+      <span class="help" id={'ef-' + f.k + '-help'}><strong>{mine ? 'Yours' : shown ? 'Found.' : 'Nothing found.'}</strong>
         {mine && !reset.has(f.k) && (shown || f.k === 'year' || f.k === 'rating') ? <> {'\u2013'} the scan found {shown ? <q>{shown}</q> : 'nothing'}. </> : ' '}
         {yours(f.k) && !reset.has(f.k) && <button type="button" class="btn" aria-label={`Use the found ${f.label.toLowerCase()}`} onClick={() => back(f)}>Use the found one</button>}
         {reset.has(f.k) && 'The found one comes back when you save. '}
-        {f.help}
+        {f.help && <span class="hint">{f.help}</span>}
       </span>
     )
   }
@@ -215,7 +216,7 @@ function Form({ d, got, onClose }: { d: Detail; got: Loaded; onClose: () => void
       </div>
       {step === 'rating' && <Confirm title="Clear the rating?" yes="Clear the rating" busy={busy} onNo={() => setStep(null)}
         text="An unrated title may become visible to a profile that allows unrated titles, and a season or an episode takes the rating of its show. This holds for as long as the rating is empty." onYes={after} />}
-      {step === 'who' && gate && <Confirm title={gate.title} yes={gate.yes} busy={busy} onNo={() => setStep(null)} text={gate.text} onYes={() => send().then(() => setStep(null))} />}
+      {step === 'who' && who.sure && <Confirm title={who.sure.title} yes={who.sure.yes} busy={busy} onNo={() => { who.close(); setStep(null) }} text={who.sure.text} onYes={() => who.yes(send)?.then(() => setStep(null))} />}
     </form>
   )
 }
@@ -230,19 +231,19 @@ export function BulkTags({ cards, onClose, onDone }: { cards: Card[]; onClose: (
   const [del, setDel] = useState('')
   const [res, setRes] = useState<Result | null>(null)
   const [done, setDone] = useState(0)
-  const [sure, setSure] = useState(false)
   const { busy, run, err } = useAct()
   const [a, r] = [words(add), words(del)]
   const refs = res ? res.unchanged : mine.map(c => c.ref)
   const { ask, names } = useWould(refs.length && (a.length || r.length) ? { path: '/would', body: { tags: { refs, add: a, del: r } } } : null)
   const gate = guard(ask, names)
+  const who = useSure(gate)
   const name = (ref: string) => cards.find(c => c.ref === ref)?.title ?? ref
   const send = () => run(async () => {
     const x = await adm<Result>('/tags', 'POST', { refs, add: a, del: r })
     forget(); setRes(x); setDone(n => n + x.changed.length)
-    if (!x.unchanged.length && !x.unknown.length) { toast(`Tagged ${done + x.changed.length} titles`); onDone?.() }
+    if (!x.unchanged.length && !x.unknown.length) { toast(`Tagged ${done + x.changed.length} title${done + x.changed.length === 1 ? '' : 's'}`); onDone?.() }
   })
-  const go = (e: Event) => { e.preventDefault(); if (gate) setSure(true); else send() }
+  const go = (e: Event) => { e.preventDefault(); if (gate) who.open(); else send() }
   const list = (title: string, l: string[]) => l.length > 0 && <><p>{title}</p><ul>{l.map(x => <li key={x}>{name(x)}</li>)}</ul></>
   const bad = res && (res.unchanged.length > 0 || res.unknown.length > 0 || res.missing.length > 0)
   return (
@@ -269,7 +270,7 @@ export function BulkTags({ cards, onClose, onDone }: { cards: Card[]; onClose: (
           {(!res || res.unchanged.length > 0) && <button class="btn primary" disabled={busy || !refs.length || (!a.length && !r.length)}><Busy on={busy}>{res ? 'Try the rest again' : 'Apply'}</Busy></button>}
         </div>
       </form>
-      {sure && gate && <Confirm title={gate.title} yes={gate.yes} busy={busy} onNo={() => setSure(false)} text={gate.text} onYes={() => send().then(() => setSure(false))} />}
+      {who.sure && <Confirm title={who.sure.title} yes={who.sure.yes} busy={busy} onNo={who.close} text={who.sure.text} onYes={() => who.yes(send)} />}
     </Modal>
   )
 }
