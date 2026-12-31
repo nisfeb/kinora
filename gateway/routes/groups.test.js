@@ -68,3 +68,10 @@ test('a hundred groups is the most', async () => {
   const { routes } = setup(stored);
   assert.equal((await call(routes, 'POST', '/api/admin/groups', { body: { name: 'one more' } })).status, 409);
 });
+
+test('the owner reads the folders and groups as the ship keeps them', async () => {
+  const { routes } = setup();
+  const r = await call(routes, 'GET', '/api/admin/access');
+  assert.deepEqual(r.body.folders[F('a')].items, ['~fed:m0000001', '~fed:gone0000']);
+  assert.ok(r.body.groups[G('a')]);
+});

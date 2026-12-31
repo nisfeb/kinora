@@ -80,7 +80,7 @@ export function groups(ctx) {
   };
 
   const r = (m, p, f) => [m, `/api/admin${p}`, 'owner', guard(f)];
-  return [r('GET', '/groups', getAll), r('POST', '/groups', make), r('PUT', '/groups/:gid', change), r('DELETE', '/groups/:gid', drop)];
+  return [r('GET', '/groups', getAll), r('POST', '/groups', make), r('PUT', '/groups/:gid', change), r('DELETE', '/groups/:gid', drop), r('GET', '/access', async () => access(ctx))];
 }
 
 export default groups;
