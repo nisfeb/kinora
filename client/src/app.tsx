@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { api, ApiError, Library, SHIP, listen, Me, onEvent, useApi, wipe } from './api'
 import { applyLayout, getLayout, installKeys, Layout, remember, setLayout } from './focus'
-import { Brand, Notice, Picker, SignIn } from './gate'
+import { Brand, Notice, Picker, SignIn, SignOutAsk } from './gate'
 import { Home } from './home'
 import { stop } from './music'
 import { Bar } from './musicui'
@@ -112,6 +112,7 @@ export function App() {
   const [me, setMe] = useState<Me | null>(null)
   const [switching, setSwitching] = useState(false)
   const [autoFailed, setAutoFailed] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const refresh = () => api<Me>('/api/me').then(setMe, e => setMe({ ship: '', state: e instanceof ApiError && e.status === 0 ? 'offline' : 'ship-down' }))
   useEffect(() => {
     applyLayout()
@@ -147,6 +148,7 @@ export function App() {
   else if (me.state === 'login') body = <SignIn me={me} done={done} />
   else if (me.state !== 'ok') body = <Notice state={me.state} retry={refresh} />
   else if (!me.profile || switching) body = <Picker me={me} done={done} cancel={me.profile ? () => setSwitching(false) : undefined} />
-  else body = <Shell me={me} switchProfile={() => { void stop(); refresh(); setSwitching(true) }} signOut={() => stop().then(() => api('/api/logout', { method: 'POST' })).then(done, e => toast('You are still signed in. ' + e.message))} />
-  return <>{body}<Toaster /></>
+  else body = <Shell me={me} switchProfile={() => { void stop(); refresh(); setSwitching(true) }} signOut={() => setLeaving(true)} />
+  const out = () => stop().then(() => api('/api/logout', { method: 'POST' })).then(done, e => toast('You are still signed in. ' + e.message))
+  return <>{body}{leaving && <SignOutAsk no={() => setLeaving(false)} yes={() => { setLeaving(false); out() }} />}<Toaster /></>
 }

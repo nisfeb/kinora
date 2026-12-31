@@ -201,6 +201,7 @@ test('a picker with no profiles still offers Sign out', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByText('No profiles are available')).toBeVisible()
   await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('tab', { name: 'I am the owner' })).toBeVisible()
 })
 
@@ -292,6 +293,9 @@ test.describe('hunt 5', () => {
     await page.goto('/#/')
     await page.getByRole('button', { name: 'Profile' }).click()
     await page.getByRole('menuitem', { name: 'Sign out' }).click()
+
+    await page.getByRole('menuitemradio', { name: 'Sign out' }).click()
+    await page.getByRole('dialog', { name: 'Sign out this device?' }).getByRole('button', { name: 'Sign out' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'You are still signed in' })).toBeVisible()
   })
 

@@ -201,3 +201,29 @@ test('an empty page still takes the arrows, and Playlists offers a way on (U26)'
   await expect(page.getByRole('link', { name: 'Browse films' })).toBeFocused()
 })
 
+test('the sign-in screen has the focus, also after the code (U23)', async ({ page }) => {
+  await tvMode(page)
+  await page.goto('/')
+  await expect(page.getByRole('tab', { name: 'Pair this device' })).toBeFocused()
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.paircode')).toBeVisible()
+  expect(await here(page)).not.toBe('BODY')
+  await expect(page.getByText('Owner area')).toBeVisible()
+})
+
+test('a wrong PIN keeps the focus on the pad and Back still closes it (U24)', async ({ page }) => {
+  await tvMode(page)
+  await owner(page, null)
+  await page.goto('/')
+  await page.getByRole('button', { name: /Juniper/ }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('button', { name: '1', exact: true })).toBeFocused()
+  await page.keyboard.type('9999')
+  await page.getByRole('button', { name: 'Enter', exact: true }).click()
+  await expect(page.getByRole('alert').filter({ hasText: /not right/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: '1', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Juniper/ })).toBeFocused() // U51
+})
