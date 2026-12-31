@@ -414,6 +414,26 @@ test('another version of the film starts with its own audio and subtitles', asyn
   expect(bodies[1]).toMatchObject({ version: 1, audio: null, sub: null })
 })
 
+test('another version keeps the language of the subtitle, not its number', async ({ page }) => {
+  let n = 0
+  await page.route('**/api/play', async r => {
+    if (r.request().method() !== 'POST') return r.continue()
+    const res = await r.fetch(), b = await res.json()
+    // the other file has the same languages in another order
+    if (n++) b.play.subs = [{ n: 2, lang: 'fra', title: 'Francais', forced: false, kind: 'text' }, { n: 3, lang: 'eng', title: 'English', forced: false, kind: 'text' }]
+    return r.fulfill({ response: res, json: b })
+  })
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.mouse.move(50, 50)
+  await page.getByRole('button', { name: /^Subtitles/ }).click()
+  await page.getByRole('menuitemradio', { name: /English/ }).click()
+  await page.getByRole('button', { name: /^Version/ }).click()
+  await page.getByRole('menuitemradio').nth(1).click()
+  await expect.poll(() => n).toBe(2)
+  await expect.poll(() => page.evaluate(() => [...(window as any).__player.querySelectorAll('track')].filter((t: any) => t.track.mode === 'showing').map((t: any) => t.srclang))).toEqual(['eng'])
+})
+
 test('a title that is gone says so and offers no second try', async ({ page }) => {
   await page.goto(play('~fed:nothere'))
   const box = page.getByRole('alertdialog')

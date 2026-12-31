@@ -212,7 +212,9 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     setS(r); setCount(null)
     // `at` was for this opening. After a reload the place comes from the server, or the film would start over.
     if (atParam !== null) history.replaceState(history.state, '', location.hash.replace(/([?&])at=[^&]*&?/, '$1').replace(/[?&]$/, ''))
-    await attach(r, change.sub == null ? mm.subSel : null, gen)
+    // Another copy numbers its subtitles in its own way, so the one that was on is found by its language.
+    const on = change.sub == null ? mm.subSel : null, lang = change.version != null && s?.play.subs.find(t => t.n === on)?.lang
+    await attach(r, change.version == null ? on : (lang && r.play.subs.find(t => t.kind === 'text' && t.lang === lang)?.n) || null, gen)
   }
 
   // First open: ask about resuming when there is something to resume.
