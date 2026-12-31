@@ -16,7 +16,7 @@ The state of the bug hunt on the branch `fix/swarm`, started 2026-12-30, so that
 - **F34, low.** A friend who opens a film of a ship with no films and no gateway waits for the timeout.
 - **F40, medium.** Without the gateway an MKV is converted in full. The media driver would have to learn to copy streams. It is in KNOWN.md.
 - **F9.** Changing between the two modes starts the library over. It is in KNOWN.md.
-- **F52, withdrawn.** The fix shut out guests (gate m10), so it was taken back. The cost is in KNOWN.md.
+- **F52, withdrawn.** The fix shut out guests (gate m10), so it was taken back. A later round showed that the open watch could hear the answers for the owner (K1). Now such an answer is held back, and only one watch of a stranger stays.
 - **U14, U45, U54.** New features, listed for the owner and not built.
 
 ## Speed before any fix

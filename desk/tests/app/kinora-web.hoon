@@ -578,6 +578,35 @@
   ;<  b=(list card)  bind:m  (http | 'GET' '/apps/kinora/api/home' '')
   ;<  ~  bind:m  (ex-equal !>((codes a)) !>(`(list @ud)`~[303]))
   (ex-equal !>((codes b)) !>(`(list @ud)`~[401]))
+::  the id of a request can be guessed, and Gall tells all who watch it. An
+::  answer for the owner goes to nobody when another ship is there too.
+::
+++  test-watch-spy
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  own=bowl:gall  bind:m  get-bowl
+  ;<  ~  bind:m  (set-src ~pel)
+  ;<  *  bind:m  (do-watch /http-response/id)
+  ;<  ~  bind:m  (set-src our.own)
+  ;<  a=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/admin/libraries' '')
+  ;<  ~  bind:m  (ex-equal !>((codes a)) !>(`(list @ud)`~[503]))
+  (ex-equal !>((bodies a)) !>(`(list @t)`~))
+::  what another ship left behind goes when the next one comes, and nobody
+::  can watch one path many times
+::
+++  test-watch-pile
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  own=bowl:gall  bind:m  get-bowl
+  ;<  *  bind:m  (do-watch /http-response/mine)
+  ;<  ~  bind:m  (set-src ~pel)
+  ;<  *  bind:m  (do-watch /http-response/one)
+  ;<  a=(list card)  bind:m  (do-watch /http-response/two)
+  (ex-cards a (ex-card [%give %kick ~[/http-response/one] `~pel]) ~)
 ++  test-scan
   (eval-mare scanned)
 ::  Iris drops a request on a wire that is in use, so each has its own

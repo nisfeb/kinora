@@ -96,12 +96,27 @@
   =^  cards  state  abet:(take-http:hp id req)
   [cards this]
 ::  Eyre watches for a visitor too, under the visitor's name: a comet for a
-::  guest. So this cannot ask who it is.
+::  guest. So this cannot ask who it is. But a visitor is answered in the event of
+::  the watch, so what another ship watched before that is no visitor, and goes.
+::  +give takes care that nobody hears an answer for the owner.
 ::
 ++  on-watch
   |=  =path
   ^-  (quip card _this)
-  ?:(?=([%http-response @ ~] path) `this (on-watch:def path))
+  ?.  ?=([%http-response @ ~] path)  (on-watch:def path)
+  ?:  =(src.bowl our.bowl)  `this
+  =/  others=(list [=ship pax=^path])
+    %+  skim  ~(val by sup.bowl)
+    |=  [=ship pax=^path]
+    &(!=(our.bowl ship) ?=([%http-response *] pax))
+  ::  a second one on the same path cannot be told from the first
+  ?>  =(1 (lent (skim others |=(o=[ship ^path] =(o [src.bowl path])))))
+  :_  this
+  %+  murn  others
+  |=  [=ship pax=^path]
+  ^-  (unit card)
+  ?:  =([ship pax] [src.bowl path])  ~
+  `[%give %kick ~[pax] `ship]
 ++  on-leave  on-leave:def
 ++  on-peek   on-peek:def
 ++  on-agent
@@ -223,6 +238,16 @@
   |=  [id=@ta code=@ud heads=(list [key=@t value=@t]) body=(unit octs)]
   ^+  hc
   =/  to=(list path)  ~[/http-response/[id]]
+  ::  ids can be guessed, so another ship may watch this one. A visitor gets only the
+  ::  way to sign in. A kick before the facts would be too late: Gall looks up who
+  ::  hears them before it takes a kick.
+  =/  open=?  ?=(?(%303 %401) code)
+  ?:  &(!open (lien ~(val by sup.bowl) |=([=ship pax=path] &(!=(our.bowl ship) =(pax -.to)))))
+    %-  emil
+    :~  [%give %fact to %http-response-header !>(`response-header:http`[503 ['cache-control' 'no-store']~])]
+        [%give %fact to %http-response-data !>(`(unit octs)`~)]
+        [%give %kick to ~]
+    ==
   %-  emil
   :~  [%give %fact to %http-response-header !>(`response-header:http`[code heads])]
       [%give %fact to %http-response-data !>(body)]
