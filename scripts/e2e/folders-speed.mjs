@@ -63,6 +63,15 @@ try {
   }
   await poke({ share: { ship: FRIEND, limits: limits({ folders: [FID] }), comet: false } }, { unshare: { ship: FRIEND } })
   out.access = await median(() => scry('/access'), 5)
+  // Who would gain: what the owner waits for before a save. The path is the list of actions, bytes reversed, in hex.
+  const would = async (...acts) => {
+    const r = await scry(`/would/${Buffer.from(JSON.stringify(acts)).reverse().toString('hex')}`)
+    if (!r || r.error) throw new Error(`no answer to the question: ${JSON.stringify(r)}`)
+  }
+  out['would:edit'] = await median((i) => would({ edit: { iid: iid(i), edit: { rating: 'G' } } }), 5)
+  out['would:fileOne'] = await median((i) => would({ 'folder-items': { fid: DEEP, add: [ref(i)], del: [] } }), 5)
+  out['would:tag20'] = await median(() => would({ tag: { iids: lots(N)[0].slice(0, 20).map(iid), add: ['speed'], del: [] } }), 5)
+  out['would:folder'] = await median(() => would({ profile: { pid: 'speed-lib', profile: { name: 'speed-lib', color: '#7c8aa5', owner: false, limits: limits({ folders: [FID] }) } } }), 5)
   out.edit = await median((i) => poke({ edit: { iid: iid(i), edit: { title: `New ${i}` } } }, { edit: { iid: iid(i), edit: { title: null } } }), 5)
   out.tag200 = Math.round(await ms(() => poke({ tag: { iids: lots(N)[0].map(iid), add: ['speed'], del: [] } }, { tag: { iids: lots(N)[0].map(iid), add: [], del: ['speed'] } })))
   out.fileOne = await median((i) => poke({ 'folder-items': { fid: DEEP, [i % 2 ? 'del' : 'add']: [ref(0)], [i % 2 ? 'add' : 'del']: [] } }), 6)

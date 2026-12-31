@@ -180,8 +180,10 @@ function seriesKeys(lid, known, named, had, here, kept) {
   });
   // an id stays with the episode that has it, so a file that sorts before that one is a version of it (see like)
   for (const { k } of eps) if (sent(k.whole)) claimed.set(sent(k.whole), k.whole[0]);
-  // those that were sent as films first, so that a new copy does not take the place of one
-  for (const { f, e, k, film, was, maybe } of eps.sort((a, b) => !a.was - !b.was)) {
+  // those that were sent as films first, so that a new copy does not take the place of one, and of these first the files
+  // that have the id, so that another one does not get it by its name
+  const rank = ({ f, was }) => (!was ? 2 : had.get(f.id)?.includes(was) ? 0 : 1);
+  for (const { f, e, k, film, was, maybe } of eps.sort((a, b) => rank(a) - rank(b))) {
     const key = k.whole[0];
     const own = [k.whole, ...k.epKeys].map(sent);
     const mine = own.some((x) => x && had.get(f.id)?.includes(x)) && !(was && own.includes(was));
@@ -758,7 +760,7 @@ export class Scanner extends EventEmitter {
         // What it was before that still counts, unless the item that it leaves took those limits. The owner may have undone them there.
         const took = ([, line]) => line.length && line.every((l) => (!l.rating && !l.labels.length) || like[iid]?.some((m) => m.from === l.from || `${m.rating} ${m.labels}` === `${l.rating} ${l.labels}`));
         now[k] ??= { at: Date.now(), path, was: Object.fromEntries(Object.entries(went[k]?.was ?? {}).filter((x) => !took(x))) };
-        now[k].was[iid] = [];
+        now[k].was[iid] ??= []; // one that is not on the ship yet keeps what hid it when it was
       }
       db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`gone.${lid}`, JSON.stringify({ ...went, ...now }));
     };
@@ -791,6 +793,7 @@ export class Scanner extends EventEmitter {
     // That holds until one scan got to its end, also when the first was cut off.
     // A file that only moved keeps its date, or a new folder would make the whole library new.
     const mark = `first.${lid}`;
+    this.#still(lid);
     if (!old.size) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(mark, '1');
     const fresh = !!db.prepare('SELECT 1 FROM settings WHERE key = ?').get(mark);
     const here = new Set(files.map((f) => f.abs));
@@ -884,6 +887,7 @@ export class Scanner extends EventEmitter {
       if (!here.has(p) && !under(p, failed)) db.prepare('DELETE FROM settings WHERE key = ?').run(r.key);
     }
     if (gone.length) {
+      this.#still(lid);
       this.#tx(() => {
         trace(gone); // in one step with the delete, or a scan that stops here would lose it
         for (const p of gone) {
@@ -1091,6 +1095,7 @@ export class Scanner extends EventEmitter {
     if (turn < 3 && wait.length && (await this.#seen(lid, before))) return this.#send(lid, lib, roots, rows, dirs, failed, turn + 1);
     if (again || this.#owes.has(lid)) return wants;
     this.#tries = 0;
+    this.#still(lid);
     if (lib.kind === 'movie' && !wait.length) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`sent.${lid}`, JSON.stringify([...seen]));
     return wants;
   }
@@ -1289,8 +1294,15 @@ export class Scanner extends EventEmitter {
     };
     const before = new Map(); // file: the items that it was, each with what hid it
     const note = (k, iid, line) => (before.get(k) ?? before.set(k, new Map()).get(k)).set(iid, line);
-    for (const [k, { was }] of Object.entries(went)) for (const iid of Object.keys(was)) note(k, iid, () => (known.has(iid) ? (was[iid] = lineOf(iid)) : was[iid].length ? was[iid] : likes[iid] ?? []));
-    for (const f of named) for (const iid of had.get(f.id) ?? []) note(sameFile(f.size, f.mtime, f.info), iid, () => lineOf(iid));
+    for (const [k, { was }] of Object.entries(went)) for (const iid of Object.keys(was)) note(k, iid, () => {
+      const line = lineOf(iid);
+      if (was[iid].length && !now(iid)) return was[iid]; // away, or refused by the ship
+      return known.has(iid) ? (was[iid] = line) : line;
+    });
+    for (const f of named) for (const iid of had.get(f.id) ?? []) {
+      const k = sameFile(f.size, f.mtime, f.info);
+      if (!before.get(k)?.has(iid)) note(k, iid, () => lineOf(iid)); // one that came back and is not on the ship yet has what hid it before
+    }
     const leafs = [...recs.values()].filter((r) => r.files.length);
     for (const r of recs.values()) if (fresh(r.iid) && (r.files.length || kind === 'show')) {
       // a show or season that is new as well takes its own part
@@ -1329,7 +1341,7 @@ export class Scanner extends EventEmitter {
           if (e.year && x.year && Math.abs(e.year - x.year) > 1) continue;
           const season = x.season === e.season, one = season && x.eps.some((n) => e.eps.includes(n));
           for (const [iid, line] of was) if (iid !== r.iid) for (const l of line()) {
-            if (takes(l) && !ups.some((u) => u.iid === l.from) && (l.kind === 'show' || (l.kind === 'season' ? season : one))) (likes[r.iid] ??= []).push({ ...l, sure: false });
+            if (takes(l) && (l.kind === 'show' || (l.kind === 'season' ? season : one))) (likes[r.iid] ??= []).push({ ...l, sure: false });
           }
         }
       }
@@ -1348,31 +1360,39 @@ export class Scanner extends EventEmitter {
     }
     // An item that others leave says from then on only what its own files say. So they keep what it said until now, and follow
     // no more than the owner's edits on it.
-    const left = (r, id) => id !== r.iid && r.files.some((f) => had.get(f.id)?.includes(id));
-    const own = leafs.some((r) => r.files.some((f) => had.get(f.id)?.some((x) => left(r, x)))) ? await this.#edits() : null;
+    const all = Object.keys(likes).length || named.some((f) => f.p.like) ? await this.#edits() : {};
     const saidBy = ({ from, sure, soft }) => {
-      const i = now(from), e = own?.[from] ?? {};
-      return { from: null, sure, soft, rating: e.rating === undefined ? i?.rating ?? null : null, labels: e.labels === undefined ? (i?.labels ?? []).filter((x) => !e.tags?.includes(x)) : [] };
+      const i = now(from), e = all?.[from] ?? {};
+      return { from: null, by: from, sure, soft, rating: e.rating === undefined ? i?.rating ?? null : null, labels: e.labels === undefined ? (i?.labels ?? []).filter((x) => !e.tags?.includes(x)) : [] };
     };
     const likeOf = (r) => {
       const got = new Map();
       const put = (l) => {
-        const k = known.has(l.from) ? l.from : `${l.rating} ${l.labels}`;
-        got.set(k, { ...l, from: known.has(l.from) ? l.from : null, sure: l.sure || got.get(k)?.sure });
+        const by = l.by ?? l.from, k = known.has(l.from) ? l.from : `${by} ${l.rating} ${l.labels}`;
+        got.set(k, { ...l, by, from: known.has(l.from) ? l.from : null, sure: l.sure || got.get(k)?.sure });
       };
       for (const l of likes[r.iid] ?? []) if (!l.twin && !r.twins?.some((o) => o.iid === l.from)) put(l);
       for (const { p } of r.files) if (p.like && p.like !== r.iid && !got.has(p.like) && !r.twins?.some((o) => o.iid === p.like)) put({ from: p.like, rating: null, labels: [] });
-      for (const l of [...got.values()]) if (l.from && left(r, l.from)) {
+      for (const l of [...got.values()]) if (l.from && !l.at) { // it is new here
         const said = saidBy(l);
         if (said.rating || said.labels.length) put(said);
       }
       const shared = (likes[r.iid] ?? []).filter((l) => l.twin); // see below
       const mine = [...got.values()].map((l) => {
         const i = l.from && now(l.from);
-        return i ? { ...l, rating: i.rating ?? null, labels: i.labels ?? [], soft: l.soft && l.rating === i.rating } : l;
+        if (!i) return l;
+        // at: what the owner had set there when this item left it. It holds until that edit is cleared. Another value is
+        // about that item only, and opens no other one.
+        const is = { rating: i.rating ?? null, labels: i.labels ?? [] }, was = l.at ?? is, e = all && (all[l.from] ?? {});
+        const at = { rating: !e || e.rating !== undefined ? was.rating : null, labels: !e || e.labels !== undefined || e.tags?.length ? was.labels : [] };
+        const both = strictest([is, at]);
+        return { ...l, rating: both.rating || null, labels: both.labels, at, soft: l.soft && l.rating === both.rating };
       });
       likes[r.iid] = [...mine, ...shared];
-      return mine;
+      // by: the item that a limit is about, also when it is not followed. One about the item itself, or about its season or
+      // show, says nothing new, since those have their own edits and files. It would only outlast the owner's edit there, as
+      // a season in a film library has what all its episodes have. It is kept, since the item may leave them.
+      return mine.filter((l) => ![r, r.up, r.up?.up].some((x) => x && x.iid === l.by));
     };
     // own: each file has a rating of its own, so nothing is unrated any more because a match was not sure (soft)
     const rates = (n) => !!n?.rating && !/^NR\b/.test(n.rating);

@@ -31,6 +31,20 @@ test('who paused stays paused, after a lost session and after another quality', 
   await expect.poll(() => time(page)).toBeGreaterThan(21)
 })
 
+test('a pause while the picture still loads is kept when the session is gone', async ({ page, request, mock }) => {
+  // the player never hears that the picture is there, so for it the film still loads
+  await page.addInitScript(() => { for (const e of ['playing', 'seeked']) addEventListener(e, x => x.stopImmediatePropagation(), true) })
+  await page.goto(play('~fed:vesper', '?at=20000'))
+  await expect.poll(() => time(page)).toBeGreaterThan(20)
+  await request.post(mock.url + '/mock/drop-sessions', { headers: { 'X-Kinora': '1' } })
+  const answer = page.waitForResponse(r => r.url().endsWith('/api/play') && r.request().method() === 'POST')
+  await page.keyboard.press('k')
+  await answer
+  await page.waitForTimeout(1000)
+  await expect.poll(() => page.evaluate(() => (window as any).__player.readyState)).toBeGreaterThan(1)
+  expect(await page.evaluate(() => (window as any).__player.paused)).toBe(true)
+})
+
 test('a film that ended does not start again when its session is gone', async ({ page, request, mock }) => {
   await page.goto(play('~fed:vesper', '?at=0'))
   await expect.poll(() => time(page)).toBeGreaterThan(0.5)

@@ -904,6 +904,23 @@
     %+  expect-eq  !>(`(unit edit)``old(year ~, rating ~, clear (sy ~[%year %rating])))
     !>((amend old n(clear (sy ~[%year %rating])) (sy ~['clear'])))
   ==
+::  a page that names one cleared field leaves the other as it is stored
+::
+++  test-amend-clear-one-field
+  ^-  tang
+  =/  n=edit  *edit
+  =/  old=edit  n(year `2.001, rating `'R')
+  =/  old-r=edit  n(rating ~, clear (sy ~[%rating]))
+  =/  e  |=([name=tape w=edit o=edit x=edit k=(set @t)] (category name (expect-eq !>(`(unit edit)``w) !>((amend o x k)))))
+  ;:  weld
+    (e "clear the year" old(year ~, clear (sy ~[%year])) old n(clear (sy ~[%year])) (sy ~['clear-year']))
+    ::  another page cleared the rating, and this one only names the year
+    (e "stale page" old-r(clear (sy ~[%rating %year])) old-r(year `2.001) n(clear (sy ~[%year])) (sy ~['clear-year']))
+    ::  and it brings back only what it names
+    (e "take back" old-r(clear ~, rating ~) old-r n (sy ~['clear-rating']))
+    (e "a whole list" old(year ~, rating ~, clear (sy ~[%year %rating])) old n(clear (sy ~[%year %rating])) (sy ~['clear']))
+    (e "a new rating wins" old-r(rating `'PG', clear ~) old-r n(rating `'PG') (sy ~['rating' 'clear-rating']))
+  ==
 ++  test-amend-refuses
   ^-  tang
   =/  n  |=([c=@t k=@ud] (rap 3 (reap k c)))

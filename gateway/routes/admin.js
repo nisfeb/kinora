@@ -4,7 +4,6 @@ import { execFile } from 'node:child_process';
 import { statfsSync } from 'node:fs';
 import { readdir, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { sortKey } from '../scan.js';
 import { core, fail, guard, int, obj, poke, qs } from './browse.js';
 
 const SHIP = /^~[a-z]+(--?[a-z]+)*$/; // a comet has a double hyphen
@@ -63,10 +62,33 @@ const flag = (v, what) => {
 };
 
 const slug = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24);
-const shipOf = (p) => {
+export const shipOf = (p) => {
   if (!SHIP.test(p)) throw bad('That is not a ship name.');
   return p;
 };
+
+// The profile poke for a profile that is made or changed, checked. Nothing is sent.
+export function profileOf(pid, b, base) {
+  const profile = {
+    name: 'name' in b || !base ? str(b.name, 'name', 1, 60) : base.name,
+    color: 'color' in b || !base ? colour(b.color ?? '#888888') : base.color,
+    owner: 'owner' in b ? flag(b.owner, 'owner') : base?.owner ?? false,
+    limits: limits(b.limits, base?.limits ?? NOTHING),
+  };
+  if (pid === 'owner' && !profile.owner) throw bad('The owner profile stays an owner.');
+  return profile;
+}
+const colour = (c) => {
+  if (typeof c !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(c)) throw bad('color is #rrggbb.');
+  return c.toLowerCase();
+};
+// The share poke for a ship, checked. `self` is our own ship.
+export function shareOf(ship, b, old, self) {
+  if (ship === self) throw bad('You cannot share with yourself.');
+  const action = { ship, limits: limits(b.limits, old?.limits ?? NOTHING), comet: 'comet' in b ? flag(b.comet, 'comet') : old?.comet ?? false };
+  if (ship.includes('--') && !action.comet) throw bad('That ship is a comet. Allow sharing with a comet first.');
+  return action;
+}
 
 export function admin(ctx) {
   const { db } = ctx;
@@ -236,34 +258,6 @@ export function admin(ctx) {
     return ctx.scanner.status();
   };
 
-  const editItem = async ({ params, body }) => {
-    if (!IID.test(params.iid)) throw fail(404, 'missing', 'No such item.');
-    // Edits are for our own items only.
-    const it = (await ix()).byRef.get(`${self()}:${params.iid}`)?.it;
-    if (!it) throw fail(404, 'missing', 'No such item.');
-    const b = obj(body);
-    const has = (k) => b[k] !== undefined && b[k] !== null;
-    // The form sends back what the scan found, so nothing here may be tighter than nfo.js and scan.js.
-    const strs = (k, n, m) => (has(k) ? list(b[k], k, n, (s) => typeof s === 'string' && s.length > 0 && s.length <= m) : null);
-    const edit = {
-      title: has('title') ? str(b.title, 'title', 1, 300) : null,
-      sort: has('sort') ? str(b.sort, 'sort', 1, 300) : null,
-      year: has('year') ? span(b.year, 'year', 1800, 2200) : null,
-      rating: has('rating') ? str(b.rating, 'rating', 1, 24) : null,
-      labels: strs('labels', 200, 100),
-      summary: has('summary') ? str(b.summary, 'summary', 0, 10000) : null,
-      genres: strs('genres', 200, 300),
-      collections: strs('collections', 30, 300),
-    };
-    // The agent keeps what is left out here, and null undoes the edit of a field.
-    for (const k of Object.keys(edit)) if (b[k] === undefined && !(k === 'sort' && b.title !== undefined)) delete edit[k];
-    // A new title moves the item, unless its place was chosen by hand: "00002 old" becomes "00002 new".
-    const [sort, key] = [it.sort ?? '', sortKey(it.title)];
-    if (has('title') && !edit.sort && sort) edit.sort = key && sort.endsWith(key) ? sort.slice(0, -key.length) + sortKey(edit.title) : sort;
-    await poke(ctx, { edit: { iid: params.iid, edit } });
-    return { ok: true };
-  };
-
   const profiles = async () => (await ctx.mirror.profiles()) ?? {};
   const pins = () => new Set(db.prepare('SELECT pid FROM pins').all().map((r) => r.pid));
   const profOut = (id, p, withPin) => ({ id, ...p, pin: withPin.has(id) });
@@ -278,23 +272,12 @@ export function admin(ctx) {
 
   async function saveProfile(pid, b, base) {
     const pin = pinOf(b);
-    const profile = {
-      name: 'name' in b || !base ? str(b.name, 'name', 1, 60) : base.name,
-      color: 'color' in b || !base ? colour(b.color ?? '#888888') : base.color,
-      owner: 'owner' in b ? flag(b.owner, 'owner') : base?.owner ?? false,
-      limits: limits(b.limits, base?.limits ?? NOTHING),
-    };
-    if (pid === 'owner' && !profile.owner) throw bad('The owner profile stays an owner.');
+    const profile = profileOf(pid, b, base);
     if (!base) ctx.auth.dropProfile(pid); // devices and a PIN may be left from one that was removed on the ship itself
     await poke(ctx, { profile: { pid, profile } });
     if (pin !== undefined) await ctx.auth.setPin(pid, pin);
     return profOut(pid, profile, pin === undefined ? pins() : new Set(pin ? [pid] : []));
   }
-  const colour = (c) => {
-    if (typeof c !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(c)) throw bad('color is #rrggbb.');
-    return c.toLowerCase();
-  };
-
   const getProfiles = async () => {
     const [ps, pn] = [await profiles(), pins()];
     return Object.entries(ps).map(([id, p]) => profOut(id, p, pn));
@@ -336,12 +319,11 @@ export function admin(ctx) {
   const getShares = async () => Object.entries(await scry('/shares')).map(([ship, s]) => ({ ship, ...s }));
   const putShare = async ({ params, body }) => {
     const ship = shipOf(params.ship);
-    if (ship === self()) throw bad('You cannot share with yourself.');
     const b = obj(body);
     const shares = await scry('/shares');
-    const old = own(shares, ship) ? shares[ship] : undefined;
-    const action = { ship, limits: limits(b.limits, old?.limits ?? NOTHING), comet: 'comet' in b ? flag(b.comet, 'comet') : old?.comet ?? false };
-    if (ship.includes('--') && !action.comet) throw bad('That ship is a comet. Allow sharing with a comet first.');
+    // A form for a new share was opened from a list that may be old. If the share has been made since, saving would replace its limits unseen.
+    if (b.create === true && own(shares, ship)) throw fail(409, 'exists', 'You already share with this ship. Edit that share instead.');
+    const action = shareOf(ship, b, own(shares, ship) ? shares[ship] : undefined, self());
     await poke(ctx, { share: action });
     return { ok: true };
   };
@@ -472,7 +454,6 @@ export function admin(ctx) {
     r('GET', '/folders', folders),
     r('POST', '/scan', startScan),
     r('GET', '/scan', () => ctx.scanner.status()),
-    r('PUT', '/items/:iid', editItem),
     r('GET', '/profiles', getProfiles),
     r('POST', '/profiles', addProfile),
     r('PUT', '/profiles/:pid', putProfile),

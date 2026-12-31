@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto'
 import { sniff } from '../../gateway/custom.js'
 import { limits as realLimits } from '../../gateway/routes/admin.js'
+import { parseEdit as realParse, wouldShape } from '../../gateway/routes/edit.js'
 
 const SHIP = /^~[a-z]+(--?[a-z]+)*$/
 const IID = /^[a-z0-9_]{8,32}$/ // the invented music ids have underscores // as in the gateway: some invented ids of the mock catalog are too short to edit
@@ -22,6 +23,7 @@ const list = (v, what, max, ok) => { if (!Array.isArray(v) || v.length > max || 
 const flag = (v, what) => { if (typeof v !== 'boolean') throw bad(`${what} must be true or false.`); return v }
 const span = (v, what, min, max) => { if (!Number.isInteger(v) || v < min || v > max) throw bad(`${what} is not valid.`); return v }
 const int = (v, def, min, max) => { if (v === undefined || v === '') return def; const n = Number(v); if (!Number.isInteger(n) || n < min || n > max) throw bad('A number is out of range.'); return n }
+const parseEdit = (b, it) => { try { return realParse(b, it) } catch (e) { throw err(e.status || 400, e.error || 'bad-request', e.message) } }
 const limits = (v, base) => { try { return realLimits(v, base) } catch (e) { throw err(e.status || 400, e.error || 'bad-request', e.message) } }
 const slug = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24)
 const colour = c => { if (typeof c !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(c)) throw bad('color is #rrggbb.'); return c.toLowerCase() }
@@ -36,7 +38,20 @@ const TREE = {
 }
 const AGE = { G: 0, 'TV-Y': 0, PG: 8, 'TV-PG': 8, 'PG-13': 13, 'TV-14': 14, R: 17, 'TV-MA': 17 }
 
+const NOEDIT = { title: null, sort: null, year: null, rating: null, labels: null, summary: null, genres: null, collections: null, people: null, studio: null, tagline: null, aired: null, clear: [], tags: [], art: {} }
+const clone = o => JSON.parse(JSON.stringify(o))
+
 export function makeAdmin(S) {
+  // what a scan found, and what the owner changed. The item that clients see is the one with the edit on it.
+  const scan0 = new Map(), edits = new Map()
+  const mine = iid => { const it = IID.test(iid) && S.items.get(iid); if (!it || it.from) throw err(404, 'missing', 'No such item.'); return it }
+  const show = iid => {
+    const it = S.items.get(iid), sc = scan0.get(iid), e = edits.get(iid)
+    for (const k of ['title', 'sort', 'year', 'rating', 'summary', 'genres', 'collections', 'people', 'studio', 'tagline', 'aired']) it[k] = clone(e[k] ?? sc[k] ?? null)
+    it.labels = [...new Set([...(e.labels ?? sc.labels ?? []), ...e.tags])]
+    for (const c of e.clear) it[c] = null
+    if (it.title === null) it.title = sc.title
+  }
   const { ship, items, profiles, pins, devices, pairs, sessions, meta } = S
   const libs = [
     { lid: 'movies', name: 'Movies', kind: 'movie', paths: ['/media/films'] },
@@ -105,6 +120,65 @@ export function makeAdmin(S) {
     if (lim.allow.length && !lim.allow.some(l => labels.includes(l))) return false
     return !lim.block.some(l => labels.includes(l))
   })
+
+  // an edit or a tag, as the agent does it
+  const applyEdit = (it, e) => {
+    const cur = edits.get(it.id) ?? { ...NOEDIT }
+    if (!scan0.has(it.id)) scan0.set(it.id, clone(it))
+    // clear is per field: only the fields that the request names change
+    const { clear: say, ...rest } = e
+    for (const [k, v] of Object.entries(rest)) cur[k] = v
+    const clear = new Set(cur.clear)
+    for (const f of ['year', 'rating']) {
+      if (say && f in say) say[f] ? clear.add(f) : clear.delete(f)
+      else if (cur[f] !== null && f in rest) clear.delete(f)
+    }
+    cur.clear = [...clear]
+    for (const c of cur.clear) cur[c] = null
+    edits.set(it.id, cur)
+    show(it.id)
+  }
+  const tagIt = (it, add, del) => {
+    if (!scan0.has(it.id)) scan0.set(it.id, clone(it))
+    const cur = edits.get(it.id) ?? { ...NOEDIT }
+    cur.tags = [...new Set([...cur.tags.filter(t => !del.includes(t)), ...add])]
+    edits.set(it.id, cur)
+    show(it.id)
+  }
+  // who would see more or less: do it, look, and put everything back, as the agent does on a copy
+  const sees = () => {
+    const out = new Map()
+    for (const p of profiles) if (!p.owner) out.set('profiles/' + p.id, new Set(visibleTo(p.limits).map(i => i.ref)))
+    for (const [s, sh] of shares) out.set('ships/' + s, new Set(visibleTo(sh.limits).map(i => i.ref)))
+    return out
+  }
+  // the checks of the gateway for the titles and the tags of a tag request
+  const tagPlan = (body) => {
+    const b = obj(body)
+    const refs = list(b.refs, 'refs', 5000, r => typeof r === 'string')
+    const add = b.add === undefined ? [] : list(b.add, 'add', 50, t => typeof t === 'string' && t.length > 0 && t.length <= 100)
+    const del = b.del === undefined ? [] : list(b.del, 'del', 50, t => typeof t === 'string' && t.length > 0 && t.length <= 100)
+    if (!refs.length || !(add.length || del.length)) throw bad('Name the titles and the tags.')
+    for (const r of refs) if (!r.startsWith('~fed:') || !IID.test(r.slice(5))) throw err(404, 'missing', 'One of the titles is not ours.')
+    const its = refs.filter(r => items.get(r.slice(5)) && !items.get(r.slice(5)).from).map(r => items.get(r.slice(5)))
+    return { refs, add, del, its, missing: refs.filter(r => !its.some(it => `~fed:${it.id}` === r)) }
+  }
+  const would = (ids, change) => {
+    const keep = ids.map(id => [id, clone(items.get(id)), edits.has(id) ? clone(edits.get(id)) : undefined, scan0.has(id)])
+    const was = sees()
+    let now
+    try { change(); now = sees() } finally {
+      for (const [id, it, e, had] of keep) { items.set(id, it); e ? edits.set(id, e) : edits.delete(id); if (!had) scan0.delete(id) }
+    }
+    const r = { profiles: {}, ships: {} }
+    for (const [key, b] of was) {
+      const [k, who] = key.split('/')
+      const a = now.get(key)
+      const [gain, lose] = [[...a].filter(x => !b.has(x)), [...b].filter(x => !a.has(x))]
+      if (gain.length || lose.length) r[k][who] = { gain: { count: gain.length, refs: gain.slice(0, 20) }, lose: { count: lose.length, refs: lose.slice(0, 20) } }
+    }
+    return wouldShape(r, new Map([...items.values()].map(i => [i.ref, { it: i }])), ship)
+  }
 
   const profOut = (p, withPin) => ({ id: p.id, name: p.name, color: p.color, owner: p.owner, limits: p.limits, pin: withPin })
   const pinOf = b => (!('pin' in b) ? undefined : b.pin === null ? null : str(b.pin, 'pin', 4, 32))
@@ -199,6 +273,10 @@ export function makeAdmin(S) {
       else throw bad('id must be a TMDB id, or null for none of these.')
       return { ok: true }
     }
+    if (is('GET', /^\/items\/([^/]+)$/)) {
+      const it = mine(m[1])
+      return { scanned: scan0.get(m[1]) ?? clone(it), edit: { ...NOEDIT, ...edits.get(m[1]) } }
+    }
     if (is('GET', /^\/art\/problems$/)) return { missing: [], ended: [], ...S.artProblems }
     const am = /^\/items\/([^/]+)\/art(?:\/(\w+)(?:\/(choices|pick))?)?$/.exec(p)
     if (am) {
@@ -232,25 +310,34 @@ export function makeAdmin(S) {
       }
     }
     if (is('PUT', /^\/items\/([^/]+)$/)) {
-      if (!IID.test(m[1])) throw err(404, 'missing', 'No such item.')
-      const it = items.get(m[1])
-      if (!it || it.from) throw err(404, 'missing', 'No such item.')
-      const b = obj(body)
-      const has = k => b[k] !== undefined && b[k] !== null
-      const strs = (k, n, mx) => (has(k) ? list(b[k], k, n, s => typeof s === 'string' && s.length > 0 && s.length <= mx) : null)
-      const edit = {
-        title: has('title') ? str(b.title, 'title', 1, 300) : null,
-        sort: has('sort') ? str(b.sort, 'sort', 1, 300) : null,
-        year: has('year') ? span(b.year, 'year', 1800, 2200) : null,
-        rating: has('rating') ? str(b.rating, 'rating', 1, 24) : null,
-        labels: strs('labels', 200, 100),
-        summary: has('summary') ? str(b.summary, 'summary', 0, 10000) : null,
-        genres: strs('genres', 200, 300),
-        collections: strs('collections', 30, 300),
-      }
-      for (const [k, v] of Object.entries(edit)) if (v !== null) it[k] = v // what was scanned is not kept here, so null changes nothing
+      const it = mine(m[1])
+      applyEdit(it, parseEdit(obj(body), it)) // the gateway's own checks
       S.emit('library')
       return { ok: true }
+    }
+    if (is('POST', /^\/would$/)) {
+      const b = obj(body)
+      const it = b.edit === undefined ? null : mine(b.iid)
+      const e = it && parseEdit(obj(b.edit), it)
+      const t = b.tags === undefined ? null : tagPlan(b.tags)
+      if (!it && !t) throw bad('Name a change.')
+      if (t && t.its.length > 400) throw err(400, 'too-big', 'Too many titles to check.')
+      const doEdit = () => applyEdit(it, e), doTags = () => { for (const i of t.its) tagIt(i, t.add, t.del) }
+      const ids = [...(it ? [it.id] : []), ...(t ? t.its.map(i => i.id) : [])]
+      const out = would(ids, () => { if (it) doEdit(); if (t) doTags() })
+      if (it && t) {
+        const n = r => Object.values({ ...r.profiles, ...r.ships }).reduce((x, v) => x + v.gain.count, 0)
+        out.order = n(would(ids, doTags)) < n(would(ids, doEdit)) ? ['tags', 'edit'] : ['edit', 'tags']
+      }
+      return out
+    }
+    if (is('POST', /^\/tags$/)) {
+      const { refs, add, del, its, missing } = tagPlan(body)
+      // a tag named Jammed is how a test makes the ship refuse the second poke of 200
+      if (add.includes('Jammed')) return { changed: refs.slice(0, 200), unchanged: refs.slice(200), unknown: [], missing: [], error: 'The ship did not accept that change.', ...(refs.length <= 200 && { changed: [], unchanged: refs }) }
+      for (const it of its) tagIt(it, add, del)
+      S.emit('library')
+      return { changed: refs.filter(r => !missing.includes(r)), unchanged: [], unknown: [], missing, error: null }
     }
     if (is('GET', /^\/profiles$/)) return profiles.map(p => profOut(p, pins.has(p.id)))
     if (is('POST', /^\/profiles$/)) {
@@ -279,6 +366,7 @@ export function makeAdmin(S) {
       if (s === ship) throw bad('You cannot share with yourself.')
       const b = obj(body)
       const old = shares.get(s)
+      if (b.create === true && old) throw err(409, 'exists', 'You already share with this ship. Edit that share instead.')
       shares.set(s, { limits: limits(b.limits, old?.limits ?? NOTHING), accepted: old?.accepted ?? false, comet: 'comet' in b ? flag(b.comet, 'comet') : old?.comet ?? false, since: old?.since ?? Date.now() })
       S.emit('shares')
       return { ok: true }

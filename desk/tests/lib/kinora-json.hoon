@@ -614,10 +614,15 @@
     (sy ~['title' 'sort' 'year' 'rating' 'labels' 'summary' 'genres' 'collections' 'people' 'studio' 'tagline' 'aired' 'clear' 'tags' 'art'])
     (ok (poke '{"clear":[]}') [%edit 'k3m9x2ab' *edit:sur (sy ~['clear'])])
     (ok (poke '{"clear":["year","rating"]}') [%edit 'k3m9x2ab' =/(n=edit:sur *edit:sur n(clear (sy ~[%year %rating]))) (sy ~['clear'])])
+    ::  an object names the fields one by one
+    %+  ok  (poke '{"clear":{"year":true,"rating":false}}')
+    [%edit 'k3m9x2ab' =/(n=edit:sur *edit:sur n(clear (sy ~[%year]))) (sy ~['clear-year' 'clear-rating'])]
     (ok (poke '{}') [%edit 'k3m9x2ab' *edit:sur ~])
     %-  bad
     :~  (poke '{"clear":["title"]}')
         (poke '{"clear":"year"}')
+        (poke '{"clear":{"title":true}}')
+        (poke '{"clear":{"year":1}}')
         (poke '{"people":[{"name":"Ann"}]}')
         (poke '{"studio":1}')
         (poke '{"aired":"soon"}')

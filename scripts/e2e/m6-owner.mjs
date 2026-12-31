@@ -28,6 +28,14 @@ try {
   const shot = async (p, name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, `${String(++n).padStart(2, '0')}-${name}.png`) }) } }
   const go = (p, gw, at) => p.goto(`${gw.url}/#/${at}`)
   const btn = (p, name) => p.getByRole('button', { name, exact: true }).click()
+  // Save waits for the answer to who sees more, because a save before it asks first. A change that lets someone see more asks once more.
+  const saveEdit = async (page, d) => {
+    await d.getByText(/No profile or friend sees more|will see \d+ more|will no longer see/).first().waitFor()
+    await d.getByRole('button', { name: 'Save', exact: true }).click()
+    const sure = page.getByRole('alertdialog', { name: 'This lets people see more' })
+    await sure.waitFor({ timeout: 1500 }).then(() => sure.getByRole('button', { name: 'Save and let them see it' }).click(), () => {})
+    await d.waitFor({ state: 'hidden' })
+  }
   const sw = (d, name, on) => d.getByRole('switch', { name, exact: true }).setChecked(on)
   const sure = (p, name) => p.getByRole('alertdialog').getByRole('button', { name }).click()
   const titles = async d => (await d.get('/api/items?limit=200')).items.filter(i => i.ref.startsWith('~fed:')).map(i => i.title)
@@ -80,8 +88,8 @@ try {
     const ref = await refOf('Paper Moons')
     const edit = async (rating, title) => {
       await go(F, fed, `i/${encodeURIComponent(ref)}`); await btn(F, 'Edit details')
-      const d = F.getByRole('dialog'); await d.getByLabel('Title').fill(title); await d.getByLabel('Age rating').fill(rating)
-      await d.getByRole('button', { name: 'Save' }).click(); await d.waitFor({ state: 'hidden' })
+      const d = F.getByRole('dialog'); await d.getByLabel('Title', { exact: true }).fill(title); await d.getByLabel('Age rating', { exact: true }).fill(rating)
+      await saveEdit(F, d)
     }
     await edit('R', 'Paper Moons'); await sees(c, ['Harbor Lights'], ['Paper Moons'])
     await edit('G', 'Paper Suns'); await sees(c, ['Paper Suns'], ['Paper Moons'])

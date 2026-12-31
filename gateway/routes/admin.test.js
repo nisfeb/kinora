@@ -1,4 +1,3 @@
-import { parseNfo } from '../nfo.js';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,7 +18,7 @@ const tmp = () => mkdtempSync(join(tmpdir(), 'kinora-admin-'));
 
 test('every route is owner only', () => {
   const { routes } = setup();
-  assert.equal(routes.length, 26);
+  assert.equal(routes.length, 25);
   for (const [, p, need] of routes) assert.ok(p.startsWith('/api/admin/') && need === 'owner', p);
 });
 
@@ -151,47 +150,6 @@ test('the folder picker lists directories only', async () => {
   assert.equal((await call(routes, 'GET', '/api/admin/folders?path=relative')).status, 400);
   assert.equal((await call(routes, 'GET', '/api/admin/folders?path=%00')).status, 400);
   assert.equal((await call(routes, 'GET', '/api/admin/folders?path=/')).body.parent, null);
-});
-
-test('edits go to the agent and are validated', async () => {
-  const { ctx, routes } = setup();
-  const put = (id, body) => call(routes, 'PUT', '/api/admin/items/' + id, { body });
-  assert.equal((await put('m0000001', { title: ' New ', rating: 'PG-13', labels: ['a', 'a', 'b'], year: 1999 })).status, 200);
-  assert.deepEqual(ctx.pokes.at(-1), { edit: { iid: 'm0000001', edit: {
-    title: 'New', sort: 'm0000001', year: 1999, rating: 'PG-13', labels: ['a', 'b'] } } });
-  assert.equal((await put('m0000001', { labels: [] })).body.ok, true);
-  assert.equal((await put('zzzzzzzz', { title: 'x' })).status, 404);
-  assert.equal((await put('BAD', { title: 'x' })).status, 404);
-  const n = ctx.pokes.length;
-  for (const body of [null, [], { title: '' }, { title: 5 }, { year: 1.5 }, { year: 10 }, { rating: 'x'.repeat(25) }, { labels: 'a' }, { labels: [1] },
-    { labels: Array(201).fill('a').map((a, i) => a + i) }, { genres: [''] }, { summary: 'x'.repeat(10001) }, { collections: {} }]) {
-    assert.equal((await put('m0000001', body)).status, 400, JSON.stringify(body)?.slice(0, 40));
-  }
-  assert.equal(ctx.pokes.length, n);
-});
-
-test('an edit names only the fields of the request, so the agent keeps the rest, and null undoes one', async () => {
-  const { ctx, routes } = setup();
-  const put = async (body) => {
-    assert.equal((await call(routes, 'PUT', '/api/admin/items/m0000001', { body })).status, 200);
-    return ctx.pokes.at(-1).edit.edit;
-  };
-  assert.deepEqual(await put({ year: 1999 }), { year: 1999 });
-  assert.deepEqual(await put({ rating: null }), { rating: null });
-  assert.deepEqual(await put({ labels: [] }), { labels: [] });
-  assert.deepEqual(await put({ title: null }), { title: null, sort: null }); // its place goes back with the title
-});
-
-test('what a scan can find can be saved again as an edit, and blocked by its label', async () => {
-  const { ctx, routes } = setup();
-  const tags = (t, n) => Array.from({ length: n }, (_, i) => `<${t}>${i} ${'long '.repeat(40)}</${t}>`).join('');
-  const { title, year, rating, labels, genres, collections, summary } = parseNfo(`<movie><title>${'t'.repeat(400)}</title><year>1999</year>
-    <mpaa>Not Rated Unrated Edition of 1999</mpaa>${tags('tag', 60)}${tags('genre', 30)}<set><name>${'s'.repeat(400)}</name></set><plot>${'p'.repeat(5000)}</plot></movie>`);
-  assert.ok(labels[0].length > 90 && labels.length === 60);
-  const r = await call(routes, 'PUT', '/api/admin/items/m0000001', { body: { title, year, rating, labels, genres, collections, summary } });
-  assert.equal(r.status, 200, r.message);
-  assert.deepEqual(ctx.pokes.at(-1).edit.edit.labels, labels);
-  assert.equal((await call(routes, 'POST', '/api/admin/profiles', { body: { name: 'Kid', limits: { block: [labels[0]] } } })).status, 200);
 });
 
 test('profiles: create, change, pin, remove', async () => {
@@ -377,21 +335,6 @@ test('status reports the ship and tolerates missing parts', async () => {
   assert.equal((await call(routes, 'GET', '/api/admin/shares')).status, 503);
 });
 
-test('a new title moves an item to its new place', async () => {
-  const { ctx, routes } = setup({ items: [
-    item('m0000001', { ref: '~fed:m0000001', title: 'The Harbor', sort: 'harbor' }),
-    item('e0000002', { ref: '~fed:e0000002', kind: 'episode', index: 2, title: 'Old', sort: '00002 old' }),
-    item('m0000003', { ref: '~fed:m0000003', title: 'Alien Two', sort: 'aliens 02' }),
-  ] });
-  const sort = async (id, body) => { assert.equal((await call(routes, 'PUT', '/api/admin/items/' + id, { body })).status, 200); return ctx.pokes.at(-1).edit.edit.sort; };
-  assert.equal(await sort('m0000001', { title: 'A Lighthouse' }), 'lighthouse');
-  assert.equal(await sort('m0000001', { title: 'The Harbor' }), 'harbor');
-  assert.equal(await sort('e0000002', { title: 'New' }), '00002 new');
-  assert.equal(await sort('m0000003', { title: 'Another' }), 'aliens 02', 'a place that was chosen stays');
-  assert.equal(await sort('m0000001', { title: 'B', sort: 'zz' }), 'zz');
-  assert.equal(await sort('m0000001', { labels: [] }), undefined, 'the agent keeps the place it has');
-});
-
 test('profiles whose names give the same id are two profiles', async () => {
   const p = { name: 'x', color: '#aabbcc', owner: false, limits: {} };
   const { ctx, routes } = setup({ profiles: { owner: { ...p, owner: true }, zoe: p, profile: p } });
@@ -430,4 +373,15 @@ test('F43 two folders of one library may not hold each other', async () => {
   const sibling = join(dir, 'Sci-fi-2');
   mkdirSync(sibling);
   assert.equal((await call(routes, 'POST', '/api/admin/libraries', { body: { name: 'Shows', kind: 'show', paths: [inner, sibling] } })).status, 200);
+});
+
+test('a new share over one that exists is refused, so a form from an old list cannot replace it', async () => {
+  const lim = { libs: ['~fed:movies'], items: [], age: 13, unrated: false, allow: [], block: [], downloads: false, height: 720, streams: 2, until: null, folders: [] };
+  const { ctx, routes } = setup({ shares: { '~pel': { limits: lim, accepted: true, comet: false, since: 5 } } });
+  const r = await call(routes, 'PUT', '/api/admin/shares/~pel', { body: { limits: { age: 18 }, create: true } });
+  assert.equal(r.status, 409);
+  assert.equal(r.error, 'exists');
+  assert.equal(ctx.pokes.length, 0, 'nothing was poked');
+  assert.equal((await call(routes, 'PUT', '/api/admin/shares/~new-ship', { body: { limits: { age: 18 }, create: true } })).status, 200);
+  assert.equal((await call(routes, 'PUT', '/api/admin/shares/~pel', { body: { limits: { age: 18 } } })).status, 200, 'an edit is not a create');
 });

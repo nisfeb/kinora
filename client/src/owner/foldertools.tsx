@@ -4,19 +4,23 @@ import { useEffect, useState } from 'preact/hooks'
 import { api, ApiError, Card, forget } from '../api'
 import { Folder, OnFiled, tree, useFolders } from '../folders'
 import { Icon, Menu, toast } from '../ui'
-import { copy, gains, loadWorld, World } from './access'
-import { Busy, Confirm, Empty, Fail, Field, Modal, Switch, useAct } from './common'
+import { Act, Answer, lines, loadNames, loadView } from './would'
+import { lifted, View } from './lifted'
+import { adm, Busy, Confirm, Empty, Fail, Field, Modal, Switch, useAct } from './common'
 
 const MAX_DEPTH = 8
 const dent = (n: number) => '\u00a0\u00a0'.repeat(n)
 
 // Says what a change would open and to whom, before it is made. Nothing is sent until the owner agrees.
-function Opens({ lines, yes, onYes, onNo }: { lines: string[]; yes: string; onYes: () => void; onNo: () => void }) {
+// `lines` is null when the ship could not say who the change reaches.
+function Opens({ lines, yes, onYes, onNo }: { lines: string[] | null; yes: string; onYes: () => void; onNo: () => void }) {
+  const title = lines ? 'This opens titles to more people' : 'Cannot tell who this changes'
   return (
-    <Modal label="This opens titles to more people" role="alertdialog" onClose={onNo} wide>
-      <h2>This opens titles to more people</h2>
-      <ul class="gains">{lines.map(l => <li key={l}>{l}</li>)}</ul>
-      <p class="help">A title can still be hidden by an age limit, a blocked label, downloads or an end date.</p>
+    <Modal label={title} role="alertdialog" onClose={onNo} wide>
+      <h2>{title}</h2>
+      {lines
+        ? <><ul class="gains">{lines.map(l => <li key={l}>{l}</li>)}</ul><p class="help">A title can still be hidden by an age limit, a blocked label, downloads or an end date.</p></>
+        : <p>The ship has not said who would see more or fewer titles after this change. Saving may let someone see a title that you meant to keep from them.</p>}
       <div class="row-btns">
         <button class="btn" data-autofocus onClick={onNo}>Cancel</button>
         <button class="btn primary" onClick={onYes}>{yes}</button>
@@ -25,27 +29,58 @@ function Opens({ lines, yes, onYes, onNo }: { lines: string[]; yes: string; onYe
   )
 }
 
+const LATE = 120000
+// Who sees more after these changes: the ship's own answer for the titles, and the limits that lift.
+// Null when the ship cannot say, whatever the reason, and never an empty list for that.
+export async function whoOpens(acts: Act[]): Promise<string[] | null> {
+  const slow = new Promise<null>(r => setTimeout(() => r(null), LATE))
+  const ask = (a: Act[]) => adm<Answer>('/would', 'POST', { actions: a }).catch(async (e) => {
+    // A title that has gone is named by the ship and left out, and the owner is asked about the rest. Any other failure cannot be told.
+    const bad = new Set(e instanceof ApiError && e.code === 'missing' ? e.refs : [])
+    if (!bad.size) throw e
+    const rest = acts.map(x => 'folder-items' in x ? { 'folder-items': { ...x['folder-items'], add: x['folder-items'].add.filter(r => !bad.has(r)) } } : x)
+      .filter(x => !('folder-items' in x) || x['folder-items'].add.length || x['folder-items'].del.length)
+    return rest.length ? adm<Answer>('/would', 'POST', { actions: rest }) : null
+  })
+  try {
+    const got = await Promise.race([Promise.all([ask(acts), loadNames(), loadView()]), slow])
+    if (!got) return null
+    const [answer, names, view] = got
+    return [...(answer ? lines(answer, names, 'gain') : []), ...lifted(view, acts)]
+  } catch { return null }
+}
+
+// Shown while the question is on its way. A long list is asked in parts, so it can take a while, and the button that asked stays off.
+function Checking({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t) }, [])
+  const s = Math.floor((now - since) / 1000)
+  return s < 1 ? null : <p class="help" role="status">Checking who this reaches{s > 2 ? `. This can take a while for many titles (${s} s)` : ''}</p>
+}
+
 // Asks what the change would open. `go` runs at once if it opens nothing, or after the owner says yes.
 export function useOpens() {
-  const [p, set] = useState<{ lines: string[]; go: () => void; no: () => void; yes: string } | null>(null)
+  const [p, set] = useState<{ lines: string[] | null; go: () => void; no: () => void; yes: string } | null>(null)
+  const [since, setSince] = useState<number | null>(null)
   const [err, setErr] = useState('') // a failure after yes, which the caller's own form does not hear of
   return {
-    async guard(change: (d: World) => void, go: () => Promise<unknown>, yes: string, refs: string[] = []) {
+    async guard(acts: Act[], go: () => Promise<unknown>, yes: string) {
       setErr('')
-      // The button that asked goes disabled while the world loads, which drops focus. The question hands it back when it closes.
+      // The button that asked goes disabled while the question is on its way, which drops focus. The question hands it back when it closes.
       const from = document.activeElement as HTMLElement | null
       const back = () => { set(null); setTimeout(() => { if (from?.isConnected) { from.focus({ preventScroll: true }); from.scrollIntoView({ block: 'nearest' }) } }) }
-      const lines = async () => { const w = await loadWorld(refs); return gains(w, copy(w, change)) }
       const fail = (e: Error) => { const m = e?.message || 'Could not do that. Try again.'; toast(m); setErr(m) }
-      // After the owner says yes the world is read again. If it now opens more than was shown, the owner is asked again, so a change made elsewhere in between does not go through unseen.
-      const ask = (shown: string[]) => set({
+      // After the owner says yes the question is asked again. If it now opens more than was shown, or cannot be answered, the owner is asked again, so a change made elsewhere in between does not go through unseen.
+      // An owner who already said yes to "cannot tell" is not asked twice for that.
+      const ask = (shown: string[] | null) => set({
         lines: shown, yes, no: back,
-        go: () => { set(null); setErr(''); lines().then(now => now.every(l => shown.includes(l)) ? (back(), go()) : ask(now)).then(undefined, fail) },
+        go: () => { set(null); setErr(''); setSince(Date.now()); (shown === null ? Promise.resolve(shown) : whoOpens(acts)).finally(() => setSince(null)).then(now => (shown === null || (now && now.every(l => shown.includes(l)))) ? (back(), go()) : ask(now)).then(undefined, fail) },
       })
-      const first = await lines()
-      if (first.length) ask(first); else await go()
+      setSince(Date.now())
+      const first = await whoOpens(acts).finally(() => setSince(null))
+      if (first === null || first.length) ask(first); else await go()
     },
-    node: <><Fail err={err} />{p && <Opens lines={p.lines} yes={p.yes} onYes={p.go} onNo={p.no} />}</>,
+    node: <><Fail err={err} />{since !== null && <Checking since={since} />}{p && <Opens lines={p.lines} yes={p.yes} onYes={p.go} onNo={p.no} />}</>,
   }
 }
 
@@ -95,7 +130,7 @@ export function FolderForm({ list, folder, parent, onClose, done }: { list: Fold
       if (!Object.keys(diff).length) return done(folder.fid)
       const go = async () => { await api('/api/folders/' + folder.fid, { method: 'PUT', body: diff }); forget(); toast('Folder saved'); done(folder.fid) }
       if (into === folder.parent) return go()
-      await opens.guard(d => { d.folders[folder.fid].parent = into }, go, 'Move it anyway')
+      await opens.guard([{ folder: { fid: folder.fid, parent: into } }], go, 'Move it anyway')
     })
   }
   return (
@@ -122,11 +157,11 @@ export function FolderForm({ list, folder, parent, onClose, done }: { list: Fold
 // Says plainly what goes and what stays.
 export function DeleteFolder({ list, folder, onClose, done }: { list: Folder[]; folder: Folder; onClose: () => void; done: () => void }) {
   const { busy, run } = useAct()
-  const [world, setWorld] = useState<World | null>(null)
-  useEffect(() => { loadWorld().then(setWorld, () => {}) }, [])
+  const [world, setWorld] = useState<View | null>(null)
+  useEffect(() => { loadView().then(setWorld, () => {}) }, [])
   const kids = list.filter(f => f.parent === folder.fid).length
   const up = list.find(f => f.fid === folder.parent)
-  const who = world ? [...Object.keys(world.people).filter(k => world.people[k].limits.folders.includes(folder.fid)).map(k => world.people[k].name), ...Object.values(world.groups).filter(g => g.folders.includes(folder.fid)).map(g => 'the group ' + g.name)] : []
+  const who = world ? [...Object.keys(world.people).filter(k => world.people[k].limits.folders?.includes(folder.fid)).map(k => world.people[k].name), ...Object.values(world.groups).filter(g => g.folders.includes(folder.fid)).map(g => 'the group ' + g.name)] : []
   const text = [
     `The ${folder.count} title${folder.count === 1 ? '' : 's'} in it stay in their libraries. Only the folder goes.`,
     kids ? `Its ${kids} folder${kids === 1 ? '' : 's'} move${kids === 1 ? 's' : ''} up to ${up ? up.name : 'the top level'}.` : 'It has no folders inside.',
@@ -177,7 +212,7 @@ export function AddTitles({ folder, onClose }: { folder: Folder; onClose: () => 
   const refs = chosen.map(c => c.ref)
   const add = () => run(async () => {
     const go = async () => { const gone = (await file(folder.fid, { add: refs })).length, n = refs.length - gone; forget(); toast(`Added ${n} title${n === 1 ? '' : 's'} to ${folder.name}.` + left(gone)); onClose() }
-    await opens.guard(d => { d.folders[folder.fid].items.push(...refs) }, go, 'Add them anyway', refs)
+    await opens.guard([{ 'folder-items': { fid: folder.fid, add: refs, del: [] } }], go, 'Add them anyway')
   })
   return (
     <Modal label={'Add titles to ' + folder.name} onClose={onClose} wide>
@@ -213,7 +248,7 @@ export function AddToFolderDialog({ refs, onResult, onClose }: { refs: string[];
   const put = (f: Folder, add: boolean) => { const el = document.activeElement as HTMLElement | null; return run(async () => {
     const go = async () => { const out = await send(f, add ? { add: refs } : { del: refs }); forget(); reload(); toast(add ? `Added to ${f.name}.${out}` : `Taken out of ${f.name}.`) }
     if (!add) return go()
-    await opens.guard(d => { d.folders[f.fid].items.push(...refs) }, go, 'Add it anyway', refs)
+    await opens.guard([{ 'folder-items': { fid: f.fid, add: refs, del: [] } }], go, 'Add it anyway')
   }).then(() => { reload(); setTimeout(() => { if (el?.isConnected && el !== document.activeElement) el.focus({ preventScroll: true }) }, 50) }) } // the switch is off while it works, which drops the focus
   const make = (e: Event) => {
     e.preventDefault()

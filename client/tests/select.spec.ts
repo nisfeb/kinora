@@ -345,8 +345,6 @@ test('the bar of a phone has room for five buttons in one row, and a long failur
   await page.getByRole('dialog').getByRole('textbox').fill('New'); await btn(page, 'Make it and add').click()
   await expect(page.locator('.selnotes p')).toHaveCount(1)
   await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
-  // "Tag" comes before "Done"
-  await page.evaluate(() => { const l = document.querySelectorAll('.selacts .btn'), t = l[1].cloneNode() as HTMLElement; t.textContent = 'Tag'; l[l.length - 1].before(t) })
   for (const width of [390, 360]) {
     await page.setViewportSize({ width, height: 844 })
     const b = await page.locator('.selacts .btn').evaluateAll(l => l.map(e => { const r = e.getBoundingClientRect(); return { y: r.y, h: r.height, w: r.width, fits: e.scrollWidth <= e.clientWidth && r.left >= 0 && r.right <= innerWidth } }))
