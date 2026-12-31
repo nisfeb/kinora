@@ -249,8 +249,9 @@
   =/  rc  &(?=(~ rating.new) (cl %rating))
   =/  clear=(set ?(%year %rating))
     %-  silt
-    ^-  (list ?(%year %rating))
-    (weld ?:(yc ~[%year] ~) ?:(rc ~[%rating] ~))
+    =/  y=(list ?(%year %rating))  ?:(yc ~[%year] ~)
+    =/  r=(list ?(%year %rating))  ?:(rc ~[%rating] ~)
+    (weld y r)
   %-  some
   %=  old
     title        ?:((has 'title') title.new title.old)

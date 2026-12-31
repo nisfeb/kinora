@@ -244,8 +244,8 @@
     ::  cord), applied in order to one copy and compared once
     =/  n  (rush i.t.t.path hex)
     ?~  n  ~
-    =/  j  (de-json:html `@t`u.n)
-    ?.  &(?=(^ j) ?=([%a *] u.j))  ~
+    =/  j  (de:json:html `@t`u.n)
+    ?.  ?=([~ %a *] j)  ~
     =/  a  (mule |.((turn p.u.j action:dejs:js)))
     ?:  ?=(%| -.a)  ~
     (jr:hp (would:hp p.a))
@@ -415,11 +415,14 @@
   =/  hit
     |=  a=action:sur
     ^-  (list iid:sur)
-    ?+(-.a ~ %edit ~[iid.a], %tag iids.a)
+    ?:  ?=(%edit -.a)  ~[iid.a]
+    ?:  ?=(%tag -.a)  iids.a
+    ~
   =/  ids=(list iid:sur)
-    ?.  (levy as |=(a=action:sur ?=(?(%edit %tag) -.a)))
+    ?.  (levy as |=(a=action:sur |(?=(%edit -.a) ?=(%tag -.a))))
       ~(tap in (~(uni in ~(key by items)) ~(key by items:nw)))
-    (reach (silt (zing (turn as hit))))
+    =/  all=(list iid:sur)  (zing (turn as hit))
+    (reach (silt all))
   =/  was  (eff-of ids)
   =/  is   (eff-of:nw ids)
   =/  cut

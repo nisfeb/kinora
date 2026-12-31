@@ -547,6 +547,8 @@
     ^-  item:sur
     =/  i  (mk 'a1' `r)
     i(title t, year `y, summary t, labels (sy ~[l]))
+  =/  open=limits:sur  lim
+  =^  l  w  (go w fed t0 [%share pel open(unrated %.y) %.n])
   =^  l  w  (go w fed t0 [%items ~[(scan 'Scanned 2' 2.001 'R' 'Scanned')] ~])
   =^  l  w  (go w fed t0 [%items ~[(scan 'Scanned 3' 2.002 'NC-17' 'Third')] ~])
   =/  s  (~(got by shelves:(sav w pel)) fed)
