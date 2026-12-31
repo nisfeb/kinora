@@ -253,6 +253,7 @@ test('after a reconnect the rooms are read again', async (t) => {
   const b = (await room(owner)).json.id;
   assert.equal((await beat(owner, '~fed', a)).status, 200);
   // a room ends while the gateway cannot hear
+  await fake.acked();
   fake.dropStreams();
   fake.killChannels();
   delete fake.data.rooms[`~fed/${b}`];

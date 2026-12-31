@@ -60,10 +60,10 @@ function container(format, path) {
 // container's own duration may be another stream's. A stream with no packet in the window
 // ended before it, so the start of the window bounds it: that is `from`.
 // `frames` has the length of a frame for each stream index that is asked for.
-async function streamEnds(path, frames, duration, signal, select = []) {
+async function streamEnds(path, frames, duration, signal, tailMs, select = []) {
   const from = Math.max(0, duration / 1000 - 30);
   const out = await exec('ffprobe', ['-v', 'error', ...select, '-read_intervals', `${from}%`,
-    '-show_entries', 'packet=stream_index,pts_time,dts_time,duration_time', '-of', 'csv=p=0', ...input(path)], { signal, timeout: TAIL_MS });
+    '-show_entries', 'packet=stream_index,pts_time,dts_time,duration_time', '-of', 'csv=p=0', ...input(path)], { signal, timeout: Math.min(tailMs, TAIL_MS) });
   const ends = {};
   for (const line of out.split('\n')) {
     const [index, pts, dts, dur] = line.split(',');
@@ -78,10 +78,10 @@ async function streamEnds(path, frames, duration, signal, select = []) {
 }
 
 // The same for the sound of a music file. The picture in it is left out.
-async function soundEnd(path, index, duration, signal) {
-  const { from, ends } = await streamEnds(path, { [index]: 0.05 }, duration, signal, ['-select_streams', String(index)]);
+async function soundEnd(path, index, duration, signal, tailMs) {
+  const { from, ends } = await streamEnds(path, { [index]: 0.05 }, duration, signal, tailMs, ['-select_streams', String(index)]);
   // nothing near the end the header claims: the file was cut short, so read it all
-  if (ends[index] === undefined && from > 0) return soundEnd(path, index, 0, signal);
+  if (ends[index] === undefined && from > 0) return soundEnd(path, index, 0, signal, tailMs);
   return ends[index] ?? from;
 }
 
@@ -97,7 +97,8 @@ function musicTags(...from) {
   return out;
 }
 
-export async function probe(path, signal) {
+// `tailMs` is the time in ms that a read of the end of the file may take. Without it the header's length is used.
+export async function probe(path, signal, tailMs = TAIL_MS) {
   const j = JSON.parse(await exec('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', '-show_chapters', ...input(path)], { signal }));
   const f = j.format ?? {};
   const tags = Object.fromEntries(Object.entries(f.tags ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
@@ -126,14 +127,14 @@ export async function probe(path, signal) {
     // sound: its tags as they are in the file. A picture inside is not a video.
     info.tags = musicTags(f.tags, stream);
     if (info.audio.length) {
-      const end = await soundEnd(path, info.audio[0].index, info.duration, signal).then((e) => Math.round(e * 1000) - info.start, () => null);
+      const end = await soundEnd(path, info.audio[0].index, info.duration, signal, tailMs).then((e) => Math.round(e * 1000) - info.start, () => null);
       // the container's guess of a length is poor for some mp3, so the end of the last packet is better
       if (end !== null && end > 0) info.duration = end;
     }
   } else {
     // All streams in one run. To seek by a sound stream alone ffprobe reads a whole MKV, since only the video is in its index.
     const v = info.video;
-    const tail = await streamEnds(path, { ...Object.fromEntries(info.audio.map((a) => [a.index, 0])), [v.index]: 1 / v.fps }, info.duration, signal).catch(() => null);
+    const tail = await streamEnds(path, { ...Object.fromEntries(info.audio.map((a) => [a.index, 0])), [v.index]: 1 / v.fps }, info.duration, signal, tailMs).catch(() => null);
     const at = (i) => tail && Math.max(0, Math.round((tail.ends[i] ?? tail.from) * 1000) - info.start);
     v.duration = at(v.index) ?? info.duration;
     for (const a of info.audio) a.end = at(a.index);

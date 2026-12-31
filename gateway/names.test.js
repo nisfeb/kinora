@@ -33,6 +33,11 @@ test('films: a name that mixes spaces and dots still gives its year', () => {
   assert.deepEqual(movie('Dr. Strangelove (1964).mkv'), ['Dr. Strangelove', 1964]);
 });
 
+test('episodes: a checksum at the end is no title', () => {
+  const e = p('Show/[Group] Show - 05 (1080p) [A1B2C3D4].mkv', 'show');
+  assert.deepEqual([e.eps, e.title], [[5], '']);
+});
+
 test('films: a title may start with a bracket', () => {
   assert.deepEqual(movie('[REC] (2007).mkv'), ['[REC]', 2007]);
   assert.deepEqual(movie('[REC]\u00b2/[REC]\u00b2 (2009).mkv'), ['[REC]\u00b2', 2009]);
