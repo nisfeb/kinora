@@ -10,11 +10,11 @@ const GENERIC = /^(?:movie|film|video|main|feature)$/i;
 const SPAN = /\(((?:19|20)\d\d)\s*[-–]\s*(?:(?:19|20)\d\d)?\s*\)/; // the years that a show or a set of films ran
 const PART = /[ ._-]+(?:cd|dis[ck]|dvd|part|pt)[ ._-]*\d{1,2}$/i;
 const SEASON = /^(?:season|series|staffel|saison|temporada|s)[ ._-]*(\d{1,2})$/i;
-const SXE = /(?<![a-z0-9])s(\d{1,3})[ ._-]?e(\d{1,4})((?:(?:-(?:s\1)?e|-|[ ._]?e)\d{1,4}(?![\dpi]))*)(?!\d)/i;
-const NXM = /(?<![a-z0-9])(\d{1,2})x(\d{1,4})((?:-(?:\1x)?\d{1,4}(?![\dpix]))*)(?![\dpi])/i;
+const SXE = /(?<![a-z0-9])s(\d{1,3})[ ._-]?e(\d{1,4})((?:(?:-(?:s\1)?e|-(?!(?:1080|1440|2160|4320)(?!\d))|[ ._]?e)\d{1,4}(?![\dpi]))*)(?!\d)/i;
+const NXM = /(?<![a-z0-9])(\d{1,2})x(\d{1,4})((?:-(?:\1x|(?!(?:1080|1440|2160|4320)(?!\d)))\d{1,4}(?![\dpix]))*)(?![\dpi])/i;
 const DATE = /(?<!\d)((?:19|20)\d\d)[.\-_ ](\d{2})[.\-_ ](\d{2})(?!\d)/;
-const LEAD = /^(?!(?:19|20)\d\d)(\d{1,4})(?=[ ._-]|$)/;
-const DASH = /[ ._]-[ ._]+(?!(?:19|20)\d\d)(\d{1,4})(?:v\d)?(?=$|[ ._]*[\[(]|[ ._]+-[ ._])/; // "[Group] Show - 01 [1080p]"
+const LEAD = /^(?!(?:19|20)\d\d)(?!(?:1080|1440|2160|4320)(?!\d))(\d{1,4})(?=[ ._-]|$)/;
+const DASH = /[ ._]-[ ._]+(?!(?:19|20)\d\d)(?!(?:1080|1440|2160|4320)(?!\d))(\d{1,4})(?:v\d)?(?=$|[ ._]*[\[(]|[ ._]+-[ ._])/; // "[Group] Show - 01 [1080p]"
 const EP = /(?:^|[ ._-])(?:e|ep|episode)[ ._-]?(\d{1,4})(?=[ ._-]|$)/i;
 
 const SYSTEM = /^(?:@eadir|#recycle|\$recycle\.bin|lost\+found)$/i;
@@ -32,10 +32,10 @@ const seasonOf = (d) => (/^specials?$/i.test(d) ? 0 : SEASON.test(d) ? +SEASON.e
 export function titleYear(s, episode = false) {
   const tags = (x) => x.replace(/\[[^\]]*\]/g, ' ');
   s = s.replace(/\{edition-[^}]*\}/gi, ' ').trim();
-  // a leading group is a title ("[REC]") when without it no word is left
+  // a leading group is a title ("[REC]") when nothing but a year is left without it
   const lead = /^\[[^\]]*\]/.exec(s)?.[0];
   const bare = tags(s);
-  s = (lead && /\p{L}/u.test(lead) && !QUALITY.test(lead) && !/\p{L}/u.test(bare) ? lead + tags(s.slice(lead.length)) : bare).trim();
+  s = (lead && /\p{L}/u.test(lead) && !QUALITY.test(lead) && !/[\p{L}\p{Nd}]/u.test(bare.replace(/\(\s*\d{4}\s*\)/, '')) ? lead + tags(s.slice(lead.length)) : bare).trim();
   s = /\s/.test(s) ? s.replace(/_/g, ' ') : s.replace(/[._]/g, ' ');
   s = s.replace(/\.(?=(?:19|20)\d\d(?!\d))|(?<=(?:^|[\s.])(?:19|20)\d\d)\.(?=\w)/g, ' '); // "Heat 1995.x264": a dot beside the year
   // an edition or quality word as the first word is part of the title ("Unrated (2005)")

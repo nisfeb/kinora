@@ -37,6 +37,9 @@ test('films: a title may start with a bracket', () => {
   assert.deepEqual(movie('[REC] (2007).mkv'), ['[REC]', 2007]);
   assert.deepEqual(movie('[REC]\u00b2/[REC]\u00b2 (2009).mkv'), ['[REC]\u00b2', 2009]);
   assert.deepEqual(movie('[Group] Film (2005) [1080p].mkv'), ['Film', 2005]);
+  assert.deepEqual(movie('[YTS.MX] 1917 (2019).mkv'), ['1917', 2019]);
+  assert.deepEqual(movie('[Group] 300 (2006) [1080p].mkv'), ['300', 2006]);
+  assert.deepEqual(movie('[RARBG] 21 (2008) [720p].mkv'), ['21', 2008]);
 });
 
 test('films: the folder fills in what the file lacks', () => {
@@ -177,4 +180,10 @@ test('music has no extras folders and no samples', () => {
   assert.equal(skipDir('Extras', 'music'), false);
   assert.equal(skipDir('@eaDir', 'music'), true);
   assert.equal(skipDir('.hidden', 'music'), true);
+});
+
+test('shows: a resolution is not an episode number', () => {
+  for (const n of ['Show/Season 1/Show - 1080.mkv', 'Show/Season 1/Show - 2160 - Name.mkv', 'Show/Season 1/1080 - Name.mkv', 'Show - S01E02-1080.mkv']) {
+    assert.ok(!p(n, 'show').eps.some((e) => e >= 1000), n);
+  }
 });
