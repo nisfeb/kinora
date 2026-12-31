@@ -39,9 +39,9 @@ export function Home({ rooms, owner }: { rooms: RoomItem[]; owner?: boolean }) {
   const rows = data.rows.filter(r => r.items.length)
   if (!rows.length) return (
     <section class="gate"><h1>Nothing to watch yet</h1>
-      {invited?.length ? <p class="lede">{invited.join(', ')} {invited.length > 1 ? 'have' : 'has'} shared films with you. Accept {invited.length > 1 ? 'them' : 'it'} to see them here.</p>
-        : <p class="lede">{owner ? 'Once a library is added and scanned, it shows up here.' : 'Ask the owner to share films with this profile.'}</p>}
-      {invited?.length ? <a class="btn primary" href={href('owner', 'sharing')}>Open Sharing</a> : owner && <a class="btn primary" href={href('owner', 'libraries')}>Add a library</a>}
+      {invited?.length ? <><p class="lede">{invited.join(', ')} {invited.length > 1 ? 'have' : 'has'} shared films with you. Accept {invited.length > 1 ? 'them' : 'it'} to see them here.</p><a class="btn primary" href={href('owner', 'sharing')}>Open Sharing</a></> : null}
+      <p class="lede">{owner ? 'Once a library is added and scanned, it shows up here.' : 'Ask the owner to share films with this profile.'}</p>
+      {owner && <a class="btn" href={href('owner', 'libraries')}>Add a library</a>}
     </section>
   )
   return (
