@@ -484,3 +484,23 @@ test('a title of a friend filed into a folder of a profile is named with the fri
   const body = await r.json()
   expect(JSON.stringify(body.profiles)).toContain('Reef Notes (from ~pel)')
 })
+
+test('a confirm that is pressed twice while the ship is asked again saves once', async ({ page }) => {
+  await nora(page, [])
+  await group(page, { folders: ['privatefold1'] })
+  await page.goto('/#/owner/groups')
+  await page.getByRole('button', { name: 'Edit Little' }).click()
+  const dlg = page.getByRole('dialog')
+  await dlg.getByRole('switch', { name: 'Nora' }).click()
+  let asked = 0, saves = 0
+  await page.route('**/api/admin/would', async r => { if (++asked > 1) await new Promise(f => setTimeout(f, 1000)); await r.fallback() })
+  await page.route('**/api/admin/groups/**', r => { if (r.request().method() !== 'GET') saves++; return r.fallback() })
+  await dlg.getByRole('button', { name: 'Save group' }).click()
+  const yes = page.getByRole('alertdialog').getByRole('button', { name: 'Save the group' })
+  await expect(yes).toBeVisible()
+  await yes.dblclick()
+  await toast(page, 'Group saved')
+  await page.waitForTimeout(500)
+  expect(saves).toBe(1)
+  expect((await groups(page))[0].pids).toEqual(['nora'])
+})
