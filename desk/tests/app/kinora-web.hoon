@@ -471,6 +471,20 @@
   ;<  ~  bind:m  (ex-equal !>((codes c)) !>(`(list @ud)`~[400]))
   ;<  ~  bind:m  (ex-equal !>((lent (acts a))) !>(0))
   (ex-equal !>((lent (acts d))) !>(1))
+::  G6: sharing with a comet needs the comet switch, and the answer says so
+::
+++  test-share-comet-needs-the-switch
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  =/  url=@t  (rap 3 '/apps/kinora/api/admin/shares/' (scot %p (bex 70)) ~)
+  =/  lim=@t  '"limits":{"items":[],"unrated":false,"allow":[],"block":[],"downloads":false}'
+  ;<  ~  bind:m  start
+  ;<  a=(list card)  bind:m  (http & 'PUT' url (rap 3 '{' lim ',"comet":false}' ~))
+  ;<  b=(list card)  bind:m  (http & 'PUT' url (rap 3 '{' lim ',"comet":true}' ~))
+  ;<  ~  bind:m  (ex-equal !>((codes a)) !>(`(list @ud)`~[400]))
+  ;<  ~  bind:m  (ex-equal !>((lent (acts a))) !>(0))
+  (ex-equal !>((lent (acts b))) !>(1))
 ::  F52: a stranger cannot hold a subscription on our responses
 ::
 ++  test-watch-stranger

@@ -493,6 +493,8 @@
     o+(~(put by p.s) 'ship' s+k)
   ::
       [%'PUT' %admin %shares @ ~]
+    ?:  &(=(%pawn (clan:title (ship-of:dj i.t.t.way.x))) !(yes:web (get:web body 'comet')))
+      (no id 400 'bad-request' 'That ship is a comet. Allow sharing with a comet first.')
     =.  hc  listen
     %+  poke  /act/[id]
     :^  %share  (ship-of:dj i.t.t.way.x)  (limits:dj (get:web body 'limits'))
