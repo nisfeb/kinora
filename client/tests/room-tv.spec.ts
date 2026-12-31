@@ -76,12 +76,6 @@ test('a remote joins from the notice on another screen, and hides one that is no
   const toNotice = async (to: RegExp) => {
     await page.getByRole('searchbox').focus()
     await reach(page, to, 'ArrowDown')
-
-  // from the search box, up to the notice, and left to its Join
-  const toNotice = async () => {
-    await page.getByRole('searchbox').focus()
-    await page.keyboard.press('ArrowUp')
-    await reach(page, /^Join /, 'ArrowLeft')
   }
   await toNotice(/^Hide the invitation from ~bus/)
   await page.keyboard.press('Enter')

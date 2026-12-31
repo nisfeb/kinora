@@ -1244,6 +1244,7 @@ test('a show in several folders has the strictest rating and the labels of them 
   assert.equal(shows.length, 1);
   assert.equal(ageOf(shows[0].rating), ageOf('TV-MA'));
   assert.deepEqual(shows[0].labels.sort(), ['a', 'b']);
+});
 
 test('F37 one unreadable nfo does not stop the others', { skip: process.getuid?.() === 0 }, async (t) => {
   const s = setup();
