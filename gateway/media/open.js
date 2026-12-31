@@ -6,6 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { decide, preferred, sound } from './decide.js';
 import { detectEncoder, keyOf, openPlay, prune } from './play.js';
 import { thumb } from './thumbs.js';
+import { hashOf, listed, offered } from '../substore.js';
 
 const ENCODERS = { nvenc: 'h264_nvenc', vaapi: 'h264_vaapi', libx264: 'libx264' };
 const CAPS = ['h264', 'hevc', 'av1', 'vp9', 'aac', 'opus', 'flac', 'ac3', 'maxHeight'];
@@ -38,6 +39,16 @@ export function wants(b) {
 // The height limit went down while this played, and the picture is over it.
 export const narrowed = (o, was, now) => now != null && (was == null || now < was) && (o.play.video?.height ?? 0) > now;
 
+// The versions of an item, best first. A version number is a place in this list, also for subtitles from the internet.
+export function filesOf(db, iid) {
+  const rows = db.prepare(`SELECT f.* FROM files f JOIN file_items i ON i.file = f.id WHERE i.iid = ? AND f.error IS NULL AND f.info IS NOT NULL`).all(iid);
+  const files = [];
+  for (const r of rows) {
+    try { files.push({ r, info: JSON.parse(r.info) }); } catch { /* an unreadable row is not a version */ }
+  }
+  return files.sort((a, b) => (b.info.video?.height ?? 0) - (a.info.video?.height ?? 0) || b.r.size - a.r.size);
+}
+
 export function local(ctx) {
   const plays = new Map(); // cache key -> {key, play, refs}
   let encoder = null, pruned = 0;
@@ -50,12 +61,7 @@ export function local(ctx) {
   // Gives {handle, mode, path, play, audio, sub, release()}. maxHeight is the
   // agent's limit. A remote viewer cannot be handed the file itself.
   async function open(iid, w, { maxHeight = null, remote = false } = {}) {
-    const rows = ctx.db.prepare(`SELECT f.* FROM files f JOIN file_items i ON i.file = f.id WHERE i.iid = ? AND f.error IS NULL AND f.info IS NOT NULL`).all(iid);
-    const files = [];
-    for (const r of rows) {
-      try { files.push({ r, info: JSON.parse(r.info) }); } catch { /* an unreadable row is not a version */ }
-    }
-    files.sort((a, b) => (b.info.video?.height ?? 0) - (a.info.video?.height ?? 0) || b.r.size - a.r.size);
+    const files = filesOf(ctx.db, iid);
     const n = w.version ?? preferred(files.map((f) => f.info), w.caps, { height: w.height, maxHeight });
     const pick = files[n];
     if (!pick || (!pick.info.video && !pick.info.audio.length)) throw fail(404, 'missing', 'That item is not here.');
@@ -70,9 +76,13 @@ export function local(ctx) {
     const have = new Set(probed.subs.map((x) => x.path).filter(Boolean));
     // sound has no subtitles, no keyframes and no height to limit
     const snd = !probed.video;
+    // subtitles that the owner fetched, for viewers that may have them. They come after every other track, oldest first.
+    let dl = [];
+    if (!snd && offered({ remote })) dl = await listed(join(ctx.config.data, 'custom', 'subs'), await hashOf(r.path, r.size, r.mtime).catch(() => '')).catch(() => []);
     const info = snd ? { ...probed, subs: [] } : {
       ...probed,
-      subs: [...probed.subs, ...ext.filter((x) => typeof x?.path === 'string' && x.path === basename(x.path) && !have.has(x.path)).map((x) => ({ ...x, path: join(dirname(r.path), x.path), kind: 'text' }))],
+      subs: [...probed.subs, ...ext.filter((x) => typeof x?.path === 'string' && x.path === basename(x.path) && !have.has(x.path)).map((x) => ({ ...x, path: join(dirname(r.path), x.path), kind: 'text' })),
+        ...dl.map((x) => ({ lang: x.lang, title: 'Online', forced: false, kind: 'text', path: x.path }))],
     };
     let kf = null;
     try { kf = JSON.parse(r.keyframes ?? 'null'); } catch { /* none */ }
@@ -87,7 +97,9 @@ export function local(ctx) {
     }
     if (d.video === 'transcode') d.encoder = ENCODERS[setting('encoder', 'auto')] ?? await (encoder ??= detectEncoder());
 
-    const key = keyOf({ path: r.path, size: r.size, mtime: r.mtime }, d, d.encoder);
+    let key = keyOf({ path: r.path, size: r.size, mtime: r.mtime }, d, d.encoder);
+    // a play keeps the list of tracks that it started with, so a different list is a different play
+    if (dl.length) key = createHash('sha256').update(key).update(JSON.stringify(dl.map((x) => x.name))).digest('hex').slice(0, 32);
     let entry = plays.get(key);
     if (!entry) {
       entry = { key, refs: 0, play: openPlay({ path: r.path, info, keyframes: kf, decision: d, dir: join(root(), key), encoder: d.encoder }) };
