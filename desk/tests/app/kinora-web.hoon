@@ -478,6 +478,23 @@
   =/  l  (turn (bodies a) titles)
   ?>  ?=([* ~] l)
   (ex-equal !>((scag 2 i.l)) !>(`(list @t)`~['Up' 'Upside']))
+::  thousands of films with one key keep the order of their titles. This
+::  holds the order only. The suite takes 8 s, and 20 s with a plain sort.
+::
+++  test-equal-keys-are-fast
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  =/  ts=(list @t)  (turn (gulf 1.001 7.000) |=(n=@ud (crip "A{(a-co:co n)}")))
+  ;<  ~  bind:m  (stage ts o+~ nolists)
+  ;<  a=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/search?q=a' '')
+  ;<  b=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/items?sort=year&limit=3' '')
+  ;<  c=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/items?sort=rating&limit=3' '')
+  =/  f  |=(x=(list card) (turn (bodies x) |=(t=@t (scag 3 (titles t)))))
+  =/  w=(list (list @t))  ~[~['A1001' 'A1002' 'A1003']]
+  ;<  ~  bind:m  (ex-equal !>((f a)) !>(w))
+  ;<  ~  bind:m  (ex-equal !>((f b)) !>(w))
+  (ex-equal !>((f c)) !>(w))
 ::  G14: the playlist limits answer in words, they do not crash or nack
 ::
 ++  test-playlist-limits-answer

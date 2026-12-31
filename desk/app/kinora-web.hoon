@@ -350,11 +350,16 @@
       =/  t=tape  (cass (trip (str:web (~(gut by m.d) 'title' ~))))
       ?:(=(q t) 0 ?:(=(q (scag (lent q) t)) 1 2))
     ::  an exact title, then a title that starts so, then the rest
+    ::  one pass for each, since a sort is slow on keys that are equal
+    =/  all=(list [r=@ud d=node])  (turn (by-title hits) |=(d=node [(rank d) d]))
     =/  best
       %+  turn
-        %+  sort  (turn (by-title hits) |=(d=node [(rank d) d]))
-        |=([a=[@ud node] b=[@ud node]] (lth -.a -.b))
-      |=(p=[@ud node] +.p)
+        ;:  weld
+          (skim all |=([r=@ud node] =(0 r)))
+          (skim all |=([r=@ud node] =(1 r)))
+          (skim all |=([r=@ud node] =(2 r)))
+        ==
+      |=([@ud d=node] d)
     =/  cards  (turn (scag 40 best) |=(d=node (card-of v d)))
     (say id 200 (pairs:ej ~[['items' a+cards] ['people' a+~]]))
   ::
@@ -570,6 +575,26 @@
     %+  sort  (turn l |=(d=node [(title-key d) d]))
     |=([a=[@t node] b=[@t node]] (aor -.a -.b))
   |=(p=[@t node] +.p)
+::  +by-num: by a number, up or down, those without one last. Films with the
+::  same number stay in the order given. They are put together first, since
+::  the time of a sort grows with the square of the keys that are equal.
+::
+++  by-num
+  |=  [l=(list node) key=$-(node (unit @ud)) up=?]
+  ^-  (list node)
+  =/  m
+    %+  roll  (flop l)
+    |=  [d=node m=(map (unit @ud) (list node))]
+    =/  k  (key d)
+    (~(put by m) k [d (~(gut by m) k ~)])
+  %-  zing
+  %+  turn
+    %+  sort  ~(tap by m)
+    |=  [a=[k=(unit @ud) *] b=[k=(unit @ud) *]]
+    ?~  k.a  |
+    ?~  k.b  &
+    ?:(up (lth u.k.a u.k.b) (gth u.k.a u.k.b))
+  |=([* l=(list node)] l)
 ++  shown
   |=  v=view
   ^-  (list node)
@@ -625,12 +650,7 @@
   ^-  json
   =/  v=view  look
   =/  all=(list node)  (shown v)
-  =/  new
-    |=  l=(list node)
-    %+  turn
-      %+  sort  (turn l |=(d=node [(nat:web (in-node d 'added')) d]))
-      |=([a=[@ud node] b=[@ud node]] (gth -.a -.b))
-    |=(p=[@ud node] +.p)
+  =/  new  |=(l=(list node) (by-num l |=(d=node `(nat:web (in-node d 'added'))) |))
   =/  seen  |=(d=node (~(gut by watch.v) key.d ~))
   =/  going
     %+  turn
@@ -750,15 +770,7 @@
       ^-  (unit @ud)
       ?.  ?=(%rating by)  `(nat:web (in-node d by))
       (age-of:pol (str:web (in-node d 'rating')))
-    =/  up  =('asc' (arg 'dir'))
-    %+  turn
-      %+  sort  (turn l |=(d=node [(key d) d]))
-      |=  [a=[(unit @ud) node] b=[(unit @ud) node]]
-      =/  [x=(unit @ud) y=(unit @ud)]  [-.a -.b]
-      ?~  x  |
-      ?~  y  &
-      ?:(up (lth u.x u.y) (gth u.x u.y))
-    |=(p=[(unit @ud) node] +.p)
+    (by-num l key =('asc' (arg 'dir')))
   =?  l  &(!?=(?(%added %year %duration %rating) by) =('desc' (arg 'dir')))  (flop l)
   %-  pairs:ej
   :~  ['total' (numb:ej (lent l))]
