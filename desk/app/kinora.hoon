@@ -240,12 +240,13 @@
     |=(i=iid:sur [our.bowl i])
   ::
       [%x %would @ ~]
-    ::  one action as hex (the last character first, so it reads as a cord)
+    ::  a list of actions as hex (the last character first, so it reads as a
+    ::  cord), applied in order to one copy and compared once
     =/  n  (rush i.t.t.path hex)
     ?~  n  ~
     =/  j  (de-json:html `@t`u.n)
-    ?~  j  ~
-    =/  a  (mule |.((action:dejs:js u.j)))
+    ?.  &(?=(^ j) ?=([%a *] u.j))  ~
+    =/  a  (mule |.((turn p.u.j action:dejs:js)))
     ?:  ?=(%| -.a)  ~
     (jr:hp (would:hp p.a))
   ::
@@ -392,23 +393,33 @@
   ?~  height.lim  height.u.sh
   ?~  height.u.sh  height.lim
   `(min u.height.lim u.height.u.sh)
-::  what an action would change for each profile and friend. The real +act
-::  runs on a copy of the state and the two are compared, so nothing is stored
-::  and nothing is sent. It judges our own titles only, and a title of a
-::  friend's is not in it. For an edit or a tag only the changed titles and
-::  what is below them are judged, and for anything else every title.
+::  what actions would change for each profile and friend. The real +act
+::  runs on a copy of the state, one action after the other, and the two
+::  states are compared once, so nothing is stored and nothing is sent. Two
+::  actions that only open a title together are seen as that. It judges our
+::  own titles only, and a title of a friend's is not in it. When all are
+::  edits or tags only the changed titles and what is below them are judged,
+::  and for anything else every title.
 ::
 ++  would
-  |=  a=action:sur
+  |=  as=(list action:sur)
   ^-  json
-  =/  r  (mule |.(+:(act a)))
+  =/  r
+    %-  mule  |.
+    =/  s  state
+    |-  ^-  _state
+    ?~  as  s
+    $(as t.as, s +:(act:.(state s) i.as))
   ?:  ?=(%| -.r)  (pairs:ej ~[['error' s+'refused']])
   =/  nw  .(state p.r)
+  =/  hit
+    |=  a=action:sur
+    ^-  (list iid:sur)
+    ?+(-.a ~ %edit ~[iid.a], %tag iids.a)
   =/  ids=(list iid:sur)
-    ?+  -.a  ~(tap in (~(uni in ~(key by items)) ~(key by items:nw)))
-      %edit  (reach (sy ~[iid.a]))
-      %tag   (reach (silt iids.a))
-    ==
+    ?.  (levy as |=(a=action:sur ?=(?(%edit %tag) -.a)))
+      ~(tap in (~(uni in ~(key by items)) ~(key by items:nw)))
+    (reach (silt (zing (turn as hit))))
   =/  was  (eff-of ids)
   =/  is   (eff-of:nw ids)
   =/  cut

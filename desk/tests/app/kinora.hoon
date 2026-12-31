@@ -542,10 +542,66 @@
   |=  j=@t
   ^-  path
   ~[%x %would (crip (skip (slag 2 (trip (scot %ux j))) |=(c=@ =(c '.'))))]
+++  at
+  |=  [j=json k=(list @t)]
+  ^-  (unit json)
+  ?~  k  `j
+  ?.  ?=([%o *] j)  ~
+  =/  n  (~(get by p.j) i.k)
+  ?~  n  ~
+  $(j u.n, k t.k)
+++  one-gain
+  ^-  (unit json)
+  (some `json`n+~.1)
+::  a profile for a child: age 13 and nothing labelled adult
+::
+++  with-kid
+  |=  w=world
+  ^-  world
+  =/  l=limits:sur  lim
+  =^  x  w  (go w fed t0 [%profile 'kid' ['Kid' '#112233' %.n l(block (sy ~['adult']))]])
+  w
+++  test-would-a-rating-opens-a-title-to-a-child-profile
+  =/  w  (with-kid base)
+  =^  l  w  (go w fed t0 [%items ~[(mk 'bbbbbbbb' `'R')] ~])
+  =/  j  (jsn w fed (would-path '[{"edit":{"iid":"bbbbbbbb","edit":{"rating":"PG"}}}]'))
+  =/  n  (jsn w fed (would-path '[{"edit":{"iid":"bbbbbbbb","edit":{"rating":"R"}}}]'))
+  ;:  weld
+    (ok %kid-gains =(one-gain (at j ~['profiles' 'kid' 'gain' 'count'])))
+    (ok %kid-loses-nothing =((some `json`n+~.0) (at j ~['profiles' 'kid' 'lose' 'count'])))
+    (ok %same-rating-nothing =(~ (at n ~['profiles' 'kid'])))
+  ==
+++  test-would-an-episode-follows-its-show
+  =/  w  (with-kid base)
+  =^  l  w  (go w fed t0 [%items ~[(mk 'sh1' `'R') (kid 'ep1' 'sh1' ~)] ~])
+  =/  j  (jsn w fed (would-path '[{"edit":{"iid":"sh1","edit":{"rating":"PG"}}}]'))
+  =/  k  (at j ~['profiles' 'kid' 'gain'])
+  ?>  ?=(^ k)
+  ;:  weld
+    (ok %two-titles =((some `json`n+~.2) (at u.k ~['count'])))
+    (ok %both-named =((some `json`a+~[s+'~fed:ep1' s+'~fed:sh1']) (at u.k ~['refs'])))
+  ==
+++  test-would-two-actions-are-one-question
+  ::  rated R and tagged adult. Each change alone leaves it hidden.
+  =/  w  (with-kid base)
+  =^  l  w  (go w fed t0 [%items ~[(mk 'bbbbbbbb' `'R')] ~])
+  =^  l  w  (go w fed t0 [%tag ~['bbbbbbbb'] (sy ~['adult']) ~])
+  =/  e  '{"edit":{"iid":"bbbbbbbb","edit":{"rating":"PG"}}}'
+  =/  t  '{"tag":{"iids":["bbbbbbbb"],"add":[],"del":["adult"]}}'
+  =/  a  (jsn w fed (would-path (rap 3 '[' e ']' ~)))
+  =/  b  (jsn w fed (would-path (rap 3 '[' t ']' ~)))
+  =/  c  (jsn w fed (would-path (rap 3 '[' e ',' t ']' ~)))
+  =/  d  (jsn w fed (would-path (rap 3 '[' t ',' e ']' ~)))
+  ;:  weld
+    (ok %rating-alone =(~ (at a ~['profiles' 'kid'])))
+    (ok %tag-alone =(~ (at b ~['profiles' 'kid'])))
+    (ok %together =(one-gain (at c ~['profiles' 'kid' 'gain' 'count'])))
+    (ok %in-either-order =(c d))
+  ==
 ++  test-would-says-who-gains
   =/  w  base
   =^  l  w  (go w fed t0 [%items ~[(mk 'bbbbbbbb' `'R')] ~])
-  =/  j  (jsn w fed (would-path '{"edit":{"iid":"bbbbbbbb","edit":{"rating":"PG"}}}'))
+  =/  j  (jsn w fed (would-path '[{"edit":{"iid":"bbbbbbbb","edit":{"rating":"PG"}}}]'))
   ?>  ?=([%o *] j)
   =/  sh  (~(got by p.j) 'ships')
   ?>  ?=([%o *] sh)
@@ -553,7 +609,7 @@
   ?>  ?=([%o *] pe)
   =/  ga  (~(got by p.pe) 'gain')
   ?>  ?=([%o *] ga)
-  =/  bad  (jsn w fed (would-path '{"tag":{"iids":["zzzzzzzz"],"add":["x"],"del":[]}}'))
+  =/  bad  (jsn w fed (would-path '[{"tag":{"iids":["zzzzzzzz"],"add":["x"],"del":[]}}]'))
   ?>  ?=([%o *] bad)
   ;:  weld
     (ok %pel-gains =(`json`n+~.1 (~(got by p.ga) 'count')))
