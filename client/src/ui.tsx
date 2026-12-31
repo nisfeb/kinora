@@ -150,6 +150,7 @@ export function Slider(p: {
   const el = useRef<HTMLDivElement>(null)
   const [drag, setDrag] = useState<number | null>(null)
   const [hover, setHover] = useState<number | null>(null)
+  const hold = useRef(0) // key repeats of the arrow that is held
   // On a TV the arrows move focus. Enter lets them change the value, until Enter, Escape, up, down or blur.
   const [armed, arm] = useState(false)
   const at = (e: PointerEvent) => {
@@ -173,7 +174,10 @@ export function Slider(p: {
           if (k === 'Enter' || (armed && k === 'Escape')) { e.preventDefault(); arm(!armed); return }
           if (!armed || k === 'ArrowUp' || k === 'ArrowDown') { arm(false); return }
         }
-        const d = k === 'ArrowRight' ? p.step : k === 'ArrowLeft' ? -p.step : k === 'PageUp' ? p.step * 6 : k === 'PageDown' ? -p.step * 6 : 0
+        // On a TV a held arrow takes steps three times as long after a moment.
+        hold.current = e.repeat ? hold.current + 1 : 0
+        const big = isTv() && hold.current > 5 ? 3 : 1
+        const d = k === 'ArrowRight' ? p.step * big : k === 'ArrowLeft' ? -p.step * big : k === 'PageUp' ? p.step * 6 : k === 'PageDown' ? -p.step * 6 : 0
         if (d) { e.preventDefault(); p.onChange(Math.min(p.max, Math.max(0, p.value + d))) }
         else if (k === 'Home') { e.preventDefault(); p.onChange(0) } else if (k === 'End') { e.preventDefault(); p.onChange(p.max) }
       }}>

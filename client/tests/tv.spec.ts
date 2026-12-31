@@ -63,6 +63,28 @@ test('on a TV the volume slider is gone and the seek bar needs Enter before the 
   await expect(seek).not.toBeFocused()
 })
 
+test('on a TV a held arrow on the seek bar takes steps of 30 seconds after a moment', async ({ page }) => {
+  await tvMode(page)
+  await owner(page)
+  await page.goto('/#/play/' + encodeURIComponent('~fed:vesper') + '?at=0')
+  await expect.poll(() => page.evaluate(() => (window as any).__player?.currentTime ?? -1)).toBeGreaterThan(0.5)
+  await page.keyboard.press('k')
+  const seek = page.getByRole('slider', { name: 'Seek' })
+  await seek.focus()
+  await page.keyboard.press('Enter')
+  const key = (k: string, repeat: boolean) => seek.evaluate((e, [k, repeat]) => { e.dispatchEvent(new KeyboardEvent('keydown', { key: k as string, repeat: repeat as boolean, bubbles: true, cancelable: true })) }, [k, repeat])
+  const at = () => seek.getAttribute('aria-valuenow').then(Number)
+  await key('Home', false)
+  await expect.poll(at).toBe(0)
+  await key('ArrowRight', false)
+  await expect.poll(at).toBe(10)
+  for (let i = 0; i < 7; i++) await key('ArrowRight', true)
+  await key('Home', true)
+  await expect.poll(at).toBe(0)
+  await key('ArrowRight', true)
+  await expect.poll(at).toBe(30)
+})
+
 test('on a TV Enter skips the intro when the controls are hidden, and takes nothing from them when they are not', async ({ page }) => {
   await tvMode(page)
   await owner(page)
