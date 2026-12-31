@@ -722,6 +722,20 @@
   ?:  (lte n 64)
     $(w +.u.r, n +(n))
   (ok %busy =((peers -.u.r) ~[[pel [%0 %answer id |+%busy]]]))
+::  an ask nobody answered for ask-ttl is forgotten by the next ask
+++  test-old-asks-are-forgotten
+  =/  w  base
+  =/  a1=action:sur  [%ask 'x1' %owner fed [%art ~['a1'] '{}']]
+  =/  a2=action:sur  [%ask 'x2' %owner fed [%art ~['a1'] '{}']]
+  =^  l  w  (go w pel t0 a1)
+  =^  l  w  (go w pel (add t0 ~m4) a2)
+  =/  k1  ~(key by asking:(sav w pel))
+  =^  l  w  (go w pel (add t0 ~m6) [%ask 'x3' %owner fed [%art ~['a1'] '{}']])
+  =/  k2  ~(key by asking:(sav w pel))
+  ;:  weld
+    (ok %kept-young =(k1 (silt `(list @t)`~['x1' 'x2'])))
+    (ok %forgot-old =(k2 (silt `(list @t)`~['x2' 'x3'])))
+  ==
 ::  asks that a silent ship never answered do not block new ones for long
 ++  test-lost-asks-free-their-place
   =/  w  base
