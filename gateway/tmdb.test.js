@@ -161,6 +161,35 @@ test('a title with no year and more than one match gets nothing', async (t) => {
   assert.ok(!s.asked.some((a) => a.startsWith('/3/movie/')));
 });
 
+test('a name with words around the title, a missing article, or no year finds the well known title, and never a guess', async (t) => {
+  const s = await setup(t);
+  const film = (id, title, y, n) => ({ id, title, release_date: `${y}-01-01`, vote_count: n });
+  const all = [film(11, 'Goldwater', 1964, 3000), film(12, 'The Pier Identity', 2002, 900), film(13, 'Casa', 1942, 5000), film(14, 'Casa', 1990, 40),
+    film(15, 'Beast', 1991, 9000), film(16, 'Beast', 2017, 8000), film(17, 'Y-Men', 2000, 9000), film(18, 'The Brave', 1998, 150), film(19, 'Twelve Gulls', 1995, 4000), film(20, 'House II: The Cellar', 1987, 300),
+    film(21, 'The Swift and the Serious', 2001, 9000), film(22, 'Swift and Serious', 2009, 2000), film(26, 'Swift and Serious', 1931, 1), film(23, 'The Great Dig', 1963, 3000), film(24, 'Great Dig', 2011, 3), film(25, 'Great Dig', 1920, 1)];
+  s.answers['/3/search/movie'] = (q) => {
+    const w = q.get('query').toLowerCase().split(/[^a-z0-9]+/);
+    return { results: all.filter((f) => w.every((x) => ` ${f.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `.includes(` ${x} `)) || (f.id === 19 && w.join(' ') === '12 gulls')) };
+  };
+  for (const f of all) s.answers[`/3/movie/${f.id}`] = () => ({ ...f, overview: `is ${f.id}` });
+  s.answers['/3/movie/19/alternative_titles'] = () => ({ titles: [{ title: '12 Gulls' }] });
+  const want = {
+    '007 John Bold Goldwater|1964': 11, 'Pier Identity|': 12, 'Casa|': 13, 'Beast|': null, 'Y Men 3|': null, 'The Brave Little Kettle M02 to the Rescue|1998': null,
+    '12 Gulls|1995': 19, '02 House 2 The Cellar comedy|1987': null, '02 House II The Cellar comedy|1987': 20, 'John Bold Goldwater|1980': null, 'Swift and Serious|': null, 'Great Dig|': 23,
+  };
+  const wants = Object.keys(want).map((k) => ({ kind: 'movie', title: k.split('|')[0], year: +k.split('|')[1] || null }));
+  await s.tmdb.fill(wants);
+  assert.deepEqual(Object.fromEntries(wants.map((w) => [`${w.title}|${w.year ?? ''}`, s.tmdb.title('movie', w.title, w.year)?.id ?? null])), want);
+  // a miss of an earlier version is asked again once
+  s.db.prepare("DELETE FROM settings WHERE key = 'tmdb.match'").run();
+  s.asked.length = 0;
+  await s.tmdb.fill([{ kind: 'movie', title: 'Beast', year: null }]);
+  assert.ok(s.asked.length > 0);
+  s.asked.length = 0;
+  await s.tmdb.fill([{ kind: 'movie', title: 'Beast', year: null }]);
+  assert.deepEqual(s.asked, []);
+});
+
 test('shows, seasons and episodes', async (t) => {
   const s = await setup(t, { kind: 'show' });
   s.put('Tide and Time/Season 1/Tide and Time - S01E01.mkv');

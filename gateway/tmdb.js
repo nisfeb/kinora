@@ -85,6 +85,46 @@ function match(results, kind, title, year) {
   return t && (year || hits.length < 2) ? hits.find((r) => yearOf(r.release_date ?? r.first_air_date) === year) ?? hits[0] : undefined;
 }
 
+// The looser reading, for a name that matched nothing exactly: file names leave out "The", the year and
+// apostrophes, write 2 for II, and have words around the title ("007 James Bond Goldfinger").
+const ROMAN = { ii: '2', iii: '3', iv: '4', vi: '6', vii: '7', viii: '8', ix: '9' };
+const words = (s) => same(s).split(' ').filter(Boolean);
+const plain = (s) => {
+  const w = words(s);
+  const some = w.filter((x) => !/^(?:the|an?|and)$/.test(x));
+  return (some.length ? some : w).map((x) => ROMAN[x] ?? x).join('');
+};
+const votes = (r) => (Number.isFinite(r.vote_count) ? r.vote_count : 0);
+
+// The name itself, then what is left without words at its end or its start, longest first. One word alone,
+// or less than half of the words, says too little when there is no year to check it with. "01" is a place in
+// a folder, and the number of a sequel is never left out: "X-Men 3" is not "X-Men".
+function runs(title, year) {
+  const w = words(title);
+  if (/^0\d$/.test(w[0]) && w.length > 1) w.shift();
+  const out = [w.join(' ')];
+  for (let cut = 1; cut < w.length && out.length < 14; cut++) {
+    const n = w.length - cut;
+    if (year ? n === 1 && w.length > 5 : n < 2 || n < w.length / 2) break;
+    const sequel = !year && cut === 1 && /^\d+$/.test(ROMAN[w[n]] ?? w[n]);
+    for (const r of [w.slice(cut), ...(sequel ? [] : [w.slice(0, n)])]) if (plain(r.join(' ')).length > 3) out.push(r.join(' '));
+  }
+  return out;
+}
+
+// Those that could be it, best known first. With no year the best known must stand far above the next, or it is a guess.
+const could = (results, year) => list(results).filter((r) => {
+  const y = yearOf(r.release_date ?? r.first_air_date);
+  return Number.isInteger(r.id) && r.adult !== true && (!year || (y && Math.abs(y - year) <= 1));
+}).sort((a, b) => votes(b) - votes(a));
+const KNOWN = { movie: 100, show: 30 }; // votes
+// `part` is how much of the name was used: a small part must be the name of something very well known.
+function best(hits, kind, year, part) {
+  const [a, b] = hits;
+  if (!a || votes(a) < (part < 0.5 ? 10 * KNOWN[kind] : !year ? KNOWN[kind] : part < 1 ? 20 : 0)) return undefined;
+  return year || !b || votes(a) >= 3 * votes(b) ? a : undefined;
+}
+
 // An error with a text that is safe to show: it never holds the address. `end` ends the whole pass.
 const stop = (msg, end = false) => Object.assign(new Error(msg), { stop: true, end });
 
@@ -238,9 +278,35 @@ export class Tmdb {
       const found = await this.#get(`/search${at}`, { query: title, [kind === 'movie' ? 'year' : 'first_air_date_year']: y }, sig, bg);
       if ((hit = match(found?.results, kind, title, year))) break;
     }
+    hit ??= await this.#loose(kind, title, year, sig, bg);
     const [d] = hit ? await this.#byid(kind, hit.id, sig, false, bg) : [null];
     this.#put(key, d ? { p: hit.id } : null);
     return [d, Boolean(d || r?.data)];
+  }
+
+  async #loose(kind, title, year, sig, bg) {
+    const at = kind === 'movie' ? '/movie' : '/tv';
+    const names = kind === 'movie' ? ['title', 'original_title'] : ['name', 'original_name'];
+    const all = runs(title, year);
+    for (const run of all) {
+      const found = await this.#get(`/search${at}`, { query: run, [kind === 'movie' ? 'year' : 'first_air_date_year']: null }, sig, bg);
+      const near = could(found?.results, year);
+      const it = plain(run);
+      const like = (f) => near.filter((r) => names.some((n) => f(r[n] ?? '')));
+      const hits = like((n) => plain(n) === it);
+      const hit = best(hits, kind, year, words(run).length / words(all[0]).length);
+      // "Fast and Furious" is a well known film by itself, and not "The Fast and the Furious"
+      const exact = like((n) => same(n) === run).filter((r) => votes(r) >= KNOWN[kind]);
+      if (hit && (!exact.length || exact.includes(hit))) return hit;
+      if (hits.length && !year) return undefined; // a remake, and not one to guess
+      if (hits.length) continue;
+      // another name of a well known title: "Star Trek TNG"
+      for (const r of near.slice(0, year ? 2 : 1).filter((r) => votes(r) >= KNOWN[kind])) {
+        const also = await this.#get(`${at}/${r.id}/alternative_titles`, {}, sig, bg);
+        if (list(also?.titles ?? also?.results).some((x) => plain(x.title ?? '') === it)) return r;
+      }
+    }
+    return undefined;
   }
 
   // An entry that the owner chose, kept by its id. Asked for again when old, or when force.
@@ -291,6 +357,10 @@ export class Tmdb {
       return { changed: changes > 0, error: null };
     }
     this.#db.prepare('DELETE FROM tmdb WHERE at < ?').run(this.#now() - OLD);
+    // what an earlier way of matching did not find is asked again at once, and not after a week
+    if (this.#db.prepare("INSERT INTO settings VALUES ('tmdb.match', '2') ON CONFLICT(key) DO UPDATE SET value = '2' WHERE value <> '2'").run().changes) {
+      this.#db.prepare("DELETE FROM tmdb WHERE data = 'null' AND (key LIKE 'movie|%' OR key LIKE 'show|%')").run();
+    }
     const todo = [...wants].sort((a, b) => Boolean(b.id) - Boolean(a.id));
     let dirty = false;
     let error = null;
