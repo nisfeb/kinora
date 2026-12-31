@@ -8,6 +8,10 @@
   ['mp4' 'h264' 'High' 31 'yuv420p' 720 60.012 ~[t2 ['ac3' 'fra' '' 6 |]]]
 ++  chrome  ^-(caps [52 | & & & & | 0])
 ++  go  |=([i=info ask=(unit @ud) most=(unit @ud) a=(unit @ud)] (decide i chrome ask most a))
+++  box
+  |=  [n=@t t=@t]
+  ^-  @t
+  ctr:(need (info-of n (need (de:json:html t))))
 ++  test-probe
   =/  back  (info-of 'x.mp4' (probe-json film))
   ;:  weld
@@ -17,6 +21,12 @@
     (expect-eq !>(~) !>((info-of 'x' (need (de:json:html '{"streams":[1,{"codec_type":[]}]}')))))
     %+  expect-eq  !>(`(unit info)``['' '' '' 0 '' 0 0 ~])
     !>((info-of 'x.mkv' (need (de:json:html '{"streams":[{"codec_type":"video","level":-99,"height":"x"}]}'))))
+    ::  F64: a cover picture is no film, and the name decides for webm
+    (expect-eq !>(~) !>((info-of 'x.mkv' (need (de:json:html '{"streams":[{"codec_type":"video","disposition":{"attached_pic":1}}]}')))))
+    (expect-eq !>('webm') !>((box 'x.webm' '{"streams":[{"codec_type":"video"}],"format":{"format_name":"matroska,webm"}}')))
+    (expect-eq !>('') !>((box 'x.mkv' '{"streams":[{"codec_type":"video"}],"format":{"format_name":"matroska,webm"}}')))
+    (expect-eq !>('') !>((box 'x.webm' '{"streams":[{"codec_type":"video"}],"format":{"format_name":"matroska"}}')))
+    (expect-eq !>('mp4') !>((box 'x.mp4' '{"streams":[{"codec_type":"video"}],"format":{"format_name":"mov,mp4,m4a"}}')))
   ==
 ++  test-decide
   =/  f=info   film
@@ -34,12 +44,27 @@
     (expect-eq !>(`plan`&+'video/mp4') !>((decide film tiny ~ ~ ~)))
     (expect-eq !>(`plan`|+[`480 0]) !>((decide f(ctr '') tiny ~ ~ ~)))
     (expect-eq !>(`plan`|+[`360 0]) !>((decide film tiny `360 ~ ~)))
+
+    (expect-eq !>(`plan`&+'video/mp4') !>((go film ~ ~ `2)))
+    ::  F64: only AV1 and VP9 stay in webm
+    (expect-eq !>(`plan`&+'video/webm') !>((go f(ctr 'webm', codec 'vp9') ~ ~ ~)))
+    (expect-eq !>(`plan`|+[~ 0]) !>((go f(ctr 'webm', codec 'h264') ~ ~ ~)))
     ::  what a browser cannot take
     (expect-eq !>(`plan`|+[~ 0]) !>((go f(codec 'hevc') ~ ~ ~)))
     (expect-eq !>(`plan`|+[~ 0]) !>((go f(ctr '') ~ ~ ~)))
     (expect-eq !>(`plan`|+[~ 0]) !>((go f(profile 'High 10') ~ ~ ~)))
     (expect-eq !>(`plan`|+[~ 0]) !>((go f(level 62) ~ ~ ~)))
     (expect-eq !>(`plan`|+[~ 0]) !>((go f(audio ~[t(codec 'dts')]) ~ ~ ~)))
+    ::  F64: 4:2:2 and 4:4:4 picture, no H.264 in the browser, the level's edge
+    (expect-eq !>(`plan`|+[~ 0]) !>((go f(profile 'High 4:2:2') ~ ~ ~)))
+    (expect-eq !>(`plan`|+[~ 0]) !>((go f(profile 'High 4:4:4 Predictive') ~ ~ ~)))
+    (expect-eq !>(`plan`|+[~ 0]) !>((go f(pix 'yuv410p') ~ ~ ~)))
+    (expect-eq !>(`plan`|+[~ 0]) !>((decide f(level 0) [0 | & & & & | 0] ~ ~ ~)))
+    (expect-eq !>(`plan`&+'video/mp4') !>((go f(level 52) ~ ~ ~)))
+    (expect-eq !>(`plan`|+[~ 0]) !>((go f(level 53) ~ ~ ~)))
+    (expect-eq !>(`plan`&+'video/mp4') !>((go f(height 720) `720 ~ ~)))
+    (expect-eq !>(`plan`&+'video/mp4') !>((decide f [52 | & & & & | 720] ~ ~ ~)))
+    (expect-eq !>(`plan`|+[`2 0]) !>((go f `1 ~ ~)))
     (expect-eq !>(`plan`&+'video/mp4') !>((go f(audio ~) ~ ~ ~)))
     (expect-eq !>(51) !>(h264:(caps-of (need (de:json:html '{"h264":5.1,"aac":true}')))))
     (expect-eq !>(0) !>(h264:(caps-of (need (de:json:html '{"h264":false}')))))
@@ -69,6 +94,17 @@
     (expect-eq !>('/a/b') !>((clean '//a/b/')))
     (expect-eq !>('') !>((clean '/')))
     (expect-eq !>('my-films') !>((slug 'My Films!' ~)))
+    ::  F64: the edges of the letters and the digits, and nothing else
+    (expect-eq !>('az-09') !>((slug 'AZ 09{/!' ~)))
+    (expect-eq !>('film') !>((sort-of 'A Film')))
+    (expect-eq !>('eye') !>((sort-of 'An Eye')))
+    (expect-eq !>('anchor') !>((sort-of 'Anchor')))
+    (expect-eq !>('abc') !>((sort-of 'Abc')))
+    (expect-eq !>(['Heat' ~]) !>((title-of 'Heat')))
+    (expect-eq !>(9.000) !>((milli (need (de:json:html '"9"')))))
+    (expect-eq !>(0) !>((milli (need (de:json:html '".5"')))))
+    (expect-eq !>(123.456.789.012.345.000) !>((milli (need (de:json:html '"123456789012345"')))))
+    (expect-eq !>(0) !>((milli (need (de:json:html '"1234567890123456"')))))
     (expect-eq !>('films-3') !>((slug '???' (silt `(list @t)`~['films' 'films-2']))))
   ==
 --

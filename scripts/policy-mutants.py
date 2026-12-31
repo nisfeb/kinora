@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Break lib/kinora-policy.hoon and lib/kinora-room.hoon one place at a time
-and run the suite of each on each break, offline and in parallel. Prints
-every break no test noticed.
+"""Break lib/kinora-policy.hoon, lib/kinora-room.hoon and lib/kinora-web.hoon
+one place at a time and run the suite of each on each break, offline and in
+parallel. Prints every break no test noticed.
 
     VERE=<vere binary> scripts/policy-mutants.py [jobs]
 """
@@ -11,13 +11,15 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KIT = f'{ROOT}/scripts/hoon-test-kit'
 PAIRS = [('desk/lib/kinora-policy.hoon', 'desk/tests/lib/kinora-policy.hoon'),
-         ('desk/lib/kinora-room.hoon', 'desk/tests/lib/kinora-room.hoon')]
+         ('desk/lib/kinora-room.hoon', 'desk/tests/lib/kinora-room.hoon'),
+         ('desk/lib/kinora-web.hoon', 'desk/tests/lib/kinora-web.hoon')]
 # breaks that cannot change an answer, with the reason
 SAME = {
     ('verdict', '|( drop =(~ block.lim)'): 'an empty block list has nothing in common with any label, the check only saves time',
     ('drift', 'gth->gte'): 'at the same moment the place is the same',
     ('rebase', 'gth->gte'): 'at the same moment no time has gone',
     ('from-4', 'gth->gte'): 'a hold that ends at that moment has nothing left either way',
+    ('title-of', 'gte->gth'): 'at the end of the name the slice is empty and never reads as a year',
     ('tick', '&( drop =(~ devs.r)'): 'idle only counts while a room is empty, and it is set when the last seat goes',
     ('beat', '&( drop =(~ devs.r)'): 'idle only counts while a room is empty, and it is set when the last seat goes',
 }
