@@ -3,7 +3,7 @@ import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { api, Card, Items, SHIP } from './api'
 import { focusEl, isBack } from './focus'
-import { AddToFolder } from './folders'
+import { AddToFolder, OnFiled } from './folders'
 import { Icon, toast } from './ui'
 
 // Select mode: the owner picks several titles and does one thing with all of them.
@@ -20,8 +20,10 @@ export function useSelection({ owner, items, total, base, filter }: { owner: boo
   const [active, setActive] = useState(false)
   const [picked, setPicked] = useState<Map<string, { c: Card; filter: string }>>(new Map())
   const [busy, setBusy] = useState(false)
+  const [notes, setNotes] = useState<Record<string, string>>({}) // by folder, how a filing failed
   const last = useRef('') // where a range starts
   const job = useRef(0)
+  const filing = useRef(0)
   const stop = () => { job.current++; setBusy(false) }
   // An answer for a filter that is gone must not pick anything.
   useEffect(() => stop, [filter])
@@ -73,13 +75,31 @@ export function useSelection({ owner, items, total, base, filter }: { owner: boo
   const add = useRef((_: Card[]) => {})
   add.current = cards => put(cards, true) // with what was picked meanwhile
 
+  // A filing that failed may have been done in part, or wholly when the answer was lost. The folder itself says what is in it.
+  // Those titles leave the selection and the others stay, so what is selected is what is still to do.
+  const filed: OnFiled = async (f, err) => {
+    const say = (m: string) => setNotes(n => { const { [f.fid]: _, ...rest } = n; return m ? { ...rest, [f.fid]: m } : rest })
+    const id = ++filing.current
+    if (!err) return say('')
+    const had = [...picked.keys()], what = `${f.name}: ${err}`
+    say(what)
+    try {
+      const inside = new Set((await api<{ folders: Record<string, { items: string[] }> }>('/api/admin/access')).folders[f.fid]?.items), done = had.filter(r => inside.has(r)).length
+      if (id !== filing.current) return // cleared, or filed again since
+      if (!done) return
+      setPicked(p => new Map([...p].filter(([r]) => !inside.has(r))))
+      say(`${what} ${count(done)} of the ${count(had.length)} selected ${done === 1 ? 'is' : 'are'} in the folder and no longer selected.`)
+    } catch { if (id === filing.current) say(what + ' Could not look what is in the folder, so all of them are still selected.') }
+  }
+
   const here = new Set(items.map(c => c.ref))
   const away = [...picked].filter(([r]) => !here.has(r)), old = away.filter(([, p]) => p.filter !== filter).length
   return {
     on, pick, busy, all, total, old, rest: away.length - old, whole: items.length >= (total ?? 0), search: !base,
-    cards: [...picked.values()].map(p => p.c), last,
-    clear: () => { stop(); setPicked(new Map()) },
-    toggle: () => { stop(); setPicked(new Map()); last.current = ''; setActive(!active) },
+    cards: [...picked.values()].map(p => p.c), last, filed,
+    notes: Object.values(notes), hush: () => { filing.current++; setNotes({}) },
+    clear: () => { stop(); filing.current++; setPicked(new Map()); setNotes({}) },
+    toggle: () => { stop(); filing.current++; setPicked(new Map()); setNotes({}); last.current = ''; setActive(!active) },
   }
 }
 type Selection = ReturnType<typeof useSelection>
@@ -122,9 +142,13 @@ export function SelectBar({ sel }: { sel: Selection }) {
       <div class="selacts">
         <button class="btn" aria-busy={sel.busy} onClick={sel.all}>{sel.busy && <span class="spin" aria-hidden="true" />}Select all{total ? ' ' + count(total) : ''}</button>
         <button class="btn" onClick={sel.clear}>Clear</button>
-        <AddToFolder owner refs={cards.map(c => c.ref)} />
+        <AddToFolder owner refs={cards.map(c => c.ref)} onResult={sel.filed} />
         {/* "Tag" goes here: a button that loads BulkTags from owner/edit.tsx and gives it `cards`. */}
         <button class="btn" onClick={leave}><Icon n="close" />Done</button>
+      </div>
+      <div class="selnotes" role="status">
+        {sel.notes.map(n => <p key={n}>{n}</p>)}
+        {sel.notes.length > 0 && <button class="btn" onClick={() => { sel.hush(); focusEl(box.current!.querySelector<HTMLElement>('.selacts .btn')!) }}>Hide this</button>}
       </div>
       <p class="selhint">Back or Escape goes to these buttons, and from them out of select mode.</p>
     </div>

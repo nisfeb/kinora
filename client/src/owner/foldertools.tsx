@@ -2,7 +2,7 @@ import '../folders.css'
 import './owner.css'
 import { useEffect, useState } from 'preact/hooks'
 import { api, Card, forget } from '../api'
-import { Folder, tree, useFolders } from '../folders'
+import { Folder, OnFiled, tree, useFolders } from '../folders'
 import { Icon, Menu, toast } from '../ui'
 import { copy, gains, loadWorld, World } from './access'
 import { Busy, Confirm, Empty, Fail, Field, Modal, Switch, useAct } from './common'
@@ -187,15 +187,16 @@ export function AddTitles({ folder, onClose }: { folder: Folder; onClose: () => 
 }
 
 // One title, or a selection, into any folder. For one title each folder is a switch, so it can come out again too.
-export function AddToFolderDialog({ refs, onClose }: { refs: string[]; onClose: () => void }) {
+export function AddToFolderDialog({ refs, onResult, onClose }: { refs: string[]; onResult?: OnFiled; onClose: () => void }) {
   const one = refs.length === 1
   const { data, error, reload } = useFolders(one ? refs[0] : undefined)
   const { busy, run, err } = useAct()
   const opens = useOpens()
   const [name, setName] = useState('')
   const [made, setMade] = useState<{ name: string; fid: string } | null>(null) // a folder made before a failed filing is used again, not made twice
+  const send = (f: { fid: string; name: string }, body: { add?: string[]; del?: string[] }) => file(f.fid, body).then(() => onResult?.(f, ''), e => { onResult?.(f, e.message); throw e })
   const put = (f: Folder, add: boolean) => { const el = document.activeElement as HTMLElement | null; return run(async () => {
-    const go = async () => { await file(f.fid, add ? { add: refs } : { del: refs }); forget(); reload(); toast(add ? `Added to ${f.name}.` : `Taken out of ${f.name}.`) }
+    const go = async () => { await send(f, add ? { add: refs } : { del: refs }); forget(); reload(); toast(add ? `Added to ${f.name}.` : `Taken out of ${f.name}.`) }
     if (!add) return go()
     await opens.guard(d => { d.folders[f.fid].items.push(...refs) }, go, 'Add it anyway', refs)
   }).then(() => { reload(); setTimeout(() => { if (el?.isConnected && el !== document.activeElement) el.focus({ preventScroll: true }) }, 50) }) } // the switch is off while it works, which drops the focus
@@ -205,7 +206,7 @@ export function AddToFolderDialog({ refs, onClose }: { refs: string[]; onClose: 
       const n = name.trim()
       let fid = made?.name === n ? made.fid : ''
       if (!fid) { fid = (await api<{ fid: string }>('/api/folders', { method: 'POST', body: { name: n, parent: null } })).fid; setMade({ name: n, fid }); forget(); reload() }
-      await file(fid, { add: refs })
+      await send({ fid, name: n }, { add: refs })
       forget(); reload(); setName(''); setMade(null); toast(`Made ${n} and added to it.`)
     })
   }

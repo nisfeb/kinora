@@ -245,6 +245,109 @@ test('a filing that fails half way is told in the dialog, also after the questio
   expect(sent[0].add).toHaveLength(2)
 })
 
+// The bar says how a filing ended, and keeps selected what is not in the folder. `real` is how many of the titles the gateway files before the answer.
+for (const [what, code, message, real] of [
+  ['a refusal', 'refused', 'The ship refused this change.', 0],
+  ['an outcome that is not known', 'unknown', 'The ship may have applied this change. Look at the result before you try again.', 3],
+  ['a filing in part', 'partial', 'Only part of this was done. 1 of 3 went in. Done: A. Not done: B, C. Send it again to finish, that is safe.', 1],
+] as const)
+  test(`the bar tells ${what} and keeps what is not done selected`, async ({ page, csp }, info) => {
+    await owner(page)
+    let broken = true
+    await page.route('**/api/folders/*/items', async r => {
+      if (!broken) return r.continue()
+      const { add } = r.request().postDataJSON()
+      if (real) expect((await page.request.post(r.request().url(), { headers: H, data: { add: add.slice(0, real) } })).ok()).toBe(true)
+      await r.fulfill({ status: 409, json: { error: code, message } })
+    })
+    await page.goto(LIB)
+    await expect(cards(page).first()).toBeVisible()
+    await select(page)
+    for (const i of [0, 1, 2]) await cards(page).nth(i).click()
+    const all = await refs(page), bar = page.locator('.selbar'), dlg = page.getByRole('dialog')
+    await btn(page, 'Add to folder').click()
+    await dlg.getByRole('button', { name: 'Private' }).click()
+    await expect(dlg.getByRole('alert')).toHaveText(message)
+    await expect(dlg).toHaveAttribute('aria-label', 'Add 3 titles to a folder') // the dialog does not change under the owner
+    await dlg.getByRole('button', { name: 'Done' }).click()
+    await expect(bar).toContainText('Private: ' + message)
+    if (real) await expect(bar).toContainText(real === 1 ? '1 of the 3 selected is in the folder and no longer selected.' : '3 of the 3 selected are in the folder and no longer selected.')
+    await expect(page.locator('.selnum b')).toHaveText(`${3 - real} selected`)
+    expect(await refs(page)).toEqual(all.slice(real))
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `shots/select-${info.project.name}-${code}.png` })
+    if (real === 3) { // nothing is left to send
+      await btn(page, 'Hide this').click()
+      await expect(bar).not.toContainText(message)
+      return
+    }
+    broken = false
+    await btn(page, 'Add to folder').click()
+    await dlg.getByRole('button', { name: 'Private' }).click()
+    await expect(bar).not.toContainText(message)
+    const got = (await (await page.request.get('/api/admin/access')).json()).folders.privatefold1.items
+    expect(all.filter(r => !got.includes(r))).toEqual([])
+  })
+
+test('a late look into the folder does not touch what was picked after a clear', async ({ page }) => {
+  await owner(page); await page.goto(LIB)
+  await expect(cards(page).first()).toBeVisible()
+  await select(page)
+  await cards(page).nth(0).click(); await cards(page).nth(1).click()
+  await btn(page, 'Add to folder').click()
+  let go = () => {}, cut = false
+  const held = new Promise<void>(r => { go = r })
+  await page.route('**/api/folders/*/items', async r => { await r.fetch(); cut = true; await r.fulfill({ status: 409, json: { error: 'unknown', message: 'Not known.' } }) })
+  await page.route(/\/api\/admin\/access/, async r => { if (cut) await held; await r.continue() })
+  await page.getByRole('dialog').getByRole('button', { name: 'Private' }).click()
+  await expect(page.locator('.selbar')).toContainText('Private: Not known.')
+  await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
+  await btn(page, 'Clear').click()
+  await cards(page).nth(0).click()
+  const done = page.waitForResponse(/\/api\/admin\/access/)
+  go(); await done
+  await page.waitForTimeout(200)
+  await expect(num(page)).toHaveText('1 selected')
+  await expect(page.locator('.selbar')).not.toContainText('Not known.')
+})
+
+test('when nobody can say what is in the folder, all stay selected', async ({ page }) => {
+  await owner(page); await page.goto(LIB)
+  await expect(cards(page).first()).toBeVisible()
+  await select(page)
+  await cards(page).nth(0).click(); await cards(page).nth(1).click()
+  await btn(page, 'Add to folder').click()
+  let cut = false
+  await page.route('**/api/folders/*/items', r => { cut = true; return r.abort() })
+  await page.route(/\/api\/admin\/access/, r => cut ? r.abort() : r.continue())
+  await page.getByRole('dialog').getByRole('button', { name: 'Private' }).click()
+  await expect(page.locator('.selbar')).toContainText('Private: Cannot reach the server. Check your connection. Could not look what is in the folder, so all of them are still selected.')
+  await expect(page.locator('.selnum b')).toHaveText('2 selected')
+})
+
+test('from the bar too, the owner is asked again when more people would see the titles than was shown', async ({ page }) => {
+  await owner(page)
+  const give = (name: string) => page.request.post('/api/admin/profiles', { headers: H, data: { name, limits: { libs: [], folders: ['cozyfolder01'] } } })
+  expect((await give('Nora')).ok()).toBe(true)
+  let sent = 0
+  await page.route('**/api/folders/*/items', r => { sent++; return r.continue() })
+  await page.goto(LIB)
+  await expect(cards(page).first()).toBeVisible()
+  await select(page)
+  await cards(page).nth(0).click(); await cards(page).nth(1).click()
+  await btn(page, 'Add to folder').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Cozy', exact: true }).click()
+  const ask = page.getByRole('alertdialog')
+  await expect(ask).toContainText('Nora')
+  expect((await give('Otto')).ok()).toBe(true)
+  await btn(page, 'Add it anyway').click()
+  await expect(ask).toContainText('Otto')
+  expect(sent).toBe(0)
+  await btn(page, 'Add it anyway').click()
+  await expect(page.getByRole('status').filter({ hasText: 'Added to Cozy.' }).first()).toBeVisible()
+  expect(sent).toBe(1)
+})
+
 test('search picks too, across two searches, and leaves episodes out', async ({ page }, info) => {
   await owner(page); await page.goto('/#/search?q=harbor')
   await expect(cards(page).first()).toBeVisible()
