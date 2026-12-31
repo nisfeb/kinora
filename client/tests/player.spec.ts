@@ -191,6 +191,24 @@ test('the controls say what is chosen, and so does the video', async ({ page }) 
   await expect(speed).toContainText('2\u00d7')
 })
 
+test('every menu of the player opens inside the screen', async ({ page }) => {
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.mouse.move(50, 50)
+  const n = await page.locator('.buttons .trigger').count(), w = page.viewportSize()!.width
+  expect(n).toBeGreaterThan(3)
+  for (let i = 0; i < n; i++) {
+    const b = page.locator('.buttons .trigger').nth(i)
+    if (await b.isDisabled()) continue
+    await b.click()
+    // boundingBox moves while the menu pops open, so ask until it rests
+    await expect.poll(async () => { const m = (await page.getByRole('menu').boundingBox())!; return m.x >= 0 && m.x + m.width <= w && m.y >= 0 }, { message: await b.getAttribute('aria-label') ?? '' }).toBe(true)
+    await expect(page.locator('.menu :focus')).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+  }
+})
+
 test('a tap on the video of a phone hides the controls and does not pause', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'a pointer click pauses')
   await page.goto(play('~fed:vesper', '?at=0'))

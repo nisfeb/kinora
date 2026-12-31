@@ -303,8 +303,6 @@ html[data-tv] .controls { padding-bottom: 2.5rem; }
   .btn.round { width: 2.3rem; min-height: 2.3rem; }
   .buttons .btn.big { width: 3rem; min-height: 3rem; }
   .buttons .menuwrap .trigger { width: 2.3rem; }
-  .buttons .menuwrap { position: static; } /* so a menu opens at the screen's edge, not past it */
-  .buttons .menu.up { right: var(--pad); bottom: calc(100% - 3.5rem); }
   .buttons .mute, .slider.vol, .kbhelp { display: none; }
   .buttons .grow { display: none; }
   .buttons { justify-content: space-between; }
