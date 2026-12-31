@@ -576,3 +576,14 @@ test('recently added never names a hidden show', async () => {
   assert.ok(home.includes('Lone Episode'));
   assert.ok(!home.includes('Blocked Show'));
 });
+
+test('a title is continued from 2% to 92% of its length, and at most 12 are related', async () => {
+  const pos = [19, 20, 920, 921];
+  const items = [...pos, ...Array(11).fill(0)].map((p, i) => item(`c00000${10 + i}`, { title: `Film ${10 + i}`, genres: ['Drama'] }));
+  const watch = { owner: Object.fromEntries(pos.map((p, i) => [F + items[i].id, { pos: p, duration: 1000, done: false, plays: 1, at: i + 1 }])) };
+  const { routes } = setup({ items, visible: { owner: new Set(items.map((i) => F + i.id)) }, watch });
+  const get = async (u) => (await call(routes, 'GET', u, { who: OWNER })).body;
+  const row = (await get('/api/home')).rows.find((r) => r.id === 'continue');
+  assert.deepEqual(row.items.map((i) => i.title), ['Film 12', 'Film 11']);
+  assert.equal((await get('/api/items/~fed:c0000010')).related.length, 12);
+});
