@@ -307,9 +307,9 @@ test('settings have defaults, validate, and never show the key', async () => {
   const { ctx, routes } = setup();
   ctx.config.tmdbKey = 'SECRETKEY';
   const g = (await call(routes, 'GET', '/api/admin/settings')).body;
-  assert.deepEqual(g, { cacheGiB: 20, encoder: 'auto', tmdb: false, tmdbKey: true });
+  assert.deepEqual(g, { cacheGiB: 20, encoder: 'auto', tmdb: false, subs: false, tmdbKey: true, subsKey: false });
   const p = await call(routes, 'PUT', '/api/admin/settings', { body: { cacheGiB: 5, encoder: 'vaapi', tmdb: true } });
-  assert.deepEqual(p.body, { cacheGiB: 5, encoder: 'vaapi', tmdb: true, tmdbKey: true });
+  assert.deepEqual(p.body, { cacheGiB: 5, encoder: 'vaapi', tmdb: true, subs: false, tmdbKey: true, subsKey: false });
   assert.ok(!JSON.stringify(p.body).includes('SECRETKEY'));
   const scans = () => ctx.calls.filter((c) => c[0] === 'scan').length;
   assert.equal(scans(), 1, 'switching the lookup on starts a scan');

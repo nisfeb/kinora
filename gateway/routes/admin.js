@@ -385,13 +385,13 @@ export function admin(ctx) {
     return { ok: true };
   };
 
-  const DEFAULTS = { cacheGiB: 20, encoder: 'auto', tmdb: false };
+  const DEFAULTS = { cacheGiB: 20, encoder: 'auto', tmdb: false, subs: false };
   const getSettings = () => {
     const out = { ...DEFAULTS };
     for (const r of db.prepare('SELECT key, value FROM settings').all()) {
       if (r.key in DEFAULTS) try { out[r.key] = JSON.parse(r.value); } catch { /* keep the default */ }
     }
-    return { ...out, tmdbKey: Boolean(ctx.config?.tmdbKey) };
+    return { ...out, tmdbKey: Boolean(ctx.config?.tmdbKey), subsKey: Boolean(ctx.config?.openSubtitlesKey) };
   };
   const putSettings = ({ body }) => {
     const b = obj(body);
@@ -403,6 +403,7 @@ export function admin(ctx) {
       set.encoder = b.encoder;
     }
     if ('tmdb' in b) set.tmdb = flag(b.tmdb, 'tmdb');
+    if ('subs' in b) set.subs = flag(b.subs, 'subs');
     const was = getSettings().tmdb;
     for (const [k, v] of Object.entries(set)) {
       db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, JSON.stringify(v));
