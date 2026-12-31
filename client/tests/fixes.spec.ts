@@ -294,7 +294,6 @@ test.describe('hunt 5', () => {
     await page.getByRole('button', { name: 'Profile' }).click()
     await page.getByRole('menuitem', { name: 'Sign out' }).click()
 
-    await page.getByRole('menuitemradio', { name: 'Sign out' }).click()
     await page.getByRole('dialog', { name: 'Sign out this device?' }).getByRole('button', { name: 'Sign out' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'You are still signed in' })).toBeVisible()
   })

@@ -24,7 +24,6 @@ test('owner sign-in, profile PIN and sign out', async ({ page }) => {
   await page.locator('.who .trigger').click()
   await page.getByRole('menuitem', { name: /Sign out/ }).click()
 
-  await page.getByRole('menuitemradio', { name: /Sign out/ }).or(page.getByRole('menuitem', { name: /Sign out/ })).click()
   await page.getByRole('dialog', { name: 'Sign out this device?' }).getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('tab', { name: 'I am the owner' })).toBeVisible()
 })

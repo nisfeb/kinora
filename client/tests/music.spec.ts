@@ -223,7 +223,6 @@ test('signing out stops the music before the session goes', async ({ page, csp }
   await page.getByRole('button', { name: 'Profile' }).click()
   await page.getByRole('menuitem', { name: 'Sign out' }).click()
 
-  await page.getByRole('menuitemradio', { name: 'Sign out' }).click()
   await page.getByRole('dialog', { name: 'Sign out this device?' }).getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('button', { name: 'Profile' })).toHaveCount(0)
   expect(await sessions(page)).toHaveLength(0)
