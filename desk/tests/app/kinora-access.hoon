@@ -578,6 +578,9 @@
     (no %blocked-too-many w [%group g1 g(block (ids 101))])
     (yes %grants w [%group g1 g(folders (ids 200))])
     (no %grants-too-many w [%group g1 g(folders (ids 201))])
+    (yes %long-label w [%group g1 g(block (sy ~[(n 100)]))])
+    (no %too-long-label w [%group g1 g(block (sy ~[(n 101)]))])
+    (no %empty-label w [%group g1 g(block (sy ~['']))])
     ::  a library that is not there is not kept: a new one could get its id
     %+  ok  %library
     .=  (sy ~[[fed 'movies'] [nec 'tv']])
@@ -587,6 +590,27 @@
     (yes %becomes-owner-outside w [%profile 'kid' ['Kid' '#112233' %.y wide]])
     (yes %other-change (do w [%group g1 g]) [%profile 'kid' ['Kim' '#112233' %.n wide]])
     (ok %unknown =(~ (cards w [%drop-group g1])))
+  ==
+::  the limits of a person have the caps that the gateway has
+::
+++  test-limits-refusals
+  =/  lm=limits:sur  shut
+  =/  n  |=(k=@ud (crip (reap k 'a')))
+  =/  ids  |=(k=@ud `(set @t)`(sy (turn (gulf 1 k) |=(i=@ud (rap 3 'x' (scot %ud i) ~)))))
+  =/  both
+    |=  [good=? name=@tas l=limits:sur]
+    ^-  tang
+    ?:  good  (weld (yes name base (kid l)) (yes name base [%share pel l %.n]))
+    (weld (no name base (kid l)) (no name base [%share pel l %.n]))
+  ;:  weld
+    (both & %most lm(folders (ids 200), allow (ids 100), block (ids 100)))
+    (both & %long-label lm(allow (sy ~[(n 100)]), block (sy ~[(n 100)])))
+    (both | %folders lm(folders (ids 201)))
+    (both | %allow lm(allow (ids 101)))
+    (both | %block lm(block (ids 101)))
+    (both | %allow-long lm(allow (sy ~[(n 101)])))
+    (both | %block-long lm(block (sy ~[(n 101)])))
+    (both | %block-empty lm(block (sy ~[''])))
   ==
 ++  test-group-members
   =/  s  (sav base fed)

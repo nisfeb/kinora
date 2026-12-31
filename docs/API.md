@@ -29,7 +29,7 @@ Four parties talk to each other: the client, the gateway, the agent, and the age
  "until":null,"folders":["p4x8d2m9q1zt"]}
 ```
 
-`libs: null` means every library. `age: null` means no age limit. `height`, `streams` and `until` may be null. `folders` are the granted folders. A grant covers the folders inside, also those made later. It only opens the library check, so age, labels, downloads and the end date still apply. A missing `folders` is read as empty.
+`libs: null` means every library. `age: null` means no age limit. `height`, `streams` and `until` may be null. `folders` are the granted folders. A grant covers the folders inside, also those made later. It only opens the library check, so age, labels, downloads and the end date still apply. The agent reads a missing `folders` as empty. The gateway and `%kinora-web` put the stored ones in when a page leaves the key out.
 
 - **Folder**: `{"name":"Kids","parent":null,"items":["~fed:k3m9x2ab"]}`. Its id (`fid`) is 12 random characters of `a-z0-9` and is never used again. `items` are films, shows, artists or albums, ours or a friend's. A title can be in several folders. At most 1,000 folders, 8 levels and 5,000 titles in one folder. A name has 1 to 100 characters.
 - **Group**: a named set of people, with what it opens and what it limits. Its id (`gid`) is made like a `fid`.
@@ -95,6 +95,8 @@ Each is an object with one key, the action's name.
 | `{"room":{..}}`, `{"room-end":{..}}`, `{"room-hide":{..}}`, `{"beat":{..}}` | watching together, see [TOGETHER.md](TOGETHER.md) |
 
 **Missing keys in `edit`.** A missing key keeps what is stored, and null undoes the change to that field. So a save sends only what it changes, two saves at once keep both changes, and an older page cannot bring a cleared rating back. A gateway from before this rule sends the first eight keys every time and leaves the others out. A null `year` or `rating` does not touch `clear`, so a cleared rating stays cleared until `clear` says otherwise or a rating is set. `tags` and `art` in this poke are ignored, because they have pokes of their own. A year or rating with a value drops its own `clear`, a `clear` drops the stored value, and a poke that sets and clears the same field is refused. So are an empty title, more than 100 people, a name, role, studio or tagline of more than 300 characters, and a `job` other than `actor`, `director`, `writer` or `artist`. An edit, tag or picture that makes an item larger than 16,384 jammed bytes is refused, unless it was as large before, because a friend's ship drops such an item.
+
+Limits or a group with more than 200 `folders`, with more than 100 labels in `allow` or `block`, or with a label that is empty or longer than 100 characters are refused.
 
 A profile in a group cannot become an owner. Limits that name a folder which does not exist lose that name when they are stored. A group loses such folders too, and those of our libraries that do not exist.
 

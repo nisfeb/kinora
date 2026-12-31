@@ -28,8 +28,8 @@
 ++  max-filed    5.000           ::  titles in one folder
 ++  max-groups   100
 ++  max-members  200             ::  profiles and ships of one group
-++  max-grants   200             ::  folders of one group
-++  max-block    100             ::  blocked labels of one group
+++  max-grants   200             ::  folders of one group, or of one person's limits
+++  max-labels   100             ::  labels in one list of limits or of a group
 ++  max-tags     50              ::  tags of one title
 ++  max-set      200             ::  titles in one poke
 ++  lease        ~m2             ::  a stream with no ask this long is over
@@ -647,6 +647,8 @@
 ::  the id of one that was dropped
 ::
 ++  real      |=(s=(set fid:sur) `(set fid:sur)`(~(int in s) ~(key by folders)))
+++  few-labels  |=(s=(set @t) &((lte ~(wyt in s) max-labels) (levy ~(tap in s) is-label:pol)))
+++  few         |=(l=limits:sur &((lte ~(wyt in folders.l) max-grants) (few-labels allow.l) (few-labels block.l)))
 ++  real-lim  |=(l=limits:sur `limits:sur`l(folders (real folders.l)))
 ::  what a folder can hold: a title that exists, here or on a friend's shelf
 ::
@@ -1166,7 +1168,7 @@
     =/  g  group.a
     ?>  &((safe gid.a) (is-label:pol name.g))
     ?>  (lte (add ~(wyt in pids.g) ~(wyt in ships.g)) max-members)
-    ?>  &((lte ~(wyt in folders.g) max-grants) (lte ~(wyt in block.g) max-block))
+    ?>  &((lte ~(wyt in folders.g) max-grants) (few-labels block.g))
     ?>  (levy ~(tap in pids.g) |=(p=pid:sur &((~(has by profiles) p) !(is-owner p))))
     ?>  (levy ~(tap in ships.g) ~(has by shares))
     ::  a new library may get the id of an old one, so only one that is there
@@ -1187,6 +1189,7 @@
   ::
       %profile
     ?>  &((safe pid.a) |(!=(%owner pid.a) owner.profile.a))
+    ?>  (few limits.profile.a)
     ::  an owner has no limits, and would come back without those of a group
     ?>  |(!owner.profile.a !(lien ~(val by groups) |=(g=group:sur (~(has in pids.g) pid.a))))
     =/  new  profile.a(limits (real-lim limits.profile.a))
@@ -1208,6 +1211,7 @@
   ::
       %share
     ?<  =(ship.a our.bowl)
+    ?>  (few limits.a)
     ::  a comet has no key to lock a grant to, so the owner must say yes
     ?>  |(comet.a !=(%pawn (clan:title ship.a)))
     =/  old  (~(get by shares) ship.a)
