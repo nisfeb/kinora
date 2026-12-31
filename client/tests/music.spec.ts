@@ -439,6 +439,8 @@ test('the owner can give an album a rating', async ({ page }) => {
   await open(page, TIDES)
   await page.getByRole('button', { name: 'Edit details' }).click()
   await page.getByRole('dialog').getByLabel('Age rating').fill('PG')
+  // a Save before the answer to who sees more is asked about, so the answer is waited for
+  await expect(page.getByRole('dialog').getByText(/No profile or friend sees more|will see \d+ more|will no longer see/).first()).toBeVisible()
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
   await expect(page.locator('.info .chip', { hasText: 'PG' })).toBeVisible()
 })

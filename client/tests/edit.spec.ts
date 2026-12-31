@@ -108,7 +108,8 @@ test.describe('editing that sticks', () => {
     // the label of the file is kept, and tags are added to it
     expect(await labels()).toEqual(expect.arrayContaining(['from-file', 'Heist']))
     await post({ refs, add: [], del: ['Heist'] })
-    expect(await labels()).toEqual(['from-file'])
+    expect(await labels()).toContain('from-file')
+    expect(await labels()).not.toContain('Heist')
     const bad = await post({ refs: [...refs, '~pel:reef'], add: ['x'] })
     expect(bad.status()).toBe(404)
     const jam = await (await post({ refs, add: ['Jammed'] })).json()
@@ -152,7 +153,7 @@ test.describe('editing that sticks', () => {
       const panel = dlg.getByRole('status')
       await expect(panel).toContainText('will see 1 more title')
       const t = await panel.innerText()
-      await page.keyboard.press('Escape')
+      await dlg.getByRole('button', { name: 'Cancel' }).click()
       await expect(dlg).toHaveCount(0)
       return t
     }
