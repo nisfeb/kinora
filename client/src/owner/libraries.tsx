@@ -33,11 +33,11 @@ function FolderPicker({ onPick, onClose }: { onPick: (p: string) => void; onClos
   if (data) last.current = data
   const f = data ?? last.current
   const list = useRef<HTMLUListElement>(null)
-  // Going into a folder removes the button that had focus, and opening it leaves focus behind it. Keep focus in the dialog, on the first folder.
+  // Going into a folder removes the button that had focus, and opening it leaves focus on the dialog itself. Keep focus in the dialog, on the first folder.
   useEffect(() => {
     const a = document.activeElement
     const dlg = list.current?.closest<HTMLElement>('[role=dialog]')
-    if (f && dlg && !dlg.contains(a)) dlg.querySelector<HTMLElement>('.folders button, .btn.primary')?.focus()
+    if (f && dlg && (a === dlg || !dlg.contains(a))) dlg.querySelector<HTMLElement>('.folders button, .btn.primary')?.focus()
   }, [f?.path])
   return (
     <Modal label="Choose a folder" onClose={onClose}>

@@ -57,7 +57,7 @@ html[data-tv] .btn:focus { outline-offset: 2px; }
 .skip { position: absolute; left: -9999px; top: .5rem; z-index: 40; }
 .skip:focus { left: var(--pad); }
 html[data-tv] .skip { display: none; }
-#main:focus { outline: none; }
+#main:focus, html [role$=dialog][data-trap]:focus { outline: none; }
 main { min-height: 70vh; padding-bottom: calc(3rem + var(--bar) + var(--sel) + var(--inv)); }
 .top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 1.5rem; padding: .8rem var(--pad); background: linear-gradient(var(--bg) 40%, rgba(13, 14, 20, 0)); backdrop-filter: blur(6px); }
 .brandlink { display: flex; }

@@ -217,13 +217,16 @@ export function Toaster() {
 // A modal panel. It takes focus when it opens and keeps arrow focus inside.
 export function Dialog(p: { label: string; class?: string; role?: AriaRole; children: ComponentChildren }) {
   const r = useRef<HTMLDivElement>(null)
-  useEffect(() => {
+  // With the drawing, not after it: a key pressed in between would go to what lies below.
+  useLayoutEffect(() => {
     const was = document.activeElement as HTMLElement | null
     ;(r.current?.querySelector<HTMLElement>('[data-autofocus]') || r.current?.querySelector<HTMLElement>('button'))?.focus()
+    // nothing in it can take the focus yet
+    if (!r.current?.contains(document.activeElement)) r.current?.focus()
     // Give focus back to what opened the dialog, if it is still on the page.
     return () => { if (was?.isConnected && was !== document.body) was.focus() }
   }, [])
-  return <div class={p.class || 'dialog'} role={p.role || 'dialog'} aria-modal="true" aria-label={p.label} data-trap ref={r}>{p.children}</div>
+  return <div class={p.class || 'dialog'} role={p.role || 'dialog'} aria-modal="true" aria-label={p.label} data-trap tabIndex={-1} ref={r}>{p.children}</div>
 }
 
 // A dialog over a dimmed page. Escape closes it, and so does Back (but not while typing).
@@ -233,7 +236,7 @@ export function Modal(p: { label: string; onClose: () => void; children: Compone
   close.current = p.onClose
   const me = useRef<HTMLDivElement>(null)
   const down = useRef(false) // a selection that starts in a field may end out here
-  useEffect(() => {
+  useLayoutEffect(() => {
     const f = (e: KeyboardEvent) => {
       // of two dialogs, only the upper one closes
       const all = document.querySelectorAll('.scrim')

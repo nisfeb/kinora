@@ -441,6 +441,25 @@ test.describe('owner dialogs, found by the hunt', () => {
     await expect(page.getByRole('dialog', { name: 'Add a library' })).toBeVisible()
   })
 
+  test('a dialog has the focus as soon as it is drawn, so a key never goes to what lies below', async ({ page }) => {
+    await go(page, 'libraries')
+    // the first moment that each dialog is on the page, before the browser paints
+    await page.evaluate(() => {
+      const w = window as any
+      w.first = []
+      new MutationObserver(ms => {
+        for (const m of ms) for (const n of m.addedNodes) {
+          const d = n instanceof HTMLElement && (n.matches('[role=dialog]') ? n : n.querySelector('[role=dialog]'))
+          if (d) w.first.push([d.getAttribute('aria-label'), d.contains(document.activeElement)])
+        }
+      }).observe(document.body, { childList: true, subtree: true })
+    })
+    await page.getByRole('button', { name: 'Add a library' }).click()
+    await page.getByRole('dialog', { name: 'Add a library' }).getByRole('button', { name: 'Add a folder' }).click()
+    await expect(page.getByRole('dialog', { name: 'Choose a folder' })).toBeVisible()
+    expect(await page.evaluate(() => (window as any).first)).toEqual([['Add a library', true], ['Choose a folder', true]])
+  })
+
   test('U8 the remove button of a chosen folder stays small', async ({ page }) => {
     await go(page, 'libraries')
     await page.getByRole('button', { name: 'Add a library' }).click()
