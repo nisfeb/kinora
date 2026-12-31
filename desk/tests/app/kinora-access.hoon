@@ -375,6 +375,21 @@
     (ok %cut =(`n+'301' (~(get by p.one) 'cut')))
     (ok %sent-whole ?=([[%0 %full *] ~] f))
   ==
+::  a group that opens more than a shelf holds sends one shelf, cut as always
+::
+++  test-a-group-that-opens-too-much-sends-a-shelf
+  =/  st  music-host
+  =.  shares.st  (~(put by shares.st) pel [(old-lim shut) %.y %.n t0])
+  =/  r  (need (run (load music-world !>(st)) fed pel t0 (do-watch /shelf/'~pel')))
+  =/  f  (fact-of (cards +.r [%group g1 =/(g=group:sur (grp ~ ~[pel]) g(libs (sy ~[[fed 'music']])))]))
+  ?.  ?=([[%0 %full *] ~] f)  (ok %not-one-full %.n)
+  =/  its=(list item:sur)  items.+>.i.f
+  =/  have  (~(gas in *(set iid:sur)) (turn its |=(i=item:sur iid.i)))
+  ;:  weld
+    (ok %nothing-before ?=([[%0 %full ~ ~ *] ~] (fact-of -.r)))
+    (ok %capped =(50.000 (lent its)))
+    (ok %no-orphan =(~ (skim its |=(i=item:sur &(?=(^ parent.i) !(~(has in have) u.parent.i))))))
+  ==
 ++  test-drop-folder-leaves-nothing
   =/  in-group=group:sur  (grp ~['kid'] ~[pel])
   =/  w
