@@ -161,14 +161,14 @@ async function seriesKeys(lid, known, named, had, here, kept, rest) {
     return keys;
   };
   const keysFor = (f, e) => {
-    const made = (names) => {
+    const keysAs = (names) => {
       const k = episodeKeys(e, '', names);
       return { ...k, whole: wholeOf(e, k.epKeys) };
     };
-    const k = made([e, e.own]), all = [k.whole, ...k.epKeys].flat().map(anyYear);
+    const k = keysAs([e, e.own]), all = [k.whole, ...k.epKeys].flat().map(anyYear);
     // the year that the show had when this file was sent
     const then = (had.get(f.id) ?? []).map((x) => known.get(x)).filter((x) => x && all.includes(anyYear(x))).map((x) => ({ show: x.split('|')[1], year: ANY_YEAR.exec(x)[2] || null }));
-    return then.length ? made([e, e.own, ...then]) : k;
+    return then.length ? keysAs([e, e.own, ...then]) : k;
   };
   const steps = episodeSteps(named, (e, f) => {
     const k = keysOf(f, e);
@@ -906,6 +906,7 @@ export class Scanner extends EventEmitter {
       // The file that came may have been read at an earlier scan, while the old one lay in a folder that could not be read.
       for (const [k, [n, ...more]] of group(files.filter((f) => !old.has(f.abs) || (went.has(sig(f)) && !db.prepare('SELECT 1 FROM file_items WHERE file IN (SELECT id FROM files WHERE path = ? AND lid = ?)').get(f.abs, lid))))) {
         await this.#rest();
+        this.#still(lid);
         // a stopped scan can have left the new name of the file as a file that is no item yet: it is the same file
         const all = went.get(k), o = all?.filter((r) => db.prepare('SELECT 1 FROM file_items WHERE file IN (SELECT id FROM files WHERE path = ? AND lid = ?)').get(r.path, lid));
         if (more.length || !all || (all.length > 1 && o.length !== 1)) continue;

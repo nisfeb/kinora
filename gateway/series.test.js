@@ -2373,3 +2373,25 @@ for (const kind of ['movie', 'show']) {
     }
   });
 }
+
+// The library goes as the admin route removes it, at a rest in the loop that writes down what moved.
+for (const kind of ['movie', 'show']) test(`a ${kind} library that is removed while its moves are written down leaves no row of them`, async (t) => {
+  const s = setup(t);
+  s.db.prepare('UPDATE libraries SET kind = ?').run(kind);
+  const name = (n, x = '') => `Lodgers${x} (2008)/Season 1/Lodgers${x} (2008) - S01E0${n}.mkv`;
+  for (const n of [1, 2, 3]) s.put(name(n));
+  await twice(s);
+  for (const n of [1, 2, 3]) s.move(name(n), name(n, ' Two'));
+  const rows = () => s.db.prepare("SELECT key FROM settings WHERE key LIKE 'moved.l.%'").all().length;
+  let found = 0, later = 0;
+  const sc = s.scanner({ soon: 60_000, slice: 0, pause: async () => {
+    if (found) return void later++;
+    if (!(found = rows())) return;
+    for (const q of ['art WHERE iid IN (SELECT iid FROM pushed)', 'file_items', 'files', 'pushed', 'added', "settings WHERE key LIKE '%.l' OR key LIKE 'moved.l.%'", 'paths', 'libraries']) s.db.prepare(`DELETE FROM ${q}`).run();
+  } });
+  await sc.scan('l');
+  await sc.stop();
+  assert.equal(found, 1); // in the loop: one of three was written
+  assert.equal(later, 0); // it ends there
+  assert.deepEqual(s.db.prepare("SELECT key FROM settings WHERE key LIKE '%.l%'").all(), []);
+});
