@@ -727,11 +727,12 @@
 ++  libraries
   ^-  json
   =/  v=view  look
-  =/  count
-    |=  key=@t
-    %-  lent
-    %+  skim  (shown v)
-    |=(d=node =(key (rap 3 (scot %p ship.ref.d) ':' (str:web (in-node d 'lib')) ~)))
+  ::  one pass, since a friend can have many libraries
+  =/  counts=(map @t @ud)
+    %+  roll  (shown v)
+    |=  [d=node m=(map @t @ud)]
+    =/  key  (rap 3 (scot %p ship.ref.d) ':' (str:web (in-node d 'lib')) ~)
+    (~(put by m) key +((~(gut by m) key 0)))
   =/  rows
     |=  [who=@t from=json libs=json]
     ^-  (list json)
@@ -743,7 +744,7 @@
     =/  key  (rap 3 who ':' k ~)
     %-  pairs:ej
     :~  ['ref' s+key]  ['name' (get:web l 'name')]  ['kind' (get:web l 'kind')]
-        ['from' from]  ['count' (numb:ej (count key))]
+        ['from' from]  ['count' (numb:ej (~(gut by counts) key 0))]
     ==
   =/  shelves=json  (scry /shelves)
   =/  all=(list [who=@t s=json])  ?.(?=([%o *] shelves) ~ ~(tap by p.shelves))
