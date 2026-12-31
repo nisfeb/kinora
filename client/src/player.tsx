@@ -38,7 +38,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   // Everything that must outlive a render and that callbacks read.
   const m = useRef({
     sid: '', hls: null as any, pos: 0, held: false, stay: false, opening: false, dur: 0, hide: 0, ticker: 0, seekT: 0, reopens: [] as number[], gen: 0,
-    pick: { height: null, audio: null, sub: null, version: null } as Pick, subSel: null as number | null, thumbs: null as Thumbs | null,
+    pick: { height: null, audio: null, sub: null, version: null } as Pick, subSel: null as number | null, thumbs: null as Thumbs | null, menu: null as HTMLElement | null,
   })
   const { data: card, error: cardError } = useApi<Detail>('/api/items/' + ref0)
   // What the cache held at the start may be old. The place to resume is read from the answer that came after it.
@@ -192,6 +192,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     if (!mm.sid) mm.stay = false
     else if (!mm.held) mm.stay = video.current!.paused
     mm.opening = true
+    mm.menu = document.activeElement?.closest('.menuwrap')?.querySelector<HTMLElement>('.trigger') || mm.menu
     setErr(''); setPhase('wait'); setUi(u => ({ ...u, busy: true }))
     let r: Session
     for (;;) {
@@ -217,6 +218,13 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     const on = change.sub == null ? mm.subSel : null, lang = change.version != null && s?.play.subs.find(t => t.n === on)?.lang
     await attach(r, change.version == null ? on : (lang && r.play.subs.find(t => t.kind === 'text' && t.lang === lang)?.n) || null, gen)
   }
+
+  // The controls are inert while a stream opens, which takes the focus from the menu that asked for it.
+  useEffect(() => {
+    if (phase !== 'ok') return
+    if (document.activeElement === document.body) m.current.menu?.focus()
+    m.current.menu = null
+  }, [phase])
 
   // First open: ask about resuming when there is something to resume.
   const started = useRef(false)
