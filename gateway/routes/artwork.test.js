@@ -2,7 +2,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, utimesSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, readFileSync, readdirSync, rmSync, writeFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -79,6 +79,7 @@ function world(over = {}) {
   };
   const tmdb = over.tmdb ?? { on: false };
   ctx.art = new Art({ db, dataDir: data, tmdb });
+  if (over.scan) ctx.scanner = over.scan;
   const routes = artwork(ctx);
   const run = (method, url, { req = body(Buffer.alloc(0)), params, query = new URLSearchParams(), b = {}, res = {} } = {}) => {
     for (const [m, pattern, need, fn] of routes) {
@@ -627,4 +628,20 @@ test('a picture file that is gone shows the found picture, and is listed for the
   assert.deepEqual(res.sent, [join(dir, 'a.jpg'), 'image/jpeg']);
   assert.equal(res['Cache-Control'], 'private, max-age=60');
   assert.deepEqual((await w.call('GET', '/api/admin/art/problems')).body.missing.map((m) => m.tag), [tag]);
+});
+
+test('after a start, the first scan that sees a whole catalog brings back a picture that is wrongly in the trash', async () => {
+  const on = [];
+  const w = world({ scan: { on: (_e, f) => on.push(f) } });
+  const tag = (await w.up('poster', pics.png)).body.tag;
+  mkdirSync(join(w.data, 'custom', 'trash'), { recursive: true });
+  renameSync(join(w.data, 'custom', 'art', tag + '.jpg'), join(w.data, 'custom', 'trash', tag + '.jpg'));
+  w.ctx.deaf = true; // the ship is not up yet at the first scan
+  await on[0]({ running: false });
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(w.files('art'), []);
+  w.ctx.deaf = false;
+  await on[0]({ running: false }); // minutes later, not a day
+  for (let i = 0; i < 50 && !w.custom.swept; i++) await new Promise((r) => setTimeout(r, 50)); // the handler does not return its work
+  assert.deepEqual([w.files('art'), w.files('trash')], [[tag + '.jpg'], []]);
 });

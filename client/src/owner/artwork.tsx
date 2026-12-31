@@ -46,6 +46,15 @@ export function Artwork({ d, onClose }: { d: Detail; onClose: () => void }) {
     const f = (e.currentTarget as HTMLInputElement).files?.[0] ?? null
     setFile(f); setBad(false); setUrl(f ? URL.createObjectURL(f) : '')
   }
+  // Left and right move to the next tab and choose it, with one tab stop. Up and down are left to the page, and to a TV's focus.
+  const arrows = (e: KeyboardEvent) => {
+    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+    if (!d) return
+    e.preventDefault()
+    const i = (kinds.indexOf(kind) + d + kinds.length) % kinds.length
+    pickKind(kinds[i])
+    ;((e.currentTarget as HTMLElement).children[i] as HTMLElement).focus()
+  }
   const pickKind = (k: Kind) => { setKind(k); setFile(null); setUrl('') }
   const done = (msg: string) => { forget(); onClose(); toast(msg) }
   const save = (e: Event) => {
@@ -63,8 +72,8 @@ export function Artwork({ d, onClose }: { d: Detail; onClose: () => void }) {
         <h2>Pictures</h2>
         <p class="help">Your picture stays when a scan finds another. It is never written into your media folders.</p>
         {kinds.length > 1 && (
-          <div class="seg" role="radiogroup" aria-label="Which picture">
-            {kinds.map(k => <button key={k} type="button" class="btn" role="radio" aria-checked={kind === k} onClick={() => pickKind(k)}>{NAME[k]}</button>)}
+          <div class="seg" role="radiogroup" aria-label="Which picture" onKeyDown={arrows}>
+            {kinds.map(k => <button key={k} type="button" class="btn" role="radio" aria-checked={kind === k} tabIndex={kind === k ? 0 : -1} onClick={() => pickKind(k)}>{NAME[k]}</button>)}
           </div>
         )}
         <div class={'art-now' + (wide ? ' wide' : '')}>

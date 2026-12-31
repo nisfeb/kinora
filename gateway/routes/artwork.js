@@ -147,7 +147,9 @@ export default function artwork(ctx) {
     }
   };
   ctx.artUpkeep = upkeep;
-  ctx.scanner?.on?.('scan', ({ running }) => { if (!running) upkeep(false); });
+  // until a sweep has seen a whole catalog, every scan and every five minutes tries again, so a picture that is wrongly in the trash comes back at once
+  ctx.scanner?.on?.('scan', ({ running }) => { if (!running) upkeep(!custom.swept); });
+  setInterval(() => { if (!custom.swept) upkeep(true); }, 300_000).unref();
   setTimeout(() => upkeep(true), 20_000).unref();
   setInterval(() => upkeep(true), 24 * HOUR).unref();
 

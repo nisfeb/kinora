@@ -76,6 +76,23 @@ test('the kind tabs are radios without aria-pressed, and a late answer for the o
   await expect(dlg.getByRole('button', { name: /Use TMDB/ })).toHaveCount(0)
 })
 
+test('the kind tabs have one tab stop and move with the left and right arrows', async ({ page }) => {
+  await page.getByRole('button', { name: 'Pictures' }).click()
+  const dlg = page.getByRole('dialog')
+  const [poster, backdrop] = [dlg.getByRole('radio', { name: 'Poster' }), dlg.getByRole('radio', { name: 'Backdrop' })]
+  await expect(poster).toHaveAttribute('tabindex', '0')
+  await expect(backdrop).toHaveAttribute('tabindex', '-1')
+  await poster.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(backdrop).toHaveAttribute('aria-checked', 'true')
+  await expect(backdrop).toBeFocused()
+  await expect(backdrop).toHaveAttribute('tabindex', '0')
+  await expect(poster).toHaveAttribute('tabindex', '-1')
+  await page.keyboard.press('ArrowLeft')
+  await expect(poster).toHaveAttribute('aria-checked', 'true')
+  await expect(poster).toBeFocused()
+})
+
 for (const [w, h] of [[390, 844], [1366, 650], [1920, 1080]]) {
   test(`the panel at ${w}x${h}`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h })

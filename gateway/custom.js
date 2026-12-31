@@ -66,6 +66,7 @@ export class Custom {
   #grace;
   #now;
   #chain = Promise.resolve();
+  swept = false; // true once a sweep has seen a complete catalog since the start
   #open = 0; // uploads that are being received or made
   #gate = Promise.resolve(); // pictures are made one at a time
   #after;
@@ -209,6 +210,7 @@ export class Custom {
     return this.#lock(async () => {
       const c = await this.#catalog();
       if (!c || !c.items.length) return 0;
+      this.swept = true;
       await this.#ready();
       const used = new Set(Object.values(c.edits).flatMap((e) => Object.values(e?.art ?? {})));
       const base = (f) => f.slice(0, f.lastIndexOf('.'));
