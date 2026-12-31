@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks'
 import { Card, forget, SHIP as ALONE, useApi } from '../api'
 import { useRestore } from '../focus'
 import { Art } from '../ui'
-import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, Switch, useAct, when } from './common'
+import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, Switch, useAct, when, fresh } from './common'
 import { useOpens } from './foldertools'
 import { groupNote, useGroups } from './groups'
 import { describe, Limits, LimitsForm, NO_LIMITS, useLibRefs } from './limits'
@@ -105,7 +105,7 @@ export function Sharing({ ship }: { ship: string }) {
               </div>
               <div class="row-btns">
                 {!ALONE && <button class="btn" data-fk={'sp' + s.ship} aria-label={'Preview what ' + s.ship + ' sees'} onClick={() => setLook(s.ship)}>Preview</button>}
-                <button class="btn" data-fk={'se' + s.ship} aria-label={'Edit share with ' + s.ship} onClick={() => setForm(s)}>Edit</button>
+                <button class="btn" data-fk={'se' + s.ship} aria-label={'Edit share with ' + s.ship} onClick={() => fresh('/shares', (x: Share) => x.ship === s.ship, s).then(setForm)}>Edit</button>
                 <button class="btn" data-fk={'sr' + s.ship} aria-label={'Revoke share with ' + s.ship} onClick={() => setDel(s)}>Revoke</button>
               </div>
             </li>

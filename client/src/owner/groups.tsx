@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { forget, useApi } from '../api'
 import { useRestore } from '../focus'
 import { Folder, useFolders } from '../folders'
-import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, Prof, Switch, useAct } from './common'
+import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, Prof, Switch, useAct, fresh } from './common'
 import { FolderPick, useOpens, whoOpens } from './foldertools'
 import { Labels, useLibRefs } from './limits'
 
@@ -121,7 +121,7 @@ export function Groups({ ship }: { ship: string }) {
                 g.age !== null ? `age ${g.age} and under` : '', g.block.length ? 'blocks ' + g.block.join(', ') : ''].filter(Boolean).join(' · ')}</p>
             </div>
             <div class="row-btns">
-              <button class="btn" data-fk={'ge' + g.gid} aria-label={'Edit ' + g.name} onClick={() => setForm(g)}>Edit</button>
+              <button class="btn" data-fk={'ge' + g.gid} aria-label={'Edit ' + g.name} onClick={() => fresh('/groups', (x: Group) => x.gid === g.gid, g).then(setForm)}>Edit</button>
               <button class="btn" data-fk={'gd' + g.gid} aria-label={'Delete ' + g.name} onClick={() => setDel(g)}>Delete</button>
             </div>
           </li>

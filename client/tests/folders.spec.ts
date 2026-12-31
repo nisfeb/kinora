@@ -420,3 +420,59 @@ test('a stale group form sends only what it changed', async ({ page }) => {
   expect(after.name).toBe('Little ones')
   expect(after.pids).toEqual(['pip']) // not undone by the stale form
 })
+
+// The list is fetched again after a save. A form opened before that answer must not start from the old row,
+// because the profile and the share send all their limits and the group all its members, so it would undo the first save.
+const slow = async (page: any, url: RegExp) => {
+  let held = false
+  await page.route(url, async (r: any) => {
+    const m = r.request().method()
+    if (m !== 'GET') held = true // the save was sent, so the next fetch of the list is the reload that follows it
+    else if (held) { held = false; await new Promise(res => setTimeout(res, 1500)) }
+    await r.continue()
+  })
+}
+
+test('a profile opened again before the list is fetched anew keeps the first save', async ({ page }) => {
+  await nora(page, [])
+  await slow(page, /\/api\/admin\/profiles(\/|$)/)
+  await page.goto('/#/owner/profiles')
+  await page.getByRole('button', { name: 'Edit Nora' }).click()
+  await page.getByRole('dialog').getByRole('switch', { name: 'Limit by age rating' }).click()
+  await page.getByRole('dialog').getByLabel('Highest age that may be shown').fill('13')
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Edit Nora' }).click()
+  await expect(page.getByRole('dialog').getByLabel('Highest age that may be shown')).toHaveValue('13')
+  await page.getByRole('dialog').getByLabel('Name').fill('Nora B')
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const now = (await (await page.request.get('/api/admin/profiles')).json()).find((p: any) => p.name === 'Nora B')
+  expect(now.limits.age).toBe(13)
+})
+
+test('a share opened again before the list is fetched anew keeps the first save', async ({ page }) => {
+  await page.request.put('/api/admin/shares/~dun', { headers: H, data: { limits: { libs: [], items: [], folders: ['cozyfolder01'] }, comet: false } })
+  await slow(page, /\/api\/admin\/shares(\/|$)/)
+  await page.goto('/#/owner/sharing')
+  await page.getByRole('button', { name: 'Edit share with ~dun' }).click()
+  await page.getByRole('dialog').getByRole('switch', { name: 'Limit by age rating' }).click()
+  await page.getByRole('dialog').getByLabel('Highest age that may be shown').fill('13')
+  await page.getByRole('dialog').getByRole('button', { name: 'Save share' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Edit share with ~dun' }).click()
+  await expect(page.getByRole('dialog').getByLabel('Highest age that may be shown')).toHaveValue('13')
+})
+
+test('a group opened again before the list is fetched anew keeps the first save', async ({ page }) => {
+  await nora(page, [])
+  await group(page, {})
+  await slow(page, /\/api\/admin\/groups(\/|$)/)
+  await page.goto('/#/owner/groups')
+  await page.getByRole('button', { name: 'Edit Little' }).click()
+  await page.getByRole('dialog').getByRole('switch', { name: 'Nora' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Save group' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Edit Little' }).click()
+  await expect(page.getByRole('dialog').getByRole('switch', { name: 'Nora' })).toHaveAttribute('aria-checked', 'true')
+})

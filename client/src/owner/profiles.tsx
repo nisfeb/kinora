@@ -3,7 +3,7 @@ import { forget, useApi } from '../api'
 import { useRestore } from '../focus'
 import { SHIP } from '../api'
 import { Avatar } from '../ui'
-import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, Prof, useAct } from './common'
+import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, Prof, useAct, fresh } from './common'
 import { groupNote, useGroups } from './groups'
 import { useOpens } from './foldertools'
 import { describe, everything, Limits, LimitsForm, useLibRefs } from './limits'
@@ -103,7 +103,7 @@ export function Profiles({ ship }: { ship: string }) {
               {!p.owner && groupNote(groups, 'pids', p.id) && <p class="muted">{groupNote(groups, 'pids', p.id)}</p>}
             </div>
             <div class="row-btns">
-              <button class="btn" data-fk={'pe' + p.id} aria-label={'Edit ' + p.name} onClick={() => setForm(p)}>Edit</button>
+              <button class="btn" data-fk={'pe' + p.id} aria-label={'Edit ' + p.name} onClick={() => fresh('/profiles', (x: Prof) => x.id === p.id, p).then(setForm)}>Edit</button>
               {!p.owner && <button class="btn" data-fk={'pd' + p.id} aria-label={'Delete ' + p.name} onClick={() => setDel(p)}>Delete</button>}
             </div>
           </li>
