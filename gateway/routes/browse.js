@@ -394,12 +394,14 @@ export function browse(ctx) {
     const n = typeof ref === 'string' && REF.test(ref) && vis.has(ref) && x.byRef.get(ref);
     if (!n || !/^[a-z]+$/.test(kind) || n.it.art?.[kind] !== tag) throw missing();
     const w = int(qs(query).w, null, 16, 4000);
-    const file = await (n.from
+    let file = await (n.from
       ? ctx.remote.art({ ship: n.from, iid: n.it.id, pid: who.pid, kind, tag, w }).catch((e) => { if (e.name === 'Unavailable') throw e; return null; })
       : w ? ctx.art.scaled(tag, w) : ctx.art.file(tag));
+    // the owner's chosen picture that cannot be had now: the found one shows, for a short while only
+    const stand = !file && !n.from && (file = await ctx.artFallback?.(n.it.id, kind, tag, w));
     if (!file) throw missing();
     const send = ctx.sendFile ?? (await import('../http.js')).sendFile;
-    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    res.setHeader('Cache-Control', stand ? 'private, max-age=60' : 'private, max-age=31536000, immutable');
     await send(req, res, file, TYPES[file.slice(file.lastIndexOf('.')).toLowerCase()] ?? 'application/octet-stream');
   };
 

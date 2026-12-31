@@ -30,6 +30,7 @@ export default function artwork(ctx) {
     const ref = `${ctx.ship.name}:${iid}`;
     const before = ctx.mirror.item?.(ref)?.art?.[kind];
     await poke(ctx, { art: { iid, kind, tag } });
+    await custom.note(iid, kind).catch(() => {}); // the owner has chosen again: the notice about the old choice goes
     for (let i = 0; i < 30 && ctx.mirror.item && ctx.mirror.item(ref)?.art?.[kind] === before && tag !== before; i++) await new Promise((r) => setTimeout(r, 100));
   };
 
@@ -102,7 +103,7 @@ export default function artwork(ctx) {
     const art = ctx.art.tmdb.art(path, SIZE[kind], Date.now());
     // the picture must be there before the item is told about it
     try { await ctx.art.tmdb.image(art.path); } catch { throw fail(502, 'tmdb', 'TMDB cannot be asked right now.'); }
-    await custom.putTmdb(art.path, art.tag, (t) => set(iid, kind, t));
+    await custom.putTmdb(art.path, art.tag, (t) => set(iid, kind, t), { kind: r.scanned.kind, id: tmdbId(r.scanned) });
     return { tag: art.tag };
   };
 
@@ -114,22 +115,52 @@ export default function artwork(ctx) {
     last = Date.now();
     try {
       const t = ctx.art.tmdb;
-      const todo = await custom.refresh(async (s, kind) => (s ? offered(s, kind) : null), (p, size, at) => t.art(p, size, at), () => Boolean(t?.on));
-      for (const a of todo) await poke(ctx, { art: a });
+      const todo = await custom.refresh(
+        // the title that the picture came from, as it was chosen. null when TMDB cannot say
+        async (_s, _kind, pick) => {
+          if (!t?.on || !Number.isInteger(pick.id) || (pick.kind !== 'movie' && pick.kind !== 'show')) return null;
+          const d = await t.images(pick.kind, pick.id, 'en');
+          return d ? (_kind === 'poster' ? d.posters : d.backdrops) : null;
+        },
+        (p, size, at) => t.art(p, size, at), (path) => t.image(path), (tag) => ctx.art.forget(tag));
+      for (const a of todo) {
+        await poke(ctx, { art: { iid: a.iid, kind: a.kind, tag: a.tag } });
+        if (!a.tag) await custom.note(a.iid, a.kind, a);
+      }
       await custom.sweep();
       const gone = await custom.missing();
       ctx.artMissing = gone;
+      ctx.artEnded = await custom.ended();
       if (gone.length) log(`${gone.length} of the owner's pictures are missing from custom/art`);
     } catch (e) {
       log('picture upkeep failed', e);
     }
   };
+  ctx.artUpkeep = upkeep;
   ctx.scanner?.on?.('scan', ({ running }) => { if (!running) upkeep(false); });
   setTimeout(() => upkeep(true), 20_000).unref();
   setInterval(() => upkeep(true), 24 * HOUR).unref();
 
+  // The found picture, for an item whose chosen picture cannot be had right now (TMDB does not answer, or the file is gone).
+  const found = new Map();
+  ctx.artFallback = async (iid, kind, tag, w) => {
+    if (!IID.test(iid ?? '')) return null;
+    const key = `${iid}/${kind}`;
+    let hit = found.get(key);
+    if (!hit || hit.at < Date.now() - 60_000) {
+      const r = await ctx.ship.scry(`/item/${iid}`).catch(() => null);
+      hit = { at: Date.now(), edit: r?.edit?.art?.[kind], tag: r?.scanned?.art?.[kind] ?? null };
+      if (found.size > 500) found.clear();
+      found.set(key, hit);
+    }
+    return hit.edit === tag && hit.tag && hit.tag !== tag ? (w ? ctx.art.scaled(hit.tag, w) : ctx.art.file(hit.tag)) : null;
+  };
+
+  const problems = async () => ({ missing: await custom.missing(), ended: await custom.ended() });
+
   const r = (m, p, f, raw) => [m, `/api/admin/items/:iid/art${p}`, 'owner', guard(f), raw];
   return [
+    ['GET', '/api/admin/art/problems', 'owner', guard(problems)],
     r('GET', '', state),
     r('PUT', '/:kind', put, true),
     r('DELETE', '/:kind', del),

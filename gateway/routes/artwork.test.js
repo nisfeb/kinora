@@ -305,32 +305,110 @@ test('a TMDB picture that cannot be fetched is not chosen', async () => {
   assert.deepEqual(w.ctx.pokes, []);
 });
 
-test('a TMDB choice is asked for again after three months, and dropped when it is gone', async () => {
-  let now = Date.now();
+const DAYS = 86_400_000;
+const setAge = (w, tag, days) => {
+  const f = join(w.data, 'custom', 'art', tag + '.tmdb');
+  writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, 'utf8')), at: Date.now() - days * DAYS }));
+};
+
+test('a TMDB choice is asked for again after three months, and renewed while TMDB still has it', async () => {
   const t = tmdb();
   const w = world({ tmdb: t });
-  const { Custom } = await import('../custom.js');
-  const c = new Custom({ dataDir: w.data, scry: (p) => w.ctx.ship.scry(p), grace: 0, now: () => now });
   const old = (await w.call('POST', base() + '/pick', { b: { path: '/p2.jpg' } })).body.tag;
-  const offered = (list) => async () => list;
-  const go = (list, on = true) => c.refresh(offered(list), t.art, () => on);
-  assert.deepEqual(await go([{ path: '/p2.jpg' }]), []); // too young
-  now += 100 * 86_400_000;
+  assert.deepEqual(JSON.parse(readFileSync(join(w.data, 'custom', 'art', old + '.tmdb'), 'utf8')).id, 77); // the title is kept with it
+  // the clock of the gateway is 100 days on
+  const { Custom } = await import('../custom.js');
+  const later = new Custom({ dataDir: w.data, scry: (p) => w.ctx.ship.scry(p), now: () => Date.now() + 100 * DAYS });
+  const go = (list, bytes = async () => {}, c = later) => c.refresh(async (_i, _k, pick) => (pick.id === 77 ? list : null), t.art, bytes, async () => {});
+  assert.deepEqual(await go([{ path: '/p2.jpg' }], undefined, w.custom), []); // too young
   const [again] = await go([{ path: '/p2.jpg' }]);
   assert.equal(again.kind, 'poster');
   assert.notEqual(again.tag, old);
   assert.ok(existsSync(join(w.data, 'custom', 'art', again.tag + '.tmdb')));
-  assert.deepEqual(await go([{ path: '/p9.jpg' }]), [{ iid: IID, kind: 'poster', tag: null }]); // gone from TMDB
-  assert.deepEqual(await go([{ path: '/p2.jpg' }], false), [{ iid: IID, kind: 'poster', tag: null }]); // lookup off
-  assert.deepEqual(await c.refresh(async () => { throw new Error('down'); }, t.art, () => true), []); // asked later
-  now += 60 * 86_400_000;
-  assert.equal((await c.refresh(async () => { throw new Error('down'); }, t.art, () => true))[0].tag, null); // six months
+  // the list holds only the best, so a picture that is not in it is asked for by itself, and renewed when it is there
+  assert.equal((await go([{ path: '/p9.jpg' }]))[0].tag !== null, true);
+});
+
+test('a choice by hand is never dropped for lack of an answer, and ends only when TMDB says the picture is gone', async () => {
+  const t = tmdb();
+  const w = world({ tmdb: t });
+  const old = (await w.call('POST', base() + '/pick', { b: { path: '/p2.jpg' } })).body.tag;
+  const forgot = [];
+  const go = (list, bytes = async () => { throw new Error('no such picture'); }) => w.custom.refresh(async () => list, t.art, bytes, async (x) => forgot.push(x));
+  for (const days of [100, 160, 400]) {
+    setAge(w, old, days);
+    assert.deepEqual(await go(null), [], `lookup off, ${days} days`); // images() null: lookup off or no answer
+    assert.deepEqual(await w.custom.refresh(async () => { throw new Error('down'); }, t.art, async () => {}, async () => {}), []);
+    // TMDB answers, the list lacks it, and the file's answer is a failure that is not "no such picture"
+    assert.deepEqual(await go([{ path: '/p9.jpg' }], async () => { throw new Error('TMDB does not answer'); }), []);
+  }
+  assert.deepEqual(forgot, [old, old, old, old]); // only the bytes go, and only once they are old (160 and 400 days)
+  assert.equal(w.edits[IID].art.poster, old);
+  // TMDB answers and says it is gone
+  const [end] = await go([{ path: '/p9.jpg' }]);
+  assert.deepEqual(end, { iid: IID, kind: 'poster', tag: null, title: 'Harbor' });
+});
+
+test('the found picture shows while the chosen one cannot be had, and the chosen one comes back', async () => {
+  const t = tmdb();
+  const w = world({ tmdb: t });
+  w.db.prepare('INSERT INTO art VALUES (?, ?, ?, ?)').run(IID, 'poster', OLD, join(dir, 'a.jpg'));
+  const tag = (await w.call('POST', base() + '/pick', { b: { path: '/p2.jpg' } })).body.tag;
+  const down = new Art({ db: w.db, dataDir: w.data, tmdb: { ...t, image: async () => { throw new Error('down'); } } });
+  w.ctx.art = down;
+  assert.equal(await down.file(tag), null);
+  assert.equal(await w.ctx.artFallback(IID, 'poster', tag), join(dir, 'a.jpg'));
+  assert.equal(await w.ctx.artFallback(IID, 'poster', 'eeeeeeeeeeee'), null); // not the tag that the edit names
+  assert.equal(w.edits[IID].art.poster, tag); // the choice itself is still the edit
+  const back = new Art({ db: w.db, dataDir: w.data, tmdb: t });
+  assert.equal(await back.file(tag), join(w.data, 'art', tag + '.jpg'));
+});
+
+test('after the time TMDB allows, the bytes of a TMDB choice are not shown and are removed', async () => {
+  const w = world({ tmdb: tmdb() });
+  w.db.prepare('INSERT INTO art VALUES (?, ?, ?, ?)').run(IID, 'poster', OLD, join(dir, 'a.jpg'));
+  const tag = (await w.call('POST', base() + '/pick', { b: { path: '/p2.jpg' } })).body.tag;
+  const out = await w.ctx.art.file(tag);
+  assert.ok(await w.ctx.art.scaled(tag, 300));
+  setAge(w, tag, 151);
+  const fresh = new Art({ db: w.db, dataDir: w.data, tmdb: tmdb() });
+  assert.equal(await fresh.file(tag), null); // the copy is still there, and still not shown
+  assert.ok(existsSync(out));
+  await fresh.forget(tag);
+  assert.equal(existsSync(out), false);
+  assert.deepEqual(readdirSync(join(w.data, 'cache', 'img')).filter((n) => n.startsWith(tag)), []);
+  assert.equal(w.edits[IID].art.poster, tag);
+});
+
+test('a choice that TMDB ended is shown to the owner, until another picture is chosen', async () => {
+  const t = tmdb();
+  const w = world({ tmdb: t });
+  const tag = (await w.call('POST', base() + '/pick', { b: { path: '/p2.jpg' } })).body.tag;
+  w.ctx.pokes.length = 0;
+  // lookup off: nothing happens to the choice
+  t.on = false;
+  setAge(w, tag, 100);
+  await w.ctx.artUpkeep(true);
+  assert.deepEqual(w.ctx.pokes, []);
+  assert.deepEqual((await w.call('GET', '/api/admin/art/problems')).body.ended, []);
+  // TMDB answers, and the picture is not in its list and not on its server
+  t.on = true;
+  t.images = async () => ({ posters: [{ path: '/p1.jpg' }], backdrops: [] });
+  t.image = async () => { throw new Error('no such picture'); };
+  await w.ctx.artUpkeep(true);
+  assert.deepEqual(w.ctx.pokes.map((p) => p.art), [{ iid: IID, kind: 'poster', tag: null }]);
+  const p = (await w.call('GET', '/api/admin/art/problems')).body;
+  assert.deepEqual(p.ended.map(({ iid, kind, title }) => ({ iid, kind, title })), [{ iid: IID, kind: 'poster', title: 'Harbor' }]);
+  assert.equal(w.edits[IID].art.poster, undefined);
+  // the owner chooses another picture and the notice goes
+  assert.equal((await w.up('poster', pics.png)).status, 200);
+  assert.deepEqual((await w.call('GET', '/api/admin/art/problems')).body.ended, []);
 });
 
 test('files that an edit names and that are gone are listed', async () => {
   const w = world();
   w.edits[IID] = { art: { poster: 'dddddddddddd' } };
-  assert.deepEqual(await w.custom.missing(), [{ iid: IID, kind: 'poster', tag: 'dddddddddddd' }]);
+  assert.deepEqual(await w.custom.missing(), [{ iid: IID, kind: 'poster', tag: 'dddddddddddd', title: 'Harbor' }]);
 });
 
 test('over http: the owner only, with the header, and the body is not parsed as JSON', async (t) => {

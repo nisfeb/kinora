@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { TMDB_KEEP } from './art.js';
 
 export const KINDS = ['poster', 'backdrop', 'thumb'];
 export const MAX_BYTES = 20 * 1024 * 1024;
@@ -15,7 +16,6 @@ const BOX = { poster: [2000, 3000], backdrop: [3840, 2160], thumb: [3840, 2160] 
 const GRACE = 10 * 60_000; // a file this young may belong to a poke that has not come back yet
 const TMP_OLD = 3_600_000;
 const TMDB_REFRESH = 90 * 86_400_000;
-const TMDB_KEEP = 150 * 86_400_000;
 const SIZE = { poster: 'w780', backdrop: 'w1280', thumb: 'w300' };
 
 const err = (status, error, message) => Object.assign(new Error(message), { status, error });
@@ -158,12 +158,13 @@ export class Custom {
   }
 
   // Saves the choice of a TMDB picture. `path` is what Art understands, 'tmdb:w780/abc.jpg'.
-  async putTmdb(path, tag, commit) {
+  // `from` is {kind, id}, the TMDB title that the picture belongs to, so that it can be asked for again.
+  async putTmdb(path, tag, commit, from = {}) {
     await this.#ready();
     return this.#lock(async () => {
       const file = join(this.#dir, `${tag}.tmdb`);
       const had = await stat(file).then(() => true, () => false);
-      if (!had) await writeFile(file, JSON.stringify({ path, at: this.#now() }), { mode: 0o600 });
+      if (!had) await writeFile(file, JSON.stringify({ path, at: this.#now(), kind: from.kind, id: from.id }), { mode: 0o600 });
       try {
         await commit(tag);
       } catch (e) {
@@ -216,13 +217,38 @@ export class Custom {
     const c = await this.#catalog();
     if (!c) return [];
     const have = new Set((await this.#names()).map((f) => f.slice(0, f.lastIndexOf('.'))));
-    return Object.entries(c.edits).flatMap(([iid, e]) => Object.entries(e?.art ?? {}).filter(([, tag]) => !have.has(tag)).map(([kind, tag]) => ({ iid, kind, tag })));
+    const title = new Map(c.items.map((i) => [i.id, i.title]));
+    return Object.entries(c.edits).flatMap(([iid, e]) => Object.entries(e?.art ?? {}).filter(([, tag]) => !have.has(tag)).map(([kind, tag]) => ({ iid, kind, tag, title: title.get(iid) ?? null })));
   }
 
-  // TMDB lets its data be kept for six months. A chosen picture is asked for again every three:
-  // images(item, kind) gives the list that TMDB has now, or null when it is off or cannot be asked.
-  // Gives [{iid, kind, tag}] to set: a new tag, or null when the picture is gone.
-  async refresh(images, tmdbArt, on) {
+  // The choices that TMDB said are gone: [{iid, kind, title, at}], newest last, 50 at most. The owner is shown them.
+  async ended() {
+    try {
+      const l = JSON.parse(await readFile(join(this.#root, 'ended.json'), 'utf8'));
+      return Array.isArray(l) ? l.filter((e) => e && typeof e.iid === 'string' && typeof e.kind === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  // Notes that a choice ended (add), or that the owner has set another picture for it (just iid and kind).
+  async note(iid, kind, add) {
+    const old = await this.ended();
+    const l = old.filter((e) => !(e.iid === iid && e.kind === kind));
+    if (add) l.push({ iid, kind, title: add.title ?? null, at: this.#now() });
+    if (add || l.length !== old.length) {
+      await mkdir(this.#root, { recursive: true });
+      await writeFile(join(this.#root, 'ended.json'), JSON.stringify(l.slice(-50)), { mode: 0o600 });
+    }
+  }
+
+  // TMDB lets its data be kept for six months. A chosen picture is asked for again every three months.
+  // The choice itself is the owner's and is never dropped for lack of an answer: only the bytes go (`forget`),
+  // and the found picture shows until TMDB answers again. A choice ends only when TMDB answers and the
+  // picture is not there. `images(item, kind, pick)` gives the list that TMDB has for the picture's title,
+  // or null when it cannot say. `bytes(path)` throws 'no such picture' when TMDB says the file is gone.
+  // Gives [{iid, kind, tag, title}] to set: a new tag, or null when the picture is gone.
+  async refresh(images, tmdbArt, bytes, forget) {
     const c = await this.#catalog();
     if (!c) return [];
     const items = new Map(c.items.map((i) => [i.id, i]));
@@ -233,14 +259,21 @@ export class Custom {
         try { pick = JSON.parse(await readFile(join(this.#dir, `${tag}.tmdb`), 'utf8')); } catch { continue; }
         const age = this.#now() - pick.at;
         if (age < TMDB_REFRESH) continue;
-        const have = on() ? await images(items.get(iid), kind).catch(() => undefined) : null;
-        if (have === undefined && age < TMDB_KEEP) continue; // TMDB did not answer: try again tomorrow
+        const item = items.get(iid);
+        const have = await images(item, kind, pick).catch(() => null);
         const path = String(pick.path).replace(/^tmdb:w\d+/, '');
-        if (have?.some((p) => p.path === path)) {
+        let there = Boolean(have?.some((p) => p.path === path));
+        let answered = Array.isArray(have);
+        if (answered && !there) {
+          // the list has only the best of them, so ask for the file itself
+          try { await bytes(`tmdb:w185${path}`); there = true; } catch (x) { if (x?.message !== 'no such picture') answered = false; }
+        }
+        if (there) {
           const art = tmdbArt(path, SIZE[kind] ?? 'w780', this.#now());
-          await this.putTmdb(art.path, art.tag, async () => {});
-          out.push({ iid, kind, tag: art.tag });
-        } else out.push({ iid, kind, tag: null });
+          await this.putTmdb(art.path, art.tag, async () => {}, { kind: pick.kind, id: pick.id });
+          out.push({ iid, kind, tag: art.tag, title: item?.title ?? null });
+        } else if (answered) out.push({ iid, kind, tag: null, title: item?.title ?? null });
+        else if (age >= TMDB_KEEP) await forget(tag); // the bytes may not be kept longer, the choice stays
       }
     }
     return out;

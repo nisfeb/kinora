@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 // A client can only ask for these widths, so the cache has a fixed size per image.
 export const WIDTHS = [160, 320, 480, 720, 1080, 1920];
+export const TMDB_KEEP = 150 * 86_400_000; // TMDB lets its data be kept for six months, and a copy is not kept longer than this
 
 const TAG = /^[0-9a-f]{12}$/;
 
@@ -113,6 +114,7 @@ export class Art {
     if (await stat(jpg).then((s) => s.isFile(), () => false)) return { path: jpg };
     try {
       const c = JSON.parse(await readFile(join(this.#custom, `${tag}.tmdb`), 'utf8'));
+      if (!(Date.now() - c.at < TMDB_KEEP)) return null; // TMDB's data may not be kept longer: the found picture shows
       return typeof c.path === 'string' && c.path.startsWith('tmdb:') ? { path: c.path } : null;
     } catch {
       return null;
@@ -155,6 +157,13 @@ export class Art {
     } catch {
       return null;
     }
+  }
+
+  // Removes the copies of a picture, the full one and the scaled ones, as the terms of TMDB ask.
+  async forget(tag) {
+    if (!TAG.test(tag)) return;
+    await rm(join(this.#derived, `${tag}.jpg`), { force: true });
+    for (const f of await readdir(this.#scaled).catch(() => [])) if (f.startsWith(`${tag}-`)) await rm(join(this.#scaled, f), { force: true });
   }
 
   get tmdb() {
