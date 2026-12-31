@@ -358,9 +358,10 @@ test.describe('item edit', () => {
     await expect(dlg.getByText('Use a year between 1800 and 2200')).toBeVisible()
     await dlg.getByLabel('Year', { exact: true }).fill('2012')
     await expect(dlg.getByText(/No profile or friend sees more|will see \d+ more|will no longer see|Cannot tell who/).first()).toBeVisible()
+    const opens = await dlg.getByText(/will see \d+ more/).count() // the form has said by now if it asks
     await dlg.getByRole('button', { name: 'Save' }).click()
     const more = page.getByRole('alertdialog', { name: 'This lets people see more' })
-    await more.waitFor({ timeout: 700 }).then(() => more.getByRole('button', { name: 'Save and let them see it' }).click(), () => {})
+    if (opens) await more.getByRole('button', { name: 'Save and let them see it' }).click()
     await expect(page.locator('.info h1')).toHaveText('Marigold Road (restored)')
     await expect(page.locator('.info .chip')).toHaveText('PG-13')
     const c = await (await page.request.get('/api/items/~fed:marigold')).json()
@@ -376,10 +377,11 @@ test.describe('item edit', () => {
       const dlg = page.getByRole('dialog', { name: /^Edit / })
       await dlg.getByLabel(label, { exact: true }).fill(text)
       await expect(dlg.getByText(/No profile or friend sees more|will see \d+ more|will no longer see|Cannot tell who/).first()).toBeVisible()
+      const opens = await dlg.getByText(/will see \d+ more/).count() // the form has said by now if it asks
       await dlg.getByRole('button', { name: 'Save' }).click()
       if (text === '') await page.getByRole('alertdialog').getByRole('button', { name: 'Clear the rating' }).click()
       const more = page.getByRole('alertdialog', { name: 'This lets people see more' })
-      await more.waitFor({ timeout: 700 }).then(() => more.getByRole('button', { name: 'Save and let them see it' }).click(), () => {})
+      if (opens) await more.getByRole('button', { name: 'Save and let them see it' }).click()
       await expect(dlg).toHaveCount(0)
     }
     await save('Title', 'Marigold Lane')

@@ -447,7 +447,8 @@ test('the owner can give an album a rating', async ({ page }) => {
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
   // a rating can open the album to a profile, and that is asked about once more
   const sure = page.getByRole('alertdialog', { name: 'This lets people see more' })
-  await sure.waitFor({ timeout: 700 }).then(() => sure.getByRole('button', { name: 'Save and let them see it' }).click(), () => {})
+  await expect(sure.or(page.locator('.info .chip', { hasText: 'PG' }))).toBeVisible()
+  if (await sure.isVisible()) await sure.getByRole('button', { name: 'Save and let them see it' }).click()
   await expect(page.locator('.info .chip', { hasText: 'PG' })).toBeVisible()
 })
 

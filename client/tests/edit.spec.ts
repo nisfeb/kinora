@@ -11,10 +11,11 @@ const open = async (page: any, id = 'marigold') => {
 // Save waits for the answer to who sees more, because a save before it is asked to confirm
 const save = async (dlg: any) => {
   await expect(dlg.getByText(/No profile or friend sees more|will see \d+ more|will no longer see|Cannot tell who/).first()).toBeVisible()
+  const opens = await dlg.getByText(/will see \d+ more/).count() // the form has said by now if it asks
   await dlg.getByRole('button', { name: 'Save' }).click()
   // a change that lets someone see more is asked about once more, and these tests have no quarrel with it
   const sure = dlg.page().getByRole('alertdialog', { name: 'This lets people see more' })
-  await sure.waitFor({ timeout: 700 }).then(() => sure.getByRole('button', { name: 'Save and let them see it' }).click(), () => {})
+  if (opens) await sure.getByRole('button', { name: 'Save and let them see it' }).click()
 }
 const spy = (page: any) => {
   const sent: any[] = []
