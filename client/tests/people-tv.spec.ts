@@ -33,8 +33,9 @@ test('arrow keys alone: add to a new playlist, find it from the menu, reorder, r
   await reach(page, /Add to playlist/, ['ArrowDown'])
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog', { name: 'Add to playlist' })).toBeVisible()
-  // the name is filled in, so Enter is enough
+  // the name starts empty
   await expect(page.getByRole('textbox', { name: 'New playlist' })).toBeFocused()
+  await page.keyboard.type('Salt and Starlight')
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await lists(page)).playlists.length).toBe(1)
   const id = (await lists(page)).playlists[0].id

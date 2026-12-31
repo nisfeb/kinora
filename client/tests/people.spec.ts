@@ -22,7 +22,7 @@ test('playlists: create from a film, add, reorder, rename, remove and delete', a
   await page.getByRole('button', { name: 'Add to playlist' }).click()
   // a tap shows its answer within 400 ms
   await expect(page.getByRole('dialog', { name: 'Add to playlist' })).toBeVisible({ timeout: 400 })
-  await expect(page.getByLabel('New playlist')).toHaveValue('Salt and Starlight')
+  await expect(page.getByLabel('New playlist')).toHaveValue('')
   await page.getByLabel('New playlist').fill('Friday')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('status').filter({ hasText: 'Added' })).toBeVisible()
@@ -93,6 +93,7 @@ test('the server side of playlists refuses what the gateway refuses', async ({ p
 test('a season or a show goes into a playlist as its episodes, in order', async ({ page }) => {
   await page.goto(item('~fed:harbor'))
   await page.getByRole('button', { name: 'Add to playlist' }).click()
+  await page.getByLabel('New playlist').fill('Harbor')
   await page.getByRole('button', { name: 'Create and add' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Added 7 titles' })).toBeVisible()
   const pl = (await lists(page)).playlists[0]

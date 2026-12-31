@@ -187,7 +187,7 @@ export function AddToPlaylist({ d }: { d: Detail }) {
 
 function AddDialog({ d, close }: { d: Detail; close: () => void }) {
   const { data, error } = useApi<Lists>('/api/lists')
-  const [name, setName] = useState(d.title.slice(0, 100))
+  const [name, setName] = useState('')
   const [busy, setBusy] = useState('')
   const add = async (pl: Playlist | null) => {
     const nm = pl ? pl.name : name.trim()
