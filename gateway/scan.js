@@ -111,6 +111,25 @@ function episodeKeys(p, base, names) {
 const ANY_YEAR = /^(e\|.*\|)(\d*)(\|\d+\|e[\d-]+)$/;
 const anyYear = (key) => key.replace(ANY_YEAR, '$1$3');
 
+// a file with several episodes that is one item has a key of its own
+const wholeOf = (e, epKeys) => (e.eps.length > 1 ? epKeys[0].map((x) => `${x}-${e.eps.at(-1)}`) : epKeys[0]);
+
+// An older gateway sent items without their keys. Gives those of the episodes that it sent as films, by the files that
+// each had, so that no other episode gets one with the owner's edits. gone: the files that went since then.
+function lostKeys(lid, known, files, gone) {
+  const keysOf = (e) => { const { epKeys } = episodeKeys(e, '', [e, e.own]); return [...wholeOf(e, epKeys), ...epKeys.flat()]; };
+  const eps = new Map([...episodesIn(files, (e) => keysOf(e).some((k) => known.has(makeId(lid, k))))].map(([f, e]) => [f, keysOf(e)]));
+  const byId = new Map();
+  for (const f of files) if (known.get(f.iid) === null) (byId.get(f.iid) ?? byId.set(f.iid, []).get(f.iid)).push(f);
+  const keys = new Map(), taken = new Set(known.values());
+  const give = (iid, key) => { if (!taken.has(key)) keys.set(iid, key), taken.add(key); };
+  const made = (iid, fs) => fs.flatMap((f) => eps.get(f) ?? []).find((k) => makeId(lid, k) === iid);
+  for (const [iid, fs] of byId) if (made(iid, fs)) give(iid, made(iid, fs)), byId.delete(iid);
+  // one that a film has too stays with the film
+  for (const [iid, fs] of byId) if (fs.every((f) => eps.has(f))) give(iid, eps.get(fs.find((f) => !gone.has(f.path)) ?? fs[0])[0]);
+  return keys;
+}
+
 // Turns the files of a film library that are episodes into those, with their keys.
 // An episode that was sent as a film keeps that id, and with it the marks, the lists and the owner's edits: the key of
 // the film is an older key of the episode. The id then goes by the key of the episode, also when the file is renamed.
@@ -121,8 +140,7 @@ function seriesKeys(lid, known, named, had) {
   const keysOf = (f, e) => {
     const made = (names) => {
       const k = episodeKeys(e, '', names);
-      // a file with several episodes that is one item has a key of its own
-      return { ...k, whole: e.eps.length > 1 ? k.epKeys[0].map((x) => `${x}-${e.eps.at(-1)}`) : k.epKeys[0] };
+      return { ...k, whole: wholeOf(e, k.epKeys) };
     };
     const k = made([e, e.own]), all = [k.whole, ...k.epKeys].flat().map(anyYear);
     // the year that the show had when this file was sent
@@ -138,7 +156,12 @@ function seriesKeys(lid, known, named, had) {
   const claimed = new Map();
   for (const [key, id] of idsOf(lid, known, named.filter((f) => !series.has(f)).map((f) => f.p.keys))) claimed.set(key, key).set(id, key);
   const took = new Map(); // key of an episode: the id that it keeps from its film
-  const eps = [...series].map(([f, e]) => ({ f, e, k: keysOf(f, e), film: f.p.keys, was: sent(f.p.keys) }));
+  // The film that it was. Its name changes when other files come beside it or go, and is then maybe that of another film.
+  const eps = [...series].map(([f, e]) => {
+    const k = keysOf(f, e), own = [k.whole, ...k.epKeys].map(sent);
+    const was = had.get(f.id)?.find((x) => known.has(x) && !own.includes(x)) ?? sent(f.p.keys), key = known.get(was);
+    return { f, e, k, film: key?.startsWith('m|') ? [key] : f.p.keys, was };
+  });
   // an id stays with the episode that has it, so a file that sorts before that one is a version of it (see like)
   for (const { k } of eps) if (sent(k.whole)) claimed.set(sent(k.whole), k.whole[0]);
   // those that were sent as films first, so that a new copy does not take the place of one
@@ -733,6 +756,19 @@ export class Scanner extends EventEmitter {
 
     // 3. Forget files that are gone, except under a folder that we could not read.
     const gone = [...old.keys()].filter((p) => !here.has(p) && !under(p, failed));
+    // The agent may have taken an item from an older gateway that lost the answer, and then forgot that it sent it.
+    const has = this.#have(lid);
+    for (const { iid } of db.prepare('SELECT DISTINCT iid FROM file_items JOIN files ON id = file WHERE lid = ? AND iid NOT IN (SELECT iid FROM pushed)').all(lid)) {
+      if (has && has(iid)) db.prepare("INSERT INTO pushed (iid, lid, hash) VALUES (?, ?, '')").run(iid, lid);
+    }
+    if (lib.kind === 'movie' && db.prepare('SELECT 1 FROM pushed WHERE lid = ? AND key IS NULL LIMIT 1').get(lid)) {
+      const known = new Map(db.prepare('SELECT iid, key FROM pushed WHERE lid = ?').all(lid).map((r) => [r.iid, r.key]));
+      const had = db.prepare('SELECT iid, path FROM file_items JOIN files ON id = file WHERE lid = ? ORDER BY path').all(lid)
+        .map((r) => ({ ...r, dir: dirname(r.path), root: roots.find((x) => r.path.startsWith(x + sep)) })).filter((f) => f.root)
+        .map((f) => ({ ...f, p: parseName(f.path.slice(f.root.length + 1).split(sep).join('/'), 'movie') })).filter((f) => f.p);
+      const keys = lostKeys(lid, known, had, new Set(gone));
+      this.#tx(() => keys.forEach((key, iid) => db.prepare('UPDATE pushed SET key = ? WHERE iid = ?').run(key, iid)));
+    }
     if (gone.length) {
       this.#tx(() => {
         for (const p of gone) {
