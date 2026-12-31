@@ -21,24 +21,62 @@ export const fullRows = (page: Page) => page.evaluate(() => {
   return [...rows.values()].filter(Boolean).length
 })
 
-for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]])
+// Whole screens, then the windows that the bars of a browser leave. At 800x900 the tools take two lines.
+for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080], [1366, 650], [1440, 780], [1920, 950], [800, 900]])
   test(`three rows of films are visible at ${width}x${height}`, async ({ page, csp }, info) => {
     test.skip(info.project.name !== 'desktop', 'sets its own size')
     await page.setViewportSize({ width, height })
     await many(page); await owner(page); await page.goto(LIB)
     await expect(page.locator('.grid .card').first()).toBeVisible()
     await page.waitForTimeout(450) // the page rises for .35 s
-    await page.screenshot({ path: `shots/libview-${width}.png` })
+    await page.screenshot({ path: `shots/libview-${width}x${height}.png` })
     for (const c of ['.head h1', '.bar-tools .btn >> nth=0']) await expect(page.locator(c)).toBeInViewport({ ratio: 1 })
+    const w = Math.round((await page.locator('.grid .card').first().boundingBox())!.width)
+    console.log(`${width}x${height}: ${await fullRows(page)} rows, posters ${w} px wide`)
     expect(await fullRows(page)).toBeGreaterThanOrEqual(3)
+    expect(w).toBeGreaterThanOrEqual(80)
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
   })
+
+test('storage that throws leaves the library working', async ({ page }) => {
+  await page.addInitScript(() => {
+    for (const f of ['getItem', 'setItem'] as const) {
+      const old = Storage.prototype[f] as any
+      Storage.prototype[f] = function (this: Storage, ...a: any[]) { if (a[0] === 'kinora.view') throw new DOMException('no', 'SecurityError'); return old.apply(this, a) } as any
+    }
+  })
+  await owner(page); await page.goto(LIB)
+  await expect(page.locator('.grid .card').first()).toBeVisible()
+  await page.getByRole('button', { name: 'View' }).click()
+  await page.getByRole('menuitemradio', { name: 'List' }).click()
+  await expect(page.locator('.list tbody tr').first()).toBeVisible()
+})
+
+test('a phone keeps the column that it sorts by, and a long title is whole', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone')
+  const long = 'The Extraordinarily Long and Winding Tale of the Lighthouse at the End of the Northern Sea'
+  await page.route(/\/api\/items\?/, async r => {
+    const a = await r.fetch(), b = await a.json()
+    b.items[0].title = long
+    await r.fulfill({ response: a, json: b })
+  })
+  await page.addInitScript(() => localStorage.setItem('kinora.view', 'list'))
+  await owner(page); await page.goto(LIB + '?sort=added')
+  await expect(page.getByRole('columnheader', { name: 'Added' })).toHaveAttribute('aria-sort', 'descending')
+  await expect(page.getByRole('columnheader', { name: 'Length' })).toBeHidden()
+  const b = page.locator('.list b', { hasText: long })
+  expect(await b.evaluate(e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1)).toBe(true)
+  await page.screenshot({ path: 'shots/libview-phone-list-added.png' })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+})
 
 test('the size of the posters is chosen in a menu and kept', async ({ page }, info) => {
   await many(page); await owner(page); await page.goto(LIB)
   const card = page.locator('.grid .card').first(), width = async () => (await card.boundingBox())!.width
   await expect(card).toBeVisible()
+  const art = () => page.locator('.grid .card img').first().evaluate((e: HTMLImageElement) => Number(new URL(e.currentSrc).searchParams.get('w')))
   const sizes = [await width()]
+  await expect.poll(art).toBe(320)
   for (const name of ['Medium posters', 'Large posters']) {
     await page.getByRole('button', { name: 'View' }).click()
     await page.getByRole('menuitemradio', { name }).click()
@@ -47,6 +85,7 @@ test('the size of the posters is chosen in a menu and kept', async ({ page }, in
   }
   expect(sizes[1]).toBeGreaterThan(sizes[0] * 1.15)
   expect(sizes[2]).toBeGreaterThan(sizes[1] * 1.15)
+  if (info.project.name === 'phone') await expect.poll(art).toBe(720) // two dots to a pixel
   await page.reload()
   await expect(card).toBeVisible()
   expect(await width()).toBeCloseTo(sizes[2], 0)

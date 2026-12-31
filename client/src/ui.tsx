@@ -61,7 +61,10 @@ export function Art({ c, kind, w }: { c: Card; kind: 'poster' | 'backdrop' | 'th
       {c.year && <span class="tc-y">{c.year}</span>}
     </div>
   )
-  return <img src={img(url, w)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setBad(true)} />
+  // A poster is 72 px wide in one view and 350 in another. These are widths that the gateway keeps (gateway/art.js).
+  // A browser without sizes="auto" goes by w.
+  const set = kind === 'poster' ? { sizes: `auto, ${w}px`, srcset: [320, 480, 720].map(n => img(url, n) + ` ${n}w`).join(', ') } : {}
+  return <img loading="lazy" {...set} src={img(url, w)} alt="" decoding="async" draggable={false} onError={() => setBad(true)} />
 }
 
 export function CardView({ c, wide }: { c: Card; wide?: boolean }) {
@@ -71,7 +74,7 @@ export function CardView({ c, wide }: { c: Card; wide?: boolean }) {
   return (
     <a class={'card' + (wide ? ' wide' : '') + (c.kind === 'artist' || c.kind === 'album' || c.kind === 'track' ? ' sq' : '')} href={href('i', c.ref)} data-fk={c.ref} onClick={() => seed('/api/items/' + c.ref, c)}>
       <div class="frame">
-        <Art c={c} kind={wide ? 'wide' : 'poster'} w={wide ? 480 : 320} />
+        <Art c={c} kind={wide ? 'wide' : 'poster'} w={wide ? 480 : 200} />
         {c.from && <span class="tag">{c.from}</span>}
         {w?.done && <span class="done" title="Watched"><Icon n="check" /></span>}
         {!!c.unwatched && !w?.done && <span class="count"><span aria-hidden="true">{c.unwatched}</span><span class="vh"> unwatched</span></span>}

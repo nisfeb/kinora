@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { api, Card, Items, keep, Library, peek, useApi } from './api'
 import { useRestore } from './focus'
-import { ListView, useView, ViewMenu } from './libview'
+import { ListView, useBarHeight, useView, ViewMenu } from './libview'
 import { go } from './route'
 import { TrackList } from './musicui'
 import { CardView, Icon, Menu } from './ui'
@@ -40,6 +40,7 @@ export function LibraryPage({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   const held = base + '&more', more = peek<Card[]>(held) ?? NONE
   const [, tick] = useState(0)
   const [view, setView] = useView()
+  const bar = useBarHeight()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const now = useRef(base)
@@ -92,6 +93,7 @@ export function LibraryPage({ ref0, q }: { ref0: string; q: URLSearchParams }) {
 
   return (
     <section class="page library">
+      <div class="libtop" ref={bar}>
       <div class="head">
         <h1>{ref0 ? lib?.name || '\u00a0' : 'All titles'}</h1>
         {first.data && <span class="muted">{total} {(music ? UNIT[kind] : ['title', 'titles'])[total === 1 ? 0 : 1]}</span>}
@@ -112,6 +114,7 @@ export function LibraryPage({ ref0, q }: { ref0: string; q: URLSearchParams }) {
         {label && <button class="btn" aria-pressed="true" aria-label={'Label ' + label + ', remove'} onClick={() => nav({ label: '' })}>Label: {label}<Icon n="close" /></button>}
         {!music && <button class="btn" aria-pressed={unwatched} onClick={() => nav({ unwatched: unwatched ? '' : '1' })}>Unwatched</button>}
         {(genre || year || collection || label || unwatched) && <button class="btn" onClick={() => nav({ genre: '', year: '', collection: '', label: '', unwatched: '' })}>Clear filters</button>}
+      </div>
       </div>
       {first.error && !first.data ? <p class="lede">{first.error.message} <button class="btn" onClick={first.reload}>Try again</button></p> :
         !first.data ? <div class="grid">{Array.from({ length: 18 }, (_, i) => <div key={i} class="sk sk-card" />)}</div> :

@@ -1,5 +1,5 @@
 import './libview.css'
-import { useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Card, fmtRun, seed } from './api'
 import { go, href } from './route'
 import { Icon, Menu } from './ui'
@@ -11,14 +11,27 @@ const KEY = 'kinora.view'
 const VIEWS: { value: View; label: string }[] = [
   { value: 'small', label: 'Small posters' }, { value: 'medium', label: 'Medium posters' }, { value: 'large', label: 'Large posters' }, { value: 'list', label: 'List' },
 ]
-const read = (): View => VIEWS.find(v => v.value === localStorage.getItem(KEY))?.value ?? 'small'
+// a browser may refuse its storage: then the choice lasts until the page is closed
+const read = (): View => { try { return VIEWS.find(v => v.value === localStorage.getItem(KEY))?.value ?? 'small' } catch { return 'small' } }
 // every grid follows it, so search and the playlists match the library
 const apply = (v: View) => { document.documentElement.dataset.view = v }
 apply(read())
 
 export function useView() {
   const [view, set] = useState(read)
-  return [view, (v: View) => { localStorage.setItem(KEY, v); apply(v); set(v) }] as const
+  return [view, (v: View) => { try { localStorage.setItem(KEY, v) } catch {} apply(v); set(v) }] as const
+}
+// Tells the grid how high the title and the tools are, since CSS cannot know whether they wrapped.
+export function useBarHeight() {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current!, tell = () => el.parentElement!.style.setProperty('--libtop', el.offsetHeight + 'px')
+    tell()
+    const ro = new ResizeObserver(tell)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return ref
 }
 export const ViewMenu = ({ view, onPick }: { view: View; onPick: (v: View) => void }) =>
   <Menu label="View" text={'View: ' + VIEWS.find(v => v.value === view)!.label.split(' ')[0]} value={view} options={VIEWS} onPick={onPick} />
@@ -33,7 +46,7 @@ export function ListView({ items, sorts, sort, dir, onSort }: {
 }) {
   const cols = ['title', 'year', 'rating', 'duration', 'added'].flatMap(k => sorts.find(s => s.value === k) ?? [])
   return (
-    <table class="list">
+    <table class={'list by-' + sort}>
       <thead><tr>{cols.map(({ value: k, label }) => (
         <th key={k} class={'c-' + k} scope="col" aria-sort={sort === k ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}>
           <button type="button" onClick={() => onSort(k, sort === k ? (dir === 'asc' ? 'desc' : 'asc') : '')}>
