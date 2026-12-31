@@ -519,16 +519,20 @@
   ;<  ~  bind:m  (ex-equal !>((codes a)) !>(`(list @ud)`~[400]))
   ;<  ~  bind:m  (ex-equal !>((lent (acts a))) !>(0))
   (ex-equal !>((lent (acts b))) !>(1))
-::  F52: a stranger cannot hold a subscription on our responses
+::  Eyre watches under the name of the visitor, a comet for a guest. A
+::  watch that is refused shows a guest an error and not the way to sign in.
 ::
-++  test-watch-stranger
+++  test-watch-guest
   %-  eval-mare
   =/  m  (mare ,~)
   ^-  form:m
   ;<  ~  bind:m  start
-  ;<  *  bind:m  (do-watch /http-response/guess1)
-  ;<  ~  bind:m  (set-src ~pel)
-  (ex-fail (do-watch /http-response/guess2))
+  ;<  ~  bind:m  (set-src ~doznec-salfun-naptul-habrys--pinwyl-fidwed-dozreg-samzod)
+  ;<  *  bind:m  (do-watch /http-response/id)
+  ;<  a=(list card)  bind:m  (http | 'GET' '/apps/kinora/' '')
+  ;<  b=(list card)  bind:m  (http | 'GET' '/apps/kinora/api/home' '')
+  ;<  ~  bind:m  (ex-equal !>((codes a)) !>(`(list @ud)`~[303]))
+  (ex-equal !>((codes b)) !>(`(list @ud)`~[401]))
 ++  test-scan
   (eval-mare scanned)
 ::  Iris drops a request on a wire that is in use, so each has its own
