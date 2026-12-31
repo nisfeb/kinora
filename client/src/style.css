@@ -337,7 +337,7 @@ html[data-tv] .slider.vol { width: 8rem; }
   @keyframes turn { to { transform: rotate(360deg); } }
   .controls, .topbar { transition: opacity .25s, visibility 0s; }
   .playshell[data-hide] .controls, .playshell[data-hide] .topbar { transition: opacity .35s, visibility 0s .35s; }
-  .dialog, .menu, .upnext { animation: pop .18s ease both; }
+  .dialog, .menu, .upnext { animation: pop .18s ease; }
   @keyframes pop { from { opacity: 0; transform: translateY(.4rem) scale(.98); } }
 }
 @media (prefers-reduced-motion: reduce) { .spin { border-top-color: var(--accent); border-right-color: var(--accent); } }

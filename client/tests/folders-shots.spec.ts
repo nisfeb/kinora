@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs'
-import { owner, test, tvMode } from './fixture'
+import { expect, owner, test, tvMode } from './fixture'
 
 // A picture of every folder and group screen, at 390x844, 1366x650 and 1920x1080, for a person to look at.
 const dir = 'shots'
@@ -72,6 +72,8 @@ test('folder screens', async ({ page, csp }, info) => {
   await shot('group-form')
   await dlg.getByRole('button', { name: 'Save group' }).click()
   await page.getByRole('alertdialog').waitFor()
+  // The dimmed layer of the warning covers the whole screen, not only the scrolled form that it was opened from.
+  await expect.poll(() => page.evaluate(() => { const r = [...document.querySelectorAll('.scrim')].pop()!.getBoundingClientRect(); return [r.left, r.top, r.width - innerWidth, r.height - innerHeight].map(Math.round) })).toEqual([0, 0, 0, 0])
   await shot('group-warning')
   await page.getByRole('alertdialog').getByRole('button').last().click()
   await page.getByRole('heading', { name: 'Teens' }).first().waitFor()
