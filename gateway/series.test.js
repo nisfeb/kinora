@@ -825,6 +825,28 @@ test('a new episode starts with what hides the film of its name that is still th
   assert.deepEqual(s.items.get(at(s, 'Lodgers (2008) - S01E01.mkv')[0]).labels, ['adult']);
 });
 
+test('a hide on a film that became an episode is undone for a new file of it too', async (t) => {
+  for (const which of [0, 1]) {
+    const s = setup(t), W = film('lodgers', 2015), both = ['Lodgers (2015) - S01E02.mkv', 'Lodgers (2015)/Lodgers (2015) S01E02 720p.mkv'];
+    s.put('Lodgers (2001).mkv');
+    s.put(both[0]);
+    await twice(s); // a film, until the second file says that there is a series
+    assert.deepEqual([at(s, both[0]), s.items.get(W).kind], [[W], 'movie']);
+    s.put(both[1]);
+    await twice(s);
+    assert.deepEqual(both.map((f) => itemAt(s, f).kind), ['episode', 'episode']);
+    assert.notEqual(at(s, both[1])[0], W);
+    const id = at(s, both[which])[0], labels = () => both.map((f) => itemAt(s, f).labels);
+    s.edit(id, { labels: ['adult'] });
+    await twice(s);
+    assert.deepEqual(labels(), [['adult'], ['adult']]);
+    s.edit(id, null);
+    await twice(s);
+    await twice(s);
+    assert.deepEqual(labels(), [[], []], both[which]);
+  }
+});
+
 // main: one of two items of an episode, as an older gateway sent them. The other one is hidden by the owner.
 const other = async (t) => {
   const s = setup(t), main = 'Lodgers (2008) - S01E01.mkv', second = 'Lodgers (2008)/Season 1/Lodgers - S01E01.mkv';
