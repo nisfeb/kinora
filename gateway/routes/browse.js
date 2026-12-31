@@ -5,6 +5,7 @@ import { ageOf } from '../ages.js';
 const REF = /^~[a-z-]+:[a-z0-9]{8,32}$/;
 const TAG = /^[a-z0-9]{1,64}$/;
 const ID = /^[a-z0-9-]{1,32}$/;
+const FOTO = /^[0-9a-f]{12}$/;
 const TYPES = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
 
 export const fail = (status, error, message) => Object.assign(new Error(message), { status, error });
@@ -186,6 +187,30 @@ export function browse(ctx) {
     return { x, vis, st, lists, card: (n) => card(x, n, st, vis) };
   }
 
+  // What TMDB gave for each of our own films and shows, as ids only: cast, collection, recommendations.
+  // It tells nothing about who may see what. Every user of it asks `vis` first.
+  let webs = null;
+  ctx.mirror.on('changed', () => { webs = null; });
+  async function web(x) {
+    const t = ctx.tmdb;
+    if (!t?.on) return { meta: new Map(), byTag: new Map() };
+    if (webs && Date.now() - webs.at < 60_000) return webs;
+    const picks = new Map(ctx.db.prepare('SELECT iid, tmdb, picked FROM titles').all().map((r) => [r.iid, r]));
+    const meta = new Map(), byTag = new Map();
+    for (const n of x.byRef.values()) {
+      if (n.from || (n.kind !== 'movie' && n.kind !== 'show')) continue;
+      // the owner's choice first, then what the scan looked up by name. "None of these" is a choice too.
+      const pk = picks.get(n.it.id);
+      const d = pk?.picked ? (pk.tmdb ? t.byId(n.kind, pk.tmdb) : null) : t.title(n.kind, n.it.title, n.it.year);
+      if (!d) continue;
+      const faces = (d.faces ?? []).map((f) => ({ k: norm(f.name), id: f.id, path: f.photo, tag: f.photo ? t.tag(f.photo) : null }));
+      meta.set(n.ref, { id: d.id, coll: d.coll ?? null, recs: new Set(d.recs ?? []), faces });
+      for (const f of faces) if (f.tag) (byTag.get(f.tag) ?? byTag.set(f.tag, { path: f.path, refs: new Set() }).get(f.tag)).refs.add(n.ref);
+    }
+    return (webs = { at: Date.now(), meta, byTag });
+  }
+  const photoUrl = (f) => (f.tag ? `/api/person/photo/${f.tag}` : null);
+
   const refOf = (v) => {
     if (typeof v !== 'string' || !REF.test(v)) throw missing();
     return v;
@@ -319,20 +344,36 @@ export function browse(ctx) {
     const list = (n.kind === 'episode' ? x.eps.get(n.show) : n.kind === 'show' ? x.eps.get(ref) : n.kind === 'season' ? children.filter((k) => k.kind === 'episode') : null)?.filter((e) => vis.has(e.ref));
     if (list && n.kind === 'episode') next = list.slice(list.indexOf(n) + 1).find((e) => !e.season === !n.season) ?? null; // as in the player: no running on into the specials
     else if (list) next = upNext(list, s.st.watch) ?? list.find((e) => e.season) ?? list[0] ?? null; // all watched: from the start
-    let related = [];
+    let related = [], faces = null;
     if (n.kind === 'movie' || n.kind === 'show') {
-      const mine = (it) => [...(it.genres ?? []).map((g) => 'g' + g), ...(it.collections ?? []).map((g) => 'c' + g), ...(it.people ?? []).map((p) => 'p' + norm(p.name))];
-      const have = new Set(mine(n.it));
-      const w = { g: 2, c: 3, p: 1 };
+      const w = await web(x);
+      const me = w.meta.get(ref);
+      // only folders that this viewer may see give points, or the order would show the others
+      const inFolder = new Map();
+      for (const f of await ctx.mirror.folders(who.pid)) for (const r of f.refs) push(inFolder, r, f.fid);
+      const mine = inFolder.get(ref) ?? [];
       const scored = [];
       for (const o of x.byRef.values()) {
         if (o === n || o.kind !== n.kind || !vis.has(o.ref)) continue;
+        const both = (a, b) => (a ?? []).filter((v) => b?.includes(v)).length;
+        const you = w.meta.get(o.ref);
         let sc = 0;
-        for (const k of mine(o.it)) if (have.has(k)) sc += w[k[0]];
+        if (both(n.it.collections, o.it.collections) || (me?.coll && me.coll === you?.coll)) sc += 5;
+        if (me && you && (me.recs.has(you.id) || you.recs.has(me.id))) sc += 4;
+        sc += 3 * both(mine, inFolder.get(o.ref));
+        sc += 2 * (both(n.it.labels, o.it.labels) + both(n.it.genres, o.it.genres));
+        sc += Math.min(3, both((n.it.people ?? []).map((p) => norm(p.name)), (o.it.people ?? []).map((p) => norm(p.name))));
         if (sc) scored.push([sc, o]);
       }
       scored.sort((a, b) => b[0] - a[0] || cmpTitle(a[1], b[1]));
       related = scored.slice(0, 12).map((p) => p[1]);
+      // a picture for each person that the page lists, by name, so that a name the owner typed never gets one by chance
+      if (me) {
+        for (const p of n.it.people ?? []) {
+          const f = me.faces.find((g) => g.k === norm(p.name) && g.tag);
+          if (f) (faces ??= {})[p.name] = photoUrl(f);
+        }
+      }
     }
     // the agent decides, and only a yes or no is told
     let download = false;
@@ -340,7 +381,7 @@ export function browse(ctx) {
       try { download = !!(await ctx.mirror.may(who.pid, ref, 'load')).ok; } catch { /* no answer is no */ }
     }
     return {
-      ...c(n), parents: parents.map(c), children: children.map(c), next: next && c(next), related: related.map(c), download,
+      ...c(n), parents: parents.map(c), children: children.map(c), next: next && c(next), related: related.map(c), ...(faces && { faces }), download,
     };
   };
 
@@ -385,7 +426,35 @@ export function browse(ctx) {
     const name = String(qs(query).name ?? '').slice(0, 200);
     const { x, vis, card: c } = await scope(who);
     const ns = (x.people.get(norm(name))?.ns ?? []).filter((n) => vis.has(n.ref));
-    return { name, items: ns.sort(cmpTitle).slice(0, 200).map(c) };
+    const out = { name, items: ns.sort(cmpTitle).slice(0, 200).map(c), bio: null, born: null, died: null, place: null, photo: null };
+    // Only the titles that this viewer sees name a TMDB id. One id gives a page, two give none.
+    const w = await web(x), key = norm(name), found = new Map();
+    for (const n of ns) for (const f of w.meta.get(n.ref)?.faces ?? []) if (f.k === key) found.set(f.id, f);
+    if (found.size !== 1) return out;
+    const [[id, f]] = found;
+    out.photo = photoUrl(f);
+    const p = await ctx.tmdb.person(id).catch(() => null);
+    if (p) Object.assign(out, { bio: p.bio || null, born: p.born || null, died: p.died || null, place: p.place || null });
+    return out;
+  };
+
+  // The photo of a person who is in a title that this viewer may see. Any other tag is missing.
+  const shots = new Map();
+  const photo = async ({ req, res, who, params, query }) => {
+    const { x, vis } = await scope(who);
+    const e = typeof params.tag === 'string' && FOTO.test(params.tag) && (await web(x)).byTag.get(params.tag);
+    if (!e || ![...e.refs].some((r) => vis.has(r))) throw missing();
+    const w = int(qs(query).w, 185, 16, 4000);
+    const at = `tmdb:${w <= 64 ? 'w45' : w <= 190 ? 'w185' : 'h632'}${e.path}`;
+    let buf = shots.get(at);
+    if (!buf) {
+      buf = await ctx.tmdb.image(at).catch(() => { throw missing(); });
+      if (shots.size >= 100) shots.delete(shots.keys().next().value);
+      shots.set(at, buf);
+    }
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.end(buf);
   };
 
   const art = async ({ req, res, who, params, query }) => {
@@ -482,6 +551,7 @@ export function browse(ctx) {
     r('GET', '/api/items/:ref', detail),
     r('GET', '/api/search', search),
     r('GET', '/api/person', person),
+    r('GET', '/api/person/photo/:tag', photo),
     r('GET', '/api/art/:ref/:kind/:tag', art),
     r('POST', '/api/watched', watched),
     r('POST', '/api/later', later),

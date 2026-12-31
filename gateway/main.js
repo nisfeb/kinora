@@ -51,7 +51,7 @@ export async function start(raw, { log = defaultLog } = {}) {
   const auth = new Auth({ db, ship, mirror });
   const tmdb = new Tmdb({ db, key: config.tmdbKey });
   const art = new Art({ db, dataDir: config.data, tmdb });
-  const ctx = { config, db, ship, mirror, auth, art, log };
+  const ctx = { config, db, ship, mirror, auth, art, tmdb, log };
   ctx.rooms = new Rooms(ship);
   ctx.wire = new Wire({ ship, db, log });
   ctx.local = local(ctx);
