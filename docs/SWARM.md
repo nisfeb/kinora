@@ -17,6 +17,10 @@ The state of the bug hunt on the branch `fix/swarm`, started 2026-12-30, so that
 - **F40, medium.** Without the gateway an MKV is converted in full. The media driver would have to learn to copy streams. It is in KNOWN.md.
 - **F9.** Changing between the two modes starts the library over. It is in KNOWN.md.
 - **F52, withdrawn.** The fix shut out guests (gate m10), so it was taken back. A later round showed that the open watch could hear the answers for the owner (K3). Now such an answer is held back, and only one watch of a stranger stays.
+- **F39, low.** A folder with a generic name can still become a title. A file such as "Blade Runner 2049 1080p" without its year still reads 2049 as the year.
+- **F56, the rest of it.** A show whose episodes are all hidden by their rating has an empty poster.
+- **U16, U38, U56.** A friend without a gateway is not told apart from one that does not answer. The music bar on a TV lets the page show through. U56 could not be shown.
+- **Four small screen faults.** The preview of a share crops posters made by the gateway. On a TV the header covers the top of a show's poster after a move of the focus. The focus frame is cut off at the left in the Streams tab, and in the first row of "Choose a folder".
 - **U14, U45, U54.** New features, listed for the owner and not built.
 
 ## Checks on the final code
@@ -43,7 +47,7 @@ On `2884897`, with the media Vere of the local branch `fix/swarm`. After it came
 | m9-together | 12 of 12, and three more times on `2ef4400`. It failed once beside other heavy runs |
 | m10-nogateway | 17 of 17, last |
 
-The rounds of finders over the library, playback, client and the rest ended with two rounds in a row that found nothing above low. The Hoon agents had one such round. Their last round did not run, because a safeguard of the model stopped the finder.
+The rounds of finders over the library, playback, client and the rest ended with two rounds in a row that found nothing above low. A small round over the last changes (compression, the glow, S8) found nothing. The Hoon agents had one such round. Their last round did not run, because a safeguard of the model stopped the finder.
 
 ## Speed before any fix
 
@@ -117,11 +121,20 @@ Against the targets:
 - **Taps within 100 ms: met.** The slowest took 72 ms.
 - **Page changes within 300 ms: met on a normal line** (at most 120 ms). On the slow line a title page and Back take at most 114 ms. A library that was not opened before takes 289 to 313 ms there, of which 150 ms is the line itself. It took about 680 ms before.
 - **No scroll frame over 50 ms: met.** The worst took 33 ms.
-- **No layout jumps: met but for one case.** The very first visit of a browser to a Home with no backdrop moves once (0.05 to 0.08). Later visits do not move.
+- **No layout jumps: not met on a first visit.** The very first visit of a browser to a Home with no backdrop moves once (0.05 to 0.08, on a laptop, a TV and a slow phone). Later visits do not move.
 - **Search:** 0.15 to 0.19 s, and 0.31 to 0.35 s on the slow line. Before it was 0.3 to 0.4 s, and up to 4.4 s.
 - **First load on the slow line:** cards after 1.1 s, before 1.6 s.
 - **Films on a normal line:** a copied film starts in 0.3 to 0.5 s and a far seek takes 0.2 to 0.3 s. Before that was 1.4 to 1.9 s and about 1.1 s on a laptop and a phone. A converted film starts in 1.8 to 2.9 s, about as before.
 - **Slower than before:** on the slow line, a near seek of a copied film on a phone takes 2.2 s and took 1.0 s. The phone now gets the film as it is and no longer a smaller converted one (S1).
+
+Without the gateway, from gate m10-nogateway on `4155ded` with the fixed media Vere, in milliseconds. Before the fixes a quick second seek took 30,586 (S5).
+
+| Film, no gateway | Seeks |
+|---|---|
+| direct | 237, 102, 185 |
+| converted | 829, 253, 226 |
+| four quick seeks in a converted film | 830, 622, 604, 560 |
+| direct, from a friend | 342, 153 |
 
 ## Findings from the measurements
 
@@ -133,7 +146,7 @@ Against the targets:
 
 - **S6, medium.** The gateway sent nothing compressed, so on a slow line a search in 5,000 titles took 3 s and the library page 0.7 s. Lists and the app now go out with gzip.
 - **S7, medium.** The glow at the top of the page, which came with the new theme on `main`, was computed for the whole length of the page. On a TV screen the slowest tap went from 56 to over 100 ms with it, and a scroll had a frame of 83 ms. It is now painted in the top 26 rem only, and every pixel is the same. The test browser has no graphics card, so a real screen may have felt less of it.
-- **S8, medium.** Posters of a result that had already left the page went on loading. They held the browser's six connections, so the next search waited for them. A TV on the slow line waited 2.5 s, and a TV with 5,000 titles 0.54 s even on a normal line. A picture now stops loading when its card leaves the page, and those searches take 0.35 and 0.17 s. A low priority for posters was tried first and dropped, because it made two or three frames of a scroll take over 50 ms.
+- **S8, medium.** Posters of a result that had already left the page went on loading. They held the browser's six connections, so the next search waited for them. A TV on the slow line waited 2.5 s, and a TV with 5,000 titles 0.54 s even on a normal line. A picture now stops loading when its card leaves the page, and those searches take 0.35 and 0.17 s. The pictures come sooner too. On the slow line with 5,000 titles all posters in view showed after 2.6 to 4.0 s, and before after 7.4 to 10.3 s (three runs each). A low priority for posters was tried first and dropped, because it made two or three frames of a scroll take over 50 ms.
 - **Accepted.** The first visit of a browser to a Home with no backdrop at all still moves by the height of the top bar, a score of 0.05 to 0.08. The page keeps room for the large picture, and it learns at that visit that there is none.
 
 ## Claims from the finders
