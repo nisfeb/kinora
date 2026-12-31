@@ -78,19 +78,19 @@ test.describe('editing that sticks', () => {
     let dlg = await open(page)
     await dlg.getByLabel('Add a tag', { exact: true }).fill('Heist, Cozy')
     await dlg.getByRole('button', { name: 'Add tag' }).click()
-    await expect(dlg.getByText(/Zed will no longer see 1 title/)).toBeVisible()
+    await expect(dlg.getByText(/Zed( \(in the groups? [^)]*\))? will no longer see 1 title/)).toBeVisible()
     await save(dlg)
     await expect(dlg).toHaveCount(0)
     expect(sent).toEqual([['POST', '/tags', { refs: ['~fed:marigold'], add: ['Heist', 'Cozy'], del: [] }]])
     dlg = await open(page)
     await expect(dlg.getByRole('list', { name: 'Tags of this title' })).toContainText('Heist')
-    await expect(dlg.getByText(/Zed will no longer see/)).toHaveCount(0)
+    await expect(dlg.getByText(/Zed( \(in the groups? [^)]*\))? will no longer see/)).toHaveCount(0)
     await dlg.getByRole('button', { name: 'Remove tag Heist' }).click()
-    await expect(dlg.getByText(/Zed will see 1 more title/)).toBeVisible()
+    await expect(dlg.getByText(/Zed( \(in the groups? [^)]*\))? will see 1 more title/)).toBeVisible()
     await dlg.getByRole('button', { name: 'Save' }).click()
     // it names who sees more, and saves only after the owner agrees
     const sure = page.getByRole('alertdialog', { name: 'This lets people see more' })
-    await expect(sure).toContainText('Zed will see 1 more title')
+    await expect(sure).toContainText(/Zed( \(in the groups? [^)]*\))? will see 1 more title/)
     await sure.getByRole('button', { name: 'Save and let them see it' }).click()
     await expect(dlg).toHaveCount(0)
     expect(sent.at(-1)).toEqual(['POST', '/tags', { refs: ['~fed:marigold'], add: [], del: ['Heist'] }])
@@ -140,10 +140,12 @@ test.describe('editing that sticks', () => {
     expect(asked.at(-1)).toEqual({ iid: 'marigold', edit: { studio: 'Two' }, tags: { refs: ['~fed:marigold'], add: ['Cozy'], del: [] } })
   })
 
-  test('the panel names the groups of a person or a friend, and only names without them', async ({ page }) => {
+  test('the panel names the groups of a person or a friend, and only names without them', async ({ page }, info) => {
+    // the phone and the desktop share one mock, so each has its own person and friend
+    const [who, fr] = info.project.name === 'phone' ? ['Pia', '~dun'] : ['Dax', '~wes']
     const put = (m: 'post' | 'put', url: string, data: unknown) => page.request[m](url, { headers: H, data })
-    const zed = await (await put('post', '/api/admin/profiles', { name: 'Zed', limits: { libs: null, block: ['Heist'] } })).json()
-    await put('put', '/api/admin/shares/~dun', { limits: { libs: null, items: [], block: ['Heist'], folders: [] }, comet: false })
+    const zed = await (await put('post', '/api/admin/profiles', { name: who, limits: { libs: null, block: ['Heist'] } })).json()
+    await put('put', `/api/admin/shares/${fr}`, { limits: { libs: null, items: [], block: ['Heist'], folders: [] }, comet: false })
     await put('post', '/api/admin/tags', { refs: ['~fed:marigold'], add: ['Heist'] })
     const group = (name: string, pids: string[], ships: string[]) => put('post', '/api/admin/groups', { name, pids, ships, libs: [], folders: [], age: null, unrated: false, block: [] })
     // what the panel says when the tag Heist is taken off
@@ -158,21 +160,21 @@ test.describe('editing that sticks', () => {
       return t
     }
     let t = await says()
-    expect(t).toContain('Zed will see 1 more title')
-    expect(t).toContain('The friend ~dun will see 1 more title')
+    expect(t).toContain(`${who} will see 1 more title`)
+    expect(t).toContain(`The friend ${fr} will see 1 more title`)
     expect(t).not.toContain('(in the group')
     expect((await group('Family', [zed.id], [])).ok()).toBeTruthy()
     t = await says()
-    expect(t).toContain('Zed (in the group Family) will see')
-    expect(t).toContain('The friend ~dun will see')
-    expect((await group('Kin', [zed.id], ['~dun'])).ok()).toBeTruthy()
+    expect(t).toContain(`${who} (in the group Family) will see`)
+    expect(t).toContain(`The friend ${fr} will see`)
+    expect((await group('Kin', [zed.id], [fr])).ok()).toBeTruthy()
     t = await says()
-    expect(t).toContain('Zed (in the groups Family, Kin) will see')
-    expect(t).toContain('The friend ~dun (in the group Kin) will see')
+    expect(t).toContain(`${who} (in the groups Family, Kin) will see`)
+    expect(t).toContain(`The friend ${fr} (in the group Kin) will see`)
     // when the groups cannot be read, the names are plain
     await page.route('**/api/admin/groups', r => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x","message":"x"}' }))
     t = await says()
-    expect(t).toContain('Zed will see')
+    expect(t).toContain(`${who} will see`)
     expect(t).not.toContain('(in the group')
   })
 
