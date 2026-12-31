@@ -13,6 +13,7 @@ export function testDb() {
     CREATE TABLE art (iid TEXT, kind TEXT, tag TEXT, path TEXT, PRIMARY KEY (iid, kind));
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE added (iid TEXT PRIMARY KEY, lid TEXT, at INTEGER, gone INTEGER);
+    CREATE TABLE titles (iid TEXT PRIMARY KEY, tmdb INTEGER, picked INTEGER NOT NULL DEFAULT 0);
   `);
   return db;
 }

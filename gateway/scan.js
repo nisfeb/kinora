@@ -412,6 +412,7 @@ export class Scanner extends EventEmitter {
   #fs;
   #have;
   #tmdb;
+  #moves = new Map(); // film library: the one file that went and the one that came in with it (same size and time)
   #series = new Map(); // film library: { seen, again, roots, dirs, failed }, to make its series anew without its disk
   #soon;
   #timer = null;
@@ -704,6 +705,14 @@ export class Scanner extends EventEmitter {
 
     // 3. Forget files that are gone, except under a folder that we could not read.
     const gone = [...old.keys()].filter((p) => !here.has(p) && !under(p, failed));
+    // One file went and one came in, alike in size and time: the title moved. In doubt it is not told.
+    this.#moves.delete(lid);
+    const came = files.filter((f) => !old.has(f.abs));
+    if (lib.kind === 'movie' && gone.length === 1 && came.length === 1) {
+      const [o, n] = [old.get(gone[0]), came[0]];
+      const from = db.prepare('SELECT DISTINCT iid FROM file_items WHERE file IN (SELECT id FROM files WHERE path = ? AND lid = ?)').all(o.path, lid);
+      if (o.size === n.size && o.mtime === n.mtime && from.length === 1) this.#moves.set(lid, { from: from[0].iid, path: n.abs });
+    }
     if (gone.length) {
       this.#tx(() => {
         for (const p of gone) {
@@ -788,6 +797,14 @@ export class Scanner extends EventEmitter {
     const del = [...prev.keys()].filter((k) => !hash.has(k));
     try {
       if (have === false && db.prepare('SELECT 1 FROM libraries WHERE lid = ?').get(lid)) await this.#push({ library: { lid, library: { name: lib.name, kind: lib.kind } } });
+      // before the new item, so that the agent can copy what the old one had
+      const mv = this.#moves.get(lid);
+      this.#moves.delete(lid);
+      const at = mv && rows.find((r) => r.path === mv.path);
+      const to = at && links.filter((l) => l[0] === at.id).map((l) => l[1]);
+      if (to?.length === 1 && known.get(mv.from)?.startsWith('m|') && prev.has(mv.from) && !hash.has(mv.from) && !prev.has(to[0]) && items.some((i) => i.id === to[0] && i.kind === 'movie')) {
+        await this.#push({ moved: { from: mv.from, to: to[0] } });
+      }
       for (const chunk of chunks(set)) {
         this.#still(lid);
         await this.#push({ set: chunk, del: [] });
@@ -800,7 +817,7 @@ export class Scanner extends EventEmitter {
       for (let i = 0; i < del.length; i += CHUNK) {
         const chunk = del.slice(i, i + CHUNK);
         await this.#push({ set: [], del: chunk });
-        this.#tx(() => chunk.forEach((k) => db.prepare('DELETE FROM pushed WHERE iid = ?').run(k)));
+        this.#tx(() => chunk.forEach((k) => (db.prepare('DELETE FROM pushed WHERE iid = ?').run(k), db.prepare('DELETE FROM titles WHERE iid = ?').run(k))));
       }
     } catch (e) {
       this.#err(`push: ${short(e)}`); // pushed was not updated for what failed, so the next scan sends it again
@@ -896,8 +913,14 @@ export class Scanner extends EventEmitter {
     // what TMDB said about a film or show before, and a note to ask when it said nothing yet
     const look = (r, nfo) => {
       const q = { kind: r.kind, title: nfo?.title || r.names.title, year: nfo?.year ?? r.names.year, seasons: r.seasons };
+      // what the owner picked is not looked for. The pick is kept in titles, by the id that the scanner made.
+      const pick = this.#db.prepare('SELECT tmdb FROM titles WHERE iid = ? AND picked = 1').get(r.iid);
+      if (pick) return (r.web = pick.tmdb && this.#tmdb?.byId(q.kind, pick.tmdb));
       wants.push(q);
-      return (r.web = this.#tmdb?.title(q.kind, q.title, q.year));
+      r.web = this.#tmdb?.title(q.kind, q.title, q.year);
+      if (r.web) this.#db.prepare('INSERT INTO titles (iid, tmdb) VALUES (?, ?) ON CONFLICT(iid) DO UPDATE SET tmdb = excluded.tmdb WHERE picked = 0').run(r.iid, r.web.id);
+      else this.#db.prepare('DELETE FROM titles WHERE iid = ? AND picked = 0').run(r.iid);
+      return r.web;
     };
     const web = (d, kind, size) => (d ? this.#tmdb.art(d[kind], size, d.at) : null);
     const finish = (r, nfo, tag) => {

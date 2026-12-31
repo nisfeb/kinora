@@ -59,8 +59,9 @@ export async function start(raw, { log = defaultLog } = {}) {
   ctx.host = host(ctx);
 
   // at most 200 items a poke, in order, so parents come before children
-  const push = async ({ set = [], del = [], library }) => {
+  const push = async ({ set = [], del = [], library, moved }) => {
     if (library) return ship.poke({ library });
+    if (moved) return ship.poke({ moved });
     for (let i = 0; i < Math.max(set.length, del.length, 1); i += 200) {
       await ship.poke({ items: { set: set.slice(i, i + 200), del: del.slice(i, i + 200) } });
     }

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { utimesSync, renameSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Art } from './art.js';
@@ -69,6 +69,7 @@ async function setup(t, { key = KEY, on = true, kind = 'movie' } = {}) {
     db, tmdb: s.tmdb, keyframes: async () => null, probe: async () => s.info,
     push: async (a) => {
       s.pushes.push(a);
+      if (a.moved) return;
       a.set.forEach((i) => s.items.set(i.id, i));
       a.del.forEach((i) => s.items.delete(i));
     },
@@ -332,4 +333,71 @@ test('a picture comes only from the picture host and only by a plain path', asyn
   assert.deepEqual(s.asked, []);
   s.answers['/t/p/h632/ph.jpg'] = () => JPG;
   assert.deepEqual(await s.tmdb.image('tmdb:h632/ph.jpg'), JPG);
+});
+
+test('titles keeps which entry a film is, a pick wins, and a gone film leaves no row', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  s.put('Other Film (2002).mkv');
+  await s.scan();
+  const row = (iid) => s.db.prepare('SELECT tmdb, picked FROM titles WHERE iid = ?').get(iid);
+  const h = [...s.items.values()].find((i) => i.title === 'Harbor Lights');
+  assert.deepEqual({ ...row(h.id) }, { tmdb: 7, picked: 1 - 1 });
+  const o = [...s.items.values()].find((i) => i.title === 'Other Film');
+  assert.equal(row(o.id), undefined, 'no match, no row');
+  // "none of these" is not looked up and keeps its row
+  s.db.prepare('UPDATE titles SET tmdb = NULL, picked = 1 WHERE iid = ?').run(h.id);
+  s.db.prepare('DELETE FROM tmdb').run();
+  s.asked.length = 0;
+  await s.scan();
+  assert.deepEqual(s.asked.filter((q) => /Harbor|movie\/7/.test(q)), []);
+  assert.deepEqual({ ...row(h.id) }, { tmdb: null, picked: 1 });
+  // a film that is gone takes its row, a picked one too
+  rmSync(join(s.root, 'Harbor Lights (2001).mkv'));
+  await s.scan();
+  assert.equal(row(h.id), undefined);
+});
+
+test('turning the lookup off drops the rows that were not picked', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  s.put('Tide & Time (2010)/Season 1/Tide & Time - S01E01.mkv');
+  await s.scan();
+  const n = () => s.db.prepare('SELECT count(*) n FROM titles').get().n;
+  assert.equal(n(), 2);
+  s.db.prepare('UPDATE titles SET picked = 1 WHERE tmdb = 7').run();
+  s.on(false);
+  await s.scan();
+  assert.equal(n(), 1);
+  assert.equal(s.db.prepare('SELECT tmdb FROM titles').get().tmdb, 7);
+});
+
+test('one file that went and one that came with the same size and time is a move, told before the new item', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  const from = s.get('movie').id;
+  renameSync(join(s.root, 'Harbor Lights (2001).mkv'), join(s.root, 'Renamed Film (2005).mkv'));
+  s.pushes.length = 0;
+  await s.scan();
+  const to = s.get('movie').id;
+  const at = s.pushes.findIndex((p) => p.moved);
+  assert.deepEqual(s.pushes[at].moved, { from, to });
+  assert.ok(s.pushes.findIndex((p) => p.set?.some((i) => i.id === to)) > at);
+  assert.equal(s.pushes.filter((p) => p.moved).length, 1);
+});
+
+test('a move is not told when it is in doubt', async (t) => {
+  for (const [more, time] of [[false, 5], [true, 0]]) {
+    const s = await setup(t);
+    s.put('Harbor Lights (2001).mkv');
+    s.put('Tide Film (2003).mkv');
+    await s.scan();
+    s.pushes.length = 0;
+    renameSync(join(s.root, 'Harbor Lights (2001).mkv'), join(s.root, 'Renamed Film (2005).mkv'));
+    if (time) utimesSync(join(s.root, 'Renamed Film (2005).mkv'), 1e9 + time, 1e9 + time); // not the same time
+    if (more) renameSync(join(s.root, 'Tide Film (2003).mkv'), join(s.root, 'Tide Two (2004).mkv')); // two went
+    await s.scan();
+    assert.equal(s.pushes.filter((p) => p.moved).length, 0);
+  }
 });
