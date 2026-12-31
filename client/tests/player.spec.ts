@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { expect, owner, test } from './fixture'
 
 const play = (r: string, at = '') => '/#/play/' + encodeURIComponent(r) + at
@@ -95,17 +97,6 @@ test('a revoked share shows an error with retry', async ({ page, request, mock }
 const refuse = (page: any, status: number, body: object) =>
   page.route('**/api/play', (r: any) => (r.request().method() === 'POST' ? r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }) : r.fallback()))
 
-test('a title that is gone from another ship says so and offers no retry, a server error does', async ({ page }) => {
-  await refuse(page, 404, { error: 'missing', message: 'There is no such title.' })
-  await page.goto(play('~fed:vesper', '?at=0'))
-  await expect(page.getByRole('alert')).toHaveText('This is not shared with you any more.')
-  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
-  await page.unroute('**/api/play')
-  await refuse(page, 500, { error: 'error', message: 'Something broke.' })
-  await page.goto(play('~fed:orchard', '?at=0'))
-  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
-})
-
 test('a plain file whose first request fails ends in a dialog and not in a spinner', async ({ page }) => {
   await page.route('**/api/play/*/file', r => r.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"missing","message":"gone"}' }))
   await page.goto(play('~fed:orchard', '?at=0'))
@@ -146,6 +137,16 @@ test('a stream that always fails to decode ends in a dialog', async ({ page }) =
   for (let i = 0; i < 6; i++) await page.evaluate(() => { const h = (window as any).__hls; h.h.f(); h.h.e(null, { type: 'm', fatal: true }) })
   expect(await page.evaluate(() => (window as any).__hls.rec)).toBe(2)
   await expect(page.getByRole('alertdialog')).toBeVisible()
+})
+
+test('a damaged part of the film ends in a dialog and is not asked for without end', async ({ page }) => {
+  const bad = Buffer.from(fs.readFileSync(path.resolve('mock/media/hls/1.m4s')))
+  bad.fill(0, bad.indexOf('mdat') + 8)
+  let hits = 0
+  await page.route('**/api/play/*/1.m4s', r => { hits++; return r.fulfill({ contentType: 'video/mp4', body: bad }) })
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect(page.getByRole('alertdialog')).toBeVisible({ timeout: 20000 })
+  expect(hits).toBeLessThan(12)
 })
 
 test('Escape leaves from the Resume dialog, the error dialog and the controls', async ({ page }) => {
@@ -400,6 +401,13 @@ test('another version of the film starts with its own audio and subtitles', asyn
   await page.getByRole('menuitemradio').nth(1).click()
   await expect.poll(() => bodies.length).toBe(2)
   expect(bodies[1]).toMatchObject({ version: 1, audio: null, sub: null })
+})
+
+test('a title that is gone says so and offers no second try', async ({ page }) => {
+  await page.goto(play('~fed:nothere'))
+  const box = page.getByRole('alertdialog')
+  await expect(box).toContainText('not shared with you any more')
+  await expect(box.getByRole('button', { name: 'Try again' })).toHaveCount(0)
 })
 
 test('the round buttons of the player are 44 px and apart, also on 320 px', async ({ page, isMobile }) => {

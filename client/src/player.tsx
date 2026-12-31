@@ -21,6 +21,9 @@ type Pick = { height: number | null; audio: number | null; sub: number | null; v
 type Thumbs = { interval: number }
 
 const VOL = 'kinora.volume'
+// Seconds shown since the source was attached, which a recovery does again. A damaged part is loaded and buffered
+// again each time, so only playing on says that the last recovery worked.
+const playedFor = (el: HTMLVideoElement) => { let t = 0; for (let i = 0; i < el.played.length; i++) t += el.played.end(i) - el.played.start(i); return t }
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2]
 const KEYS: [string, string][] = [
   ['Space or K', 'Play and pause'], ['Left, Right or J, L', 'Back and forward 10 seconds'], ['Up, Down', 'Volume'], ['M', 'Mute'],
@@ -142,7 +145,6 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
         mm.hls = h
         let net = 0, media = 0
         h.on(Hls.Events.FRAG_LOADED, () => { net = 0 })
-        h.on(Hls.Events.FRAG_BUFFERED, () => { media = 0 })
         h.on(Hls.Events.ERROR, (_e: unknown, d: any) => {
           if (gen !== mm.gen) return
           const code = d.response?.code
@@ -153,7 +155,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
           if (d.type === Hls.ErrorTypes.NETWORK_ERROR) {
             if (net++ < 2) h.startLoad()
             else fail('The video stopped loading. Check the connection and try again.')
-          } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && media++ < 2) h.recoverMediaError()
+          } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && (media = playedFor(el) > 10 ? 1 : media + 1) <= 2) h.recoverMediaError()
           else fail('This video cannot be played in this browser.')
         })
         h.loadSource(r.url)
