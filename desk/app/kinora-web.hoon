@@ -95,12 +95,14 @@
   =+  !<([id=@ta req=inbound-request:eyre] vase)
   =^  cards  state  abet:(take-http:hp id req)
   [cards this]
-::  Eyre watches for a visitor too, so this cannot ask who it is
+::  Eyre watches as our own ship, for a visitor too. No other ship may hold one.
 ::
 ++  on-watch
   |=  =path
   ^-  (quip card _this)
-  ?:(?=([%http-response @ ~] path) `this (on-watch:def path))
+  ?.  ?=([%http-response @ ~] path)  (on-watch:def path)
+  ?>  =(src our):bowl
+  `this
 ++  on-leave  on-leave:def
 ++  on-peek   on-peek:def
 ++  on-agent

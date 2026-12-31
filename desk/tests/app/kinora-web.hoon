@@ -431,6 +431,16 @@
   =/  t=tape  (trip (snag 0 (bodies c)))
   =/  at  |=(x=tape (need (find x t)))
   (ex-equal !>(&((lth (at "\"aaa\"") (at "\"cc\"")) (lth (at "\"cc\"") (at "\"b\"")))) !>(&))
+::  F52: a stranger cannot hold a subscription on our responses
+::
+++  test-watch-stranger
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  *  bind:m  (do-watch /http-response/guess1)
+  ;<  ~  bind:m  (set-src ~pel)
+  (ex-fail (do-watch /http-response/guess2))
 ++  test-scan
   (eval-mare scanned)
 ::  Iris drops a request on a wire that is in use, so each has its own
