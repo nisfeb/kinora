@@ -3,6 +3,7 @@
 // from that very file, and the other checks are copied from it. A route that
 // the real gateway would refuse with 400, 404 or 409 is refused here too.
 import { limits as realLimits } from '../../gateway/routes/admin.js'
+import { parseEdit as realParse } from '../../gateway/routes/edit.js'
 
 const SHIP = /^~[a-z]+(--?[a-z]+)*$/
 const IID = /^[a-z0-9_]{8,32}$/ // the invented music ids have underscores // as in the gateway: some invented ids of the mock catalog are too short to edit
@@ -20,6 +21,7 @@ const list = (v, what, max, ok) => { if (!Array.isArray(v) || v.length > max || 
 const flag = (v, what) => { if (typeof v !== 'boolean') throw bad(`${what} must be true or false.`); return v }
 const span = (v, what, min, max) => { if (!Number.isInteger(v) || v < min || v > max) throw bad(`${what} is not valid.`); return v }
 const int = (v, def, min, max) => { if (v === undefined || v === '') return def; const n = Number(v); if (!Number.isInteger(n) || n < min || n > max) throw bad('A number is out of range.'); return n }
+const parseEdit = (b, it) => { try { return realParse(b, it) } catch (e) { throw err(e.status || 400, e.error || 'bad-request', e.message) } }
 const limits = (v, base) => { try { return realLimits(v, base) } catch (e) { throw err(e.status || 400, e.error || 'bad-request', e.message) } }
 const slug = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24)
 const colour = c => { if (typeof c !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(c)) throw bad('color is #rrggbb.'); return c.toLowerCase() }
@@ -34,7 +36,20 @@ const TREE = {
 }
 const AGE = { G: 0, 'TV-Y': 0, PG: 8, 'TV-PG': 8, 'PG-13': 13, 'TV-14': 14, R: 17, 'TV-MA': 17 }
 
+const NOEDIT = { title: null, sort: null, year: null, rating: null, labels: null, summary: null, genres: null, collections: null, people: null, studio: null, tagline: null, aired: null, clear: [], tags: [], art: {} }
+const clone = o => JSON.parse(JSON.stringify(o))
+
 export function makeAdmin(S) {
+  // what a scan found, and what the owner changed. The item that clients see is the one with the edit on it.
+  const scan0 = new Map(), edits = new Map()
+  const mine = iid => { const it = IID.test(iid) && S.items.get(iid); if (!it || it.from) throw err(404, 'missing', 'No such item.'); return it }
+  const show = iid => {
+    const it = S.items.get(iid), sc = scan0.get(iid), e = edits.get(iid)
+    for (const k of ['title', 'sort', 'year', 'rating', 'summary', 'genres', 'collections', 'people', 'studio', 'tagline', 'aired']) it[k] = clone(e[k] ?? sc[k] ?? null)
+    it.labels = [...new Set([...(e.labels ?? sc.labels ?? []), ...e.tags])]
+    for (const c of e.clear) it[c] = null
+    if (it.title === null) it.title = sc.title
+  }
   const { ship, items, profiles, pins, devices, pairs, sessions, meta } = S
   const libs = [
     { lid: 'movies', name: 'Movies', kind: 'movie', paths: ['/media/films'] },
@@ -179,26 +194,43 @@ export function makeAdmin(S) {
     }
     if (is('POST', /^\/scan$/)) return startScan(body)
     if (is('GET', /^\/scan$/)) return { ...scan, errors: [...scan.errors] }
+    if (is('GET', /^\/items\/([^/]+)$/)) {
+      const it = mine(m[1])
+      return { scanned: scan0.get(m[1]) ?? clone(it), edit: { ...NOEDIT, ...edits.get(m[1]) } }
+    }
     if (is('PUT', /^\/items\/([^/]+)$/)) {
-      if (!IID.test(m[1])) throw err(404, 'missing', 'No such item.')
-      const it = items.get(m[1])
-      if (!it || it.from) throw err(404, 'missing', 'No such item.')
+      const it = mine(m[1])
       const b = obj(body)
-      const has = k => b[k] !== undefined && b[k] !== null
-      const strs = (k, n, mx) => (has(k) ? list(b[k], k, n, s => typeof s === 'string' && s.length > 0 && s.length <= mx) : null)
-      const edit = {
-        title: has('title') ? str(b.title, 'title', 1, 300) : null,
-        sort: has('sort') ? str(b.sort, 'sort', 1, 300) : null,
-        year: has('year') ? span(b.year, 'year', 1800, 2200) : null,
-        rating: has('rating') ? str(b.rating, 'rating', 1, 24) : null,
-        labels: strs('labels', 200, 100),
-        summary: has('summary') ? str(b.summary, 'summary', 0, 10000) : null,
-        genres: strs('genres', 200, 300),
-        collections: strs('collections', 30, 300),
-      }
-      for (const [k, v] of Object.entries(edit)) if (v !== null) it[k] = v // what was scanned is not kept here, so null changes nothing
+      const e = parseEdit(b, it) // the gateway's own checks
+      const cur = edits.get(m[1]) ?? { ...NOEDIT }
+      if (!scan0.has(m[1])) scan0.set(m[1], clone(it))
+      for (const [k, v] of Object.entries(e)) cur[k] = v
+      if (cur.year !== null && !('clear' in e)) cur.clear = cur.clear.filter(c => c !== 'year')
+      if (cur.rating !== null && !('clear' in e)) cur.clear = cur.clear.filter(c => c !== 'rating')
+      for (const c of cur.clear) cur[c] = null
+      edits.set(m[1], cur)
+      show(m[1])
       S.emit('library')
       return { ok: true }
+    }
+    if (is('POST', /^\/tags$/)) {
+      const b = obj(body)
+      const refs = list(b.refs, 'refs', 5000, r => typeof r === 'string')
+      const add = b.add === undefined ? [] : list(b.add, 'add', 50, t => typeof t === 'string' && t.length > 0 && t.length <= 100)
+      const del = b.del === undefined ? [] : list(b.del, 'del', 50, t => typeof t === 'string' && t.length > 0 && t.length <= 100)
+      if (!refs.length || !(add.length || del.length)) throw bad('Name the titles and the tags.')
+      const its = refs.map(r => { const it = r.startsWith('~fed:') && items.get(r.slice(5)); if (!it || it.from) throw err(404, 'missing', 'One of the titles is not here, or is not ours.'); return it })
+      // a tag named Jammed is how a test makes the ship refuse the second poke of 200
+      if (add.includes('Jammed')) return { changed: refs.slice(0, 200), unchanged: refs.slice(200), error: 'The ship did not accept that change.', ...(refs.length <= 200 && { changed: [], unchanged: refs }) }
+      for (const it of its) {
+        if (!scan0.has(it.id)) scan0.set(it.id, clone(it))
+        const cur = edits.get(it.id) ?? { ...NOEDIT }
+        cur.tags = [...new Set([...cur.tags.filter(t => !del.includes(t)), ...add])]
+        edits.set(it.id, cur)
+        show(it.id)
+      }
+      S.emit('library')
+      return { changed: refs, unchanged: [], error: null }
     }
     if (is('GET', /^\/profiles$/)) return profiles.map(p => profOut(p, pins.has(p.id)))
     if (is('POST', /^\/profiles$/)) {

@@ -345,12 +345,12 @@ test.describe('item edit', () => {
     await expect(page.locator('.info h1')).toHaveText('Marigold Road')
     await page.getByRole('button', { name: 'Edit details' }).click()
     const dlg = page.getByRole('dialog')
-    await dlg.getByLabel('Title').fill('Marigold Road (restored)')
-    await dlg.getByLabel('Age rating').fill('PG-13')
-    await dlg.getByLabel('Labels').fill('classic, restored')
-    await dlg.getByLabel('Year').fill('1700')
+    await dlg.getByLabel('Title', { exact: true }).fill('Marigold Road (restored)')
+    await dlg.getByLabel('Age rating', { exact: true }).fill('PG-13')
+    await dlg.getByLabel('Labels from the files').fill('classic, restored')
+    await dlg.getByLabel('Year', { exact: true }).fill('1700')
     await expect(dlg.getByRole('button', { name: 'Save' })).toBeDisabled()
-    await dlg.getByLabel('Year').fill('2012')
+    await dlg.getByLabel('Year', { exact: true }).fill('2012')
     await dlg.getByRole('button', { name: 'Save' }).click()
     await expect(page.locator('.info h1')).toHaveText('Marigold Road (restored)')
     await expect(page.locator('.info .chip')).toHaveText('PG-13')
@@ -358,29 +358,29 @@ test.describe('item edit', () => {
     expect(c).toMatchObject({ year: 2012, rating: 'PG-13', labels: ['classic', 'restored'] })
   })
 
-  test('only what was changed is sent, and an emptied field as null', async ({ page }) => {
+  test('only what was changed is sent, and an emptied rating is cleared after a warning', async ({ page }) => {
     const sent: unknown[] = []
     page.on('request', r => { if (r.method() === 'PUT' && r.url().includes('/api/admin/items/')) sent.push(r.postDataJSON()) })
     await page.goto('/#/i/' + encodeURIComponent('~fed:marigold'))
     const save = async (label: string, text: string) => {
       await page.getByRole('button', { name: 'Edit details' }).click()
-      const dlg = page.getByRole('dialog')
-      await dlg.getByLabel(label).fill(text)
+      const dlg = page.getByRole('dialog', { name: /^Edit / })
+      await dlg.getByLabel(label, { exact: true }).fill(text)
       await dlg.getByRole('button', { name: 'Save' }).click()
+      if (text === '') await page.getByRole('alertdialog').getByRole('button', { name: 'Clear the rating' }).click()
       await expect(dlg).toHaveCount(0)
     }
     await save('Title', 'Marigold Lane')
     await save('Age rating', '')
-    await save('Labels', 'classic')
-    expect(sent).toEqual([{ title: 'Marigold Lane' }, { rating: null }, { labels: ['classic'] }])
+    await save('Labels from the files', 'classic')
+    expect(sent).toEqual([{ title: 'Marigold Lane' }, { clear: ['rating'] }, { labels: ['classic'] }])
   })
 
   test('a failed save is said in words', async ({ page }) => {
     await page.goto('/#/i/' + encodeURIComponent('~fed:harbor'))
     await page.getByRole('button', { name: 'Edit details' }).click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
-    await toast(page, 'No such item')
-    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('No such item.')
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Save' })).toHaveCount(0)
   })
 
   test('a friend\u2019s film and a managed profile get no edit button', async ({ page }) => {
