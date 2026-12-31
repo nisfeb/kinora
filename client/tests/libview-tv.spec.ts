@@ -13,7 +13,8 @@ async function open(page: Page) {
   await page.waitForTimeout(450) // the page rises for .35 s
 }
 
-for (const [width, height] of [[1920, 1080], [1280, 720], [3840, 2160]])
+// Android TV gives a page 960x540 with two dots for each pixel, whatever the screen is.
+for (const [width, height] of [[1920, 1080], [1280, 720], [3840, 2160], [960, 540]])
   test(`a TV of ${width}x${height} shows three full rows, and the whole title of the card with the focus`, async ({ page }) => {
     await page.setViewportSize({ width, height })
     await open(page)

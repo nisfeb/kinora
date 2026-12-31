@@ -22,6 +22,8 @@
 html { font-size: 16px; background: var(--bg); scroll-padding-bottom: calc(var(--bar) + var(--sel) + var(--dock) + var(--inv) + 1rem); }
 :root[data-bar] { --bar: 4.8rem; }
 html[data-tv] { font-size: clamp(20px, 1.25vw, 40px); --cw: clamp(10rem, 12vw, 16rem); }
+/* Android TV gives a page 960 pixels of two dots each. The type is the same share of the screen as on 1920. */
+@media (max-width: 1100px) { html[data-tv] { font-size: max(12px, 1.25vw); } }
 * { box-sizing: border-box; }
 body { margin: 0; font: 1rem/1.5 var(--sans); color: var(--text); background: radial-gradient(ellipse 72% 40rem at 50% 0, rgba(240, 163, 90, .09), transparent 65%) 0 0 / 100% 26rem no-repeat, var(--bg); min-height: 100vh; -webkit-tap-highlight-color: transparent; overflow-x: hidden; }
 a { color: inherit; text-decoration: none; }
