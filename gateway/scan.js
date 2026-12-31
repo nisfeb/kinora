@@ -17,6 +17,7 @@ const MAX_IMG = 25 << 20;
 const LEAFS = new Set(['movie', 'episode', 'track']);
 const CHUNK = 200;
 const CHUNK_BYTES = 500000;
+const RETRY = 5 * 60_000; // the longest wait after a send that failed
 const SLOW = 120000;
 // Video in another codec is never copied (videoCopy in media/decide.js), so its keyframes are not
 // used, and ffprobe would read the whole file for them. MPEG files are sought by theirs (media/play.js).
@@ -494,6 +495,9 @@ export class Scanner extends EventEmitter {
   #series = new Map(); // film library: { seen, again, roots, dirs, failed }, to make its series anew without its disk
   #soon;
   #timer = null;
+  #late = false; // the timer is for what failed
+  #tries = 0;
+  #owes = new Set(); // libraries with shared limits that could not be sent
   #hung = new Set(); // { root } of each call that its disk has not answered yet
   #most; // of those at once
   #stat = Promise.resolve();
@@ -541,22 +545,26 @@ export class Scanner extends EventEmitter {
   // To be called when the agent has news. The show and the poster of a series among films follow from the limits of its
   // episodes, so an edit of one makes the series anew. All edits until then, or during a scan, need one run.
   recheck() {
-    if (this.#timer || this.#ctl.signal.aborted) return;
+    if ((this.#timer && !this.#late) || this.#ctl.signal.aborted) return;
     const lids = this.#db.prepare("SELECT lid FROM libraries WHERE kind = 'movie'").all().map((r) => r.lid);
     if ([...new Set([...lids, ...this.#series.keys()])].filter((lid) => this.#stale(lid)).length) this.#later();
   }
 
-  #later() {
-    this.#timer ??= setTimeout(() => {
+  // failed: each time in a row that this is so it waits longer, up to RETRY. News of the agent ends such a wait.
+  #later(failed = false) {
+    if (this.#ctl.signal.aborted || (this.#timer && (failed || !this.#late))) return;
+    clearTimeout(this.#timer);
+    this.#late = failed;
+    this.#timer = setTimeout(() => {
       this.#timer = null;
       for (const lid of this.#series.keys()) this.#chain = this.#chain.then(() => this.#redo(lid)).catch((e) => this.#err(`${lid}: ${short(e)}`));
-    }, this.#soon).unref();
+    }, failed ? Math.min(this.#soon * 2 ** this.#tries++, RETRY) : this.#soon).unref();
   }
 
   #stale(lid) {
     const get = this.#have(lid), s = this.#series.get(lid);
     if (!get) return false;
-    if (s) return s.again || [...s.seen].some(([iid, k]) => limitsKey(get(iid)) !== k);
+    if (s) return s.again || this.#owes.has(lid) || [...s.seen].some(([iid, k]) => limitsKey(get(iid)) !== k);
     // Not scanned since the gateway started. The owner may have changed a limit just before it ended or while it was away.
     const seen = this.#row('sent', lid);
     const again = !seen && this.#db.prepare('SELECT iid FROM pushed WHERE lid = ?').all(lid).some((r) => get(r.iid)?.kind === 'episode');
@@ -565,10 +573,11 @@ export class Scanner extends EventEmitter {
   }
 
   async #redo(lid) {
-    if (this.#ctl.signal.aborted || !this.#stale(lid)) return; // a scan came first
+    if (this.#ctl.signal.aborted) return;
     const s = this.#series.get(lid);
+    if (!this.#stale(lid)) return void ((s?.again || this.#owes.has(lid)) && this.#later(true)); // the ship is away, or a scan came first
     if (!s.dirs) return void this.scan(lid);
-    await this.#shared(lid).catch((e) => this.#err(`push: ${short(e)}`)); // for those that #send leaves as they are
+    await this.#shared(lid); // for those that #send leaves as they are
     const lib = this.#db.prepare('SELECT name, kind FROM libraries WHERE lid = ?').get(lid);
     if (!lib) return void this.#series.delete(lid);
     await this.#send(lid, lib, s.roots, this.#rows(lid), s.dirs, s.failed);
@@ -673,7 +682,7 @@ export class Scanner extends EventEmitter {
     const roots = db.prepare('SELECT path FROM paths WHERE lid = ?').all(lid).map((r) => resolve(r.path)).sort();
     const old = new Map(db.prepare('SELECT path, size, mtime, seen, error, subs, info IS NOT NULL AS good, CASE WHEN keyframes IS NULL THEN info END AS nokf FROM files WHERE lid = ?').all(lid).map((r) => [r.path, r]));
 
-    if (lib.kind === 'movie') await this.#shared(lid).catch((e) => this.#err(`push: ${short(e)}`));
+    if (lib.kind === 'movie') await this.#shared(lid);
 
     // 1. Look at the disk. Anything odd stops the scan before it can delete.
     const files = [];
@@ -893,7 +902,7 @@ export class Scanner extends EventEmitter {
     const again = series && (down || have === null);
     if (lib.kind === 'movie') this.#series.set(lid, { seen, again, ...(series && { roots, dirs, failed }) });
     else this.#series.delete(lid);
-    if (again) this.#later(); // the agent may be back by now, and then nothing else tells of it
+    if (again) this.#later(true); // the agent may be back by now, and then nothing else tells of it
     const before = new Map(wait.map((iid) => [iid, now(iid)]));
     this.#tx(() => {
       const da = db.prepare('DELETE FROM art WHERE iid = ?');
@@ -947,12 +956,15 @@ export class Scanner extends EventEmitter {
         this.#tx(() => chunk.forEach((k) => db.prepare('DELETE FROM pushed WHERE iid = ?').run(k)));
       }
     } catch (e) {
-      this.#err(`push: ${short(e)}`); // pushed was not updated for what failed, so the next scan sends it again
-      if (series) this.#series.get(lid).again = true;
+      this.#err(`push: ${short(e)}`); // pushed was not updated for what failed, so it is sent again
+      this.#series.set(lid, { seen, again: true, roots, dirs, failed });
+      this.#later(true);
       return wants;
     }
     if (turn < 3 && wait.length && (await this.#seen(lid, before))) return this.#send(lid, lib, roots, rows, dirs, failed, turn + 1);
-    if (lib.kind === 'movie' && !again && !wait.length) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`sent.${lid}`, JSON.stringify([...seen]));
+    if (again || this.#owes.has(lid)) return wants;
+    this.#tries = 0;
+    if (lib.kind === 'movie' && !wait.length) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`sent.${lid}`, JSON.stringify([...seen]));
     return wants;
   }
 
@@ -969,6 +981,17 @@ export class Scanner extends EventEmitter {
   // Sends the items that share limits with another one of their episode, when the owner changed those. It needs no disk,
   // so it also works while that is away.
   async #shared(lid) {
+    try {
+      await this.#sendShared(lid);
+      if (this.#owes.delete(lid)) this.#tries = 0;
+    } catch (e) {
+      this.#err(`push: ${short(e)}`);
+      this.#owes.add(lid);
+      this.#later(true);
+    }
+  }
+
+  async #sendShared(lid) {
     const db = this.#db, pairs = this.#row('pairs', lid) ?? {};
     const rows = Object.entries(pairs).filter(([, p]) => p.twins.every((o) => pairs[o])).map(([iid, p]) => ({ iid, ...p }));
     const get = rows.length && this.#have(lid), edits = get && (await this.#edits());
@@ -1094,7 +1117,7 @@ export class Scanner extends EventEmitter {
       const add = (keys, from) => {
         if (this.#have(lid) === null) {
           this.#series.set(lid, { again: true }); // scanned again when the ship is there
-          this.#later();
+          this.#later(true);
           throw new Error('waits for the ship, to keep the limits of the shows');
         }
         const { rating = null, labels = [] } = now(from) ?? {};
@@ -1122,7 +1145,7 @@ export class Scanner extends EventEmitter {
       for (let i = now(x); i; i = now(i.parent)) line.push({ from: i.id, kind: i.kind, rating: i.rating ?? null, labels: i.labels ?? [], sure: true });
       if (!line.length && known.has(x) && this.#have(lid) === null) {
         this.#series.set(lid, { again: true }); // scanned again when the ship is there
-        this.#later();
+        this.#later(true);
         throw new Error('waits for the ship, to keep the limits of what moved');
       }
       return line.length ? line : likes[x] ?? []; // one that was never sent has only what it started with

@@ -1068,6 +1068,69 @@ test('shared limits are sent again after an answer that was lost', async (t) => 
   assert.deepEqual(s.items.get(a).labels, []);
 });
 
+// No timed scan and no news of the agent: what failed is sent again all the same.
+for (const kind of ['movie', 'show']) test(`a send that failed is tried again by itself, each time later, in a library of the kind ${kind}`, async (t) => {
+  const s = setup(t), waits = [], real = setTimeout;
+  s.db.prepare('UPDATE libraries SET kind = ?').run(kind);
+  s.put('Reeds/Season 1/Reeds S01E01.avi');
+  if (kind === 'movie') s.put('Harbor Lights (2001).avi');
+  const sc = s.scanner({ soon: 2000, limit: 1 << 20 }); // so that no other timer has such a wait
+  t.after(() => sc.stop());
+  t.mock.method(globalThis, 'setTimeout', (f, ms, ...a) => (ms >= 2000 && ms <= 300_000 && waits.push(ms), real(f, ms >= 2000 && ms <= 300_000 ? 0 : ms, ...a)));
+  s.nack = true;
+  await s.scan(1, sc);
+  await until(() => waits.length > 9);
+  assert.deepEqual(waits.slice(0, 10), [2000, 4000, 8000, 16_000, 32_000, 64_000, 128_000, 256_000, 300_000, 300_000]);
+  s.nack = false;
+  await until(() => s.of('episode').length === 1);
+  await pause(30);
+  const n = waits.length;
+  await pause(30);
+  assert.equal(waits.length, n, 'no more once all is sent');
+  s.nack = true;
+  s.put('Reeds/Season 1/Reeds S01E02.avi');
+  waits.length = 0;
+  await s.scan(1, sc);
+  assert.equal(waits[0], 2000, 'the next one starts with a short wait');
+});
+
+test('a hide that could not be sent is tried again by itself, also when the disk is away, and never after a stop', async (t) => {
+  const { s, main, second } = await other(t), [a, b] = [main, second].map((f) => at(s, f)[0]);
+  const sc = s.scanner({ fs: { ...fsp, readdir: async () => { throw new Error('EIO'); } } });
+  t.after(() => sc.stop());
+  await sc.scan('l');
+  s.edit(b, { labels: ['adult'] });
+  s.nack = true;
+  sc.recheck();
+  await pause(60);
+  assert.deepEqual(s.items.get(a).labels, []);
+  s.nack = false;
+  await until(() => s.items.get(a).labels.includes('adult'));
+  s.nack = true;
+  s.edit(b, { labels: [] });
+  sc.recheck();
+  await pause(30);
+  await sc.stop();
+  s.nack = false;
+  s.pushes.length = 0;
+  await pause(300);
+  assert.deepEqual(s.pushes, []);
+});
+
+test('news of the agent ends a long wait after a send that failed', async (t) => {
+  const { s, sc } = await living(t), waits = [], real = setTimeout;
+  await s.scan(0, sc);
+  for (const e of s.of('episode')) s.edit(e.id, { labels: ['gore'] });
+  // the second wait would never end by itself
+  t.mock.method(globalThis, 'setTimeout', (f, ms, ...a) => (ms === 40 ? (waits.push(ms), real(() => {}, 0)) : real(f, ms, ...a)));
+  s.nack = true;
+  sc.recheck();
+  await until(() => waits.length);
+  s.nack = false;
+  sc.recheck();
+  await until(() => s.of('show')[0].labels.includes('gore'));
+});
+
 test('what was sent is written down only when the ship took all of it, else a start scans', async (t) => {
   const row = (s) => s.db.prepare("SELECT value FROM settings WHERE key = 'sent.l'").get()?.value;
   // starts a gateway, and says whether it read the disk
