@@ -171,8 +171,10 @@ function seriesKeys(lid, known, named, had, here, kept) {
   });
   // an id stays with the episode that has it, so a file that sorts before that one is a version of it (see like)
   for (const { k } of eps) if (sent(k.whole)) claimed.set(sent(k.whole), k.whole[0]);
-  // those that were sent as films first, so that a new copy does not take the place of one
-  for (const { f, e, k, film, was, maybe } of eps.sort((a, b) => !a.was - !b.was)) {
+  // those that were sent as films first, so that a new copy does not take the place of one, and of these first the files
+  // that have the id, so that another one does not get it by its name
+  const rank = ({ f, was }) => (!was ? 2 : had.get(f.id)?.includes(was) ? 0 : 1);
+  for (const { f, e, k, film, was, maybe } of eps.sort((a, b) => rank(a) - rank(b))) {
     const key = k.whole[0];
     const own = [k.whole, ...k.epKeys].map(sent);
     const mine = own.some((x) => x && had.get(f.id)?.includes(x)) && !(was && own.includes(was));

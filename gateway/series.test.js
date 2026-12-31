@@ -847,6 +847,27 @@ test('a rating that is not sure stays one when it is carried on, and goes when t
   await is('NR / R', 'an owner who says unrated means it');
 });
 
+test('a renamed file does not take the id of another episode that is still there by its name as a film', async (t) => {
+  const s = setup(t), one = 'Shows/Lodgers (2008)/Season 1/Lodgers (2008) - S01E01.mkv', now = 'Lodgers (2008) - S01E01.mkv', five = 'Lodgers (2008) - S01E05.mkv';
+  s.put('Lodgers.2010.BluRay.x264-GRP.mkv');
+  await s.scan();
+  s.put('Lodgers (2008)/Season 1/Lodgers (2008) S01E05.mp4');
+  s.put(five);
+  s.put(one);
+  s.put(one.replace('.mkv', '.nfo'), NFO('movie', '<title>x</title><mpaa>TV-MA</mpaa>'));
+  await twice(s);
+  const id = at(s, five);
+  s.up = false;
+  const sc = s.scanner({ soon: 60_000 });
+  s.move(one, now);
+  s.move(one.replace('.mkv', '.nfo'), now.replace('.mkv', '.nfo'));
+  await sc.scan('l');
+  await sc.stop();
+  s.up = true;
+  await twice(s);
+  assert.deepEqual(at(s, five), id);
+});
+
 test('a new episode starts with what hides the film of its name that is still there', async (t) => {
   const s = setup(t), of = film('lodgers', 2008);
   s.put('Films/Lodgers (2008).mkv');
