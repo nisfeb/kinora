@@ -11,6 +11,14 @@ const TONES = { 'First Light': 262, 'Long Shadow': 294, 'Second Wind': 330, 'Las
 const r = report(), fed = new Gateway('fed'), pel = new Gateway('pel'), dir = mkdtempSync(join(tmpdir(), 'kinora-m9-'))
 const must = (ok, what) => { if (!ok) throw new Error(what) }
 const btn = (p, name) => p.getByRole('button', { name, exact: true }).click()
+// Save waits for the answer to who sees more, because a save before it asks first. A change that lets someone see more asks once more.
+const saveEdit = async (page, d) => {
+  await d.getByText(/No profile or friend sees more|will see \d+ more|will no longer see/).first().waitFor()
+  await d.getByRole('button', { name: 'Save', exact: true }).click()
+  const sure = page.getByRole('alertdialog', { name: 'This lets people see more' })
+  await sure.waitFor({ timeout: 1500 }).then(() => sure.getByRole('button', { name: 'Save and let them see it' }).click(), () => {})
+  await d.waitFor({ state: 'hidden' })
+}
 const now = p => p.locator('.mbar .mt b').innerText()
 const at = p => p.evaluate(() => { const a = document.querySelector('audio'); return a && !a.paused ? a.currentTime : 0 })
 
@@ -110,7 +118,7 @@ try {
     const names = async () => (await list(c, 'kind=album')).map(a => a.title).sort().join()
     await share({ age: 13, unrated: false }); await until('all hidden', async () => (await names()) === '')
     await open(F, fed, await of(f, 'album', 'Glass Meridian')); await btn(F, 'Edit details')
-    const d = F.getByRole('dialog'); await d.getByLabel('Age rating').fill('G'); await btn(d, 'Save'); await d.waitFor({ state: 'hidden' })
+    const d = F.getByRole('dialog'); await d.getByLabel('Age rating', { exact: true }).fill('G'); await saveEdit(F, d)
     await until('one album', async () => (await names()) === 'Glass Meridian')
     must((await list(c, 'kind=track')).length === 4, 'its tracks did not come along')
     await share({}); await until('all again', async () => (await names()).split(',').length === 4)

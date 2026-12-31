@@ -91,6 +91,7 @@ SHOWS.forEach(([id, title, year, rating, genres, art, seasons], i) => {
 for (const id of ['lantern', 'vesper', 'copper']) items.get(id).collections = ['Lighthouse Cycle']
 for (const id of ['salt', 'moons']) items.get(id).collections = ['Cozy Nights']
 for (const id of ['lantern', 'harbor']) items.get(id).labels = ['staff-pick']
+items.get('marigold').labels = ['from-file'] // a label that comes with the file, for the bulk tags that must keep it
 // Music, seeded only when a test asks for it, so the other tests keep their libraries.
 // [artist id, name, rating, ship, [[album id, title, year, genres, [[track title, format, artist or null]]]]]
 const MUSIC_CATALOG = [

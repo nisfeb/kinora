@@ -528,6 +528,197 @@
     (ok %edit-kept (~(has by kept) 'a1'))
     (ok %gone-with-the-library =(~ edits:(sav w fed)))
   ==
+::  an edit by hand wins over every later scan, field by field, and so does a
+::  rating that was cleared. The scans bring another title, year, summary,
+::  labels and rating each time.
+::
+++  test-edit-survives-a-rescan
+  =/  w  base
+  =/  e=edit:sur  *edit:sur
+  =.  e
+    %=  e
+      title  `'Mine'  year  `1.999  summary  `'My summary'
+      labels  `(sy ~['Mine'])  clear  (sy ~[%rating])
+    ==
+  =^  l  w  (go w fed t0 [%edit 'a1' e (sy ~['title' 'year' 'summary' 'labels' 'clear'])])
+  =^  l  w  (go w fed t0 [%tag ~['a1'] (sy ~['Heist']) ~])
+  =^  l  w  (go w fed t0 [%art 'a1' %poster `'abcdef123456'])
+  =/  scan
+    |=  [t=@t y=@ud r=@t l=@t]
+    ^-  item:sur
+    =/  i  (mk 'a1' `r)
+    i(title t, year `y, summary t, labels (sy ~[l]), studio t, tagline t)
+  =/  open=limits:sur  lim
+  =^  l  w  (go w fed t0 [%share pel open(unrated %.y) %.n])
+  =/  see
+    |=  w=world
+    (~(got by items:(~(got by shelves:(sav w pel)) fed)) 'a1')
+  =^  l  w  (go w fed t0 [%items ~[(scan 'Scanned 2' 2.001 'R' 'Scanned')] ~])
+  =/  two  (see w)
+  =^  l  w  (go w fed t0 [%items ~[(scan 'Scanned 3' 2.002 'NC-17' 'Third')] ~])
+  =/  i  (see w)
+  =/  k  (~(got by edits:(sav w fed)) 'a1')
+  ::  one field goes back to what the scan found, and the others stay
+  =^  l  w  (go w fed t0 [%edit 'a1' e(year ~) (sy ~['year'])])
+  =/  back  (see w)
+  =/  kb  (~(got by edits:(sav w fed)) 'a1')
+  ;:  weld
+    (ok %title-2 =('Mine' title.two))
+    (ok %year-2 =(`1.999 year.two))
+    (ok %studio-follows-scan-2 =('Scanned 2' studio.two))
+    (ok %title =('Mine' title.i))
+    (ok %year =(`1.999 year.i))
+    (ok %summary =('My summary' summary.i))
+    (ok %rating =(~ rating.i))
+    (ok %labels =((sy ~['Mine' 'Heist']) labels.i))
+    (ok %studio-follows-scan =('Scanned 3' studio.i))
+    (ok %custom-poster-kept =(`'abcdef123456' (~(get by art.i) 'poster')))
+    (ok %tagline-follows-scan =('Scanned 3' tagline.i))
+    (ok %edit-kept &(=(`'Mine' title.k) =((sy ~['Heist']) tags.k) =((sy ~[%rating]) clear.k)))
+    (ok %undone-year-is-the-newest-scan =(`2.002 year.back))
+    (ok %undone-keeps-title =('Mine' title.back))
+    (ok %undone-keeps-summary =('My summary' summary.back))
+    (ok %undone-keeps-rating =(~ rating.back))
+    (ok %undone-keeps-labels =((sy ~['Mine' 'Heist']) labels.back))
+    (ok %undone-edit-has-no-year &(?=(~ year.kb) =(`'Mine' title.kb)))
+  ==
+::  every field that can be edited, edited, and a scan that brings another
+::  value for each of them. The edit wins in every field, and the picture
+::  that was put there wins over the scanned one.
+::
+++  test-every-edited-field-wins-over-a-rescan
+  =/  w  base
+  =/  mine=(list person:sur)  ~[['Ann' 'Mara' 'actor']]
+  =/  theirs=(list person:sur)  ~[['Bob' 'Rex' 'director']]
+  =/  e=edit:sur  *edit:sur
+  =.  e
+    %=  e
+      title  `'My title'  sort  `'my sort'  year  `1.999  rating  `'G'
+      labels  `(sy ~['my-label'])  summary  `'My summary'
+      genres  `~['My genre']  collections  `~['My collection']  people  `mine
+      studio  `'My studio'  tagline  `'My tagline'  aired  `'1999-12-31'
+    ==
+  =/  keys  (sy ~['title' 'sort' 'year' 'rating' 'labels' 'summary' 'genres' 'collections' 'people' 'studio' 'tagline' 'aired'])
+  =^  l  w  (go w fed t0 [%items ~[(mk 'a1' `'R')] ~])
+  =^  l  w  (go w fed t0 [%edit 'a1' e keys])
+  =^  l  w  (go w fed t0 [%tag ~['a1'] (sy ~['Heist']) ~])
+  =^  l  w  (go w fed t0 [%art 'a1' %poster `'mypostermine'])
+  =/  open=limits:sur  lim
+  =^  l  w  (go w fed t0 [%share pel open(unrated %.y) %.n])
+  =/  scan
+    ^-  item:sur
+    =/  i  (mk 'a1' `'R')
+    %=  i
+      title  'Scan title'  sort  'scan sort'  year  `2.001
+      labels  (sy ~['scan-label'])  summary  'Scan summary'
+      genres  ~['Scan genre']  collections  ~['Scan collection']  people  theirs
+      studio  'Scan studio'  tagline  'Scan tagline'  aired  '2001-01-01'
+      art  (my ~['poster'^'scanposter' 'backdrop'^'scanback'])
+    ==
+  =^  l  w  (go w fed t0 [%items ~[scan] ~])
+  =^  l  w  (go w fed t0 [%items ~[scan] ~])
+  =/  see
+    |=  w=world
+    (~(got by items:(~(got by shelves:(sav w pel)) fed)) 'a1')
+  =/  i  (see w)
+  ;:  weld
+    (ok %title =('My title' title.i))
+    (ok %sort =('my sort' sort.i))
+    (ok %year =(`1.999 year.i))
+    (ok %rating =(`'G' rating.i))
+    (ok %labels =((sy ~['my-label' 'Heist']) labels.i))
+    (ok %summary =('My summary' summary.i))
+    (ok %genres =(~['My genre'] genres.i))
+    (ok %collections =(~['My collection'] collections.i))
+    (ok %people =(mine people.i))
+    (ok %studio =('My studio' studio.i))
+    (ok %tagline =('My tagline' tagline.i))
+    (ok %aired =('1999-12-31' aired.i))
+    (ok %poster =(`'mypostermine' (~(get by art.i) 'poster')))
+    (ok %scanned-backdrop-still-shows =(`'scanback' (~(get by art.i) 'backdrop')))
+  ==
+::  the scry that says who sees more judges the same pokes and stores nothing
+::
+++  would-path
+  |=  j=@t
+  ^-  path
+  ~[%x %would (crip (skip (slag 2 (trip (scot %ux j))) |=(c=@ =(c '.'))))]
+++  at
+  |=  [j=json k=(list @t)]
+  ^-  (unit json)
+  ?~  k  `j
+  ?.  ?=([%o *] j)  ~
+  =/  n  (~(get by p.j) i.k)
+  ?~  n  ~
+  $(j u.n, k t.k)
+++  one-gain
+  ^-  (unit json)
+  (some `json`n+~.1)
+::  a profile for a child: age 13 and nothing labelled adult
+::
+++  with-kid
+  |=  w=world
+  ^-  world
+  =/  l=limits:sur  lim
+  =^  x  w  (go w fed t0 [%profile 'kid' ['Kid' '#112233' %.n l(block (sy ~['adult']))]])
+  w
+++  test-would-a-rating-opens-a-title-to-a-child-profile
+  =/  w  (with-kid base)
+  =^  l  w  (go w fed t0 [%items ~[(mk 'bbbbbbbb' `'R')] ~])
+  =/  j  (jsn w fed (would-path '[{"edit":{"iid":"bbbbbbbb","edit":{"rating":"PG"}}}]'))
+  =/  n  (jsn w fed (would-path '[{"edit":{"iid":"bbbbbbbb","edit":{"rating":"R"}}}]'))
+  ;:  weld
+    (ok %kid-gains =(one-gain (at j ~['profiles' 'kid' 'gain' 'count'])))
+    (ok %kid-loses-nothing =((some `json`n+~.0) (at j ~['profiles' 'kid' 'lose' 'count'])))
+    (ok %same-rating-nothing =(~ (at n ~['profiles' 'kid'])))
+  ==
+++  test-would-an-episode-follows-its-show
+  =/  w  (with-kid base)
+  =^  l  w  (go w fed t0 [%items ~[(mk 'showshow' `'R') (kid 'epiepiep' 'showshow' ~)] ~])
+  =/  j  (jsn w fed (would-path '[{"edit":{"iid":"showshow","edit":{"rating":"PG"}}}]'))
+  =/  k  (at j ~['profiles' 'kid' 'gain'])
+  ?>  ?=(^ k)
+  ;:  weld
+    (ok %two-titles =((some `json`n+~.2) (at u.k ~['count'])))
+    (ok %both-named =((some `json`a+~[s+'~fed:epiepiep' s+'~fed:showshow']) (at u.k ~['refs'])))
+  ==
+++  test-would-two-actions-are-one-question
+  ::  rated R and tagged adult. Each change alone leaves it hidden.
+  =/  w  (with-kid base)
+  =^  l  w  (go w fed t0 [%items ~[(mk 'bbbbbbbb' `'R')] ~])
+  =^  l  w  (go w fed t0 [%tag ~['bbbbbbbb'] (sy ~['adult']) ~])
+  =/  e  '{"edit":{"iid":"bbbbbbbb","edit":{"rating":"PG"}}}'
+  =/  t  '{"tag":{"iids":["bbbbbbbb"],"add":[],"del":["adult"]}}'
+  =/  a  (jsn w fed (would-path (rap 3 '[' e ']' ~)))
+  =/  b  (jsn w fed (would-path (rap 3 '[' t ']' ~)))
+  =/  c  (jsn w fed (would-path (rap 3 '[' e ',' t ']' ~)))
+  =/  d  (jsn w fed (would-path (rap 3 '[' t ',' e ']' ~)))
+  ;:  weld
+    (ok %rating-alone =(~ (at a ~['profiles' 'kid'])))
+    (ok %tag-alone =(~ (at b ~['profiles' 'kid'])))
+    (ok %together =(one-gain (at c ~['profiles' 'kid' 'gain' 'count'])))
+    (ok %in-either-order =(c d))
+  ==
+++  test-would-says-who-gains
+  =/  w  base
+  =^  l  w  (go w fed t0 [%items ~[(mk 'bbbbbbbb' `'R')] ~])
+  =/  j  (jsn w fed (would-path '[{"edit":{"iid":"bbbbbbbb","edit":{"rating":"PG"}}}]'))
+  ?>  ?=([%o *] j)
+  =/  sh  (~(got by p.j) 'ships')
+  ?>  ?=([%o *] sh)
+  =/  pe  (~(got by p.sh) '~pel')
+  ?>  ?=([%o *] pe)
+  =/  ga  (~(got by p.pe) 'gain')
+  ?>  ?=([%o *] ga)
+  =/  bad  (jsn w fed (would-path '[{"tag":{"iids":["zzzzzzzz"],"add":["x"],"del":[]}}]'))
+  ?>  ?=([%o *] bad)
+  ;:  weld
+    (ok %pel-gains =(`json`n+~.1 (~(got by p.ga) 'count')))
+    (ok %gain-is-named =(`json`a+~[s+'~fed:bbbbbbbb'] (~(got by p.ga) 'refs')))
+    (ok %no-profile =(`json`o+~ (~(got by p.j) 'profiles')))
+    (ok %nothing-stored =(~ edits:(sav w fed)))
+    (ok %a-crash-is-an-error (~(has by p.bad) 'error'))
+  ==
 ++  test-drop-library-leaves-the-limits
   ::  a later library with the same id is not shared by what was allowed before
   =/  w  base
@@ -1702,4 +1893,110 @@
   =/  w  with-room
   =/  r  (need (run w fed fed (sec 3) (do-load agent ~)))
   (ok %no-cards =(~ -.r))
+::  the scry also judges folders, groups, profiles and shares. A new folder
+::  has no id until it is poked, so the caller chooses one (12 lowercase
+::  letters or digits) and a later action in the same list names it.
+::
+++  fold-a  'outerouterou'
+++  fold-b  'innerinnerin'
+::  limits that see only what a folder gives
+::
+++  folds
+  |=  fs=(set fid:sur)
+  ^-  limits:sur
+  =/  l=limits:sur  lim
+  l(libs `~, folders fs)
+++  lim-json
+  ^-  @t
+  '{"libs":[],"items":[],"age":13,"unrated":false,"allow":[],"block":[],"downloads":true,"height":null,"streams":null,"until":null,"folders":["freshfreshfr"]}'
+++  with-folders
+  ::  a kid who sees only the folder outer, and a title in the folder inner
+  |=  w=world
+  ^-  world
+  =^  l  w  (go w fed t0 [%items ~[(mk 'cccccccc' `'PG')] ~])
+  =^  l  w  (go w fed t0 [%folder fold-a 'Outer' ~])
+  =^  l  w  (go w fed t0 [%folder fold-b 'Inner' ~])
+  =^  l  w  (go w fed t0 [%folder-items fold-b ~[[fed 'cccccccc']] ~])
+  =^  l  w  (go w fed t0 [%profile 'kid' ['Kid' '#112233' %.n (folds (sy ~[fold-a]))]])
+  w
+++  test-would-a-new-folder-is-named-by-its-caller
+  ::  make the folder, put the title in it, then give it. All in one list.
+  =/  w  (with-kid base)
+  =^  l  w  (go w fed t0 [%items ~[(mk 'cccccccc' `'PG')] ~])
+  =^  l  w  (go w fed t0 [%profile 'kid' ['Kid' '#112233' %.n (folds ~)]])
+  =/  mk-f  '{"folder":{"fid":"freshfreshfr","name":"Fresh","parent":null}}'
+  =/  put   '{"folder-items":{"fid":"freshfreshfr","add":["~fed:cccccccc"],"del":[]}}'
+  =/  give  (rap 3 '{"profile":{"pid":"kid","profile":{"name":"Kid","color":"#112233","owner":false,"limits":' lim-json '}}}' ~)
+  =/  good  (jsn w fed (would-path (rap 3 '[' mk-f ',' put ',' give ']' ~)))
+  ::  the grant first names a folder that is not there yet, which is dropped
+  =/  late  (jsn w fed (would-path (rap 3 '[' give ',' mk-f ',' put ']' ~)))
+  ::  a title that is not in the catalog cannot be filed
+  =/  gone  '{"folder-items":{"fid":"freshfreshfr","add":["~fed:zzzzzzzz"],"del":[]}}'
+  =/  bad  (jsn w fed (would-path (rap 3 '[' mk-f ',' gone ']' ~)))
+  =/  nofolder  (jsn w fed (would-path (rap 3 '[' put ']' ~)))
+  =/  k  (at good ~['profiles' 'kid' 'gain'])
+  ?>  ?=(^ k)
+  ;:  weld
+    (ok %kid-gains-the-title =(one-gain (at u.k ~['count'])))
+    (ok %named =((some `json`a+~[s+'~fed:cccccccc']) (at u.k ~['refs'])))
+    (ok %grant-before-folder-is-nothing =(~ (at late ~['profiles' 'kid'])))
+    (ok %unknown-title-refused =((some `json`s+'refused') (at bad ~['error'])))
+    (ok %unknown-folder-refused =((some `json`s+'refused') (at nofolder ~['error'])))
+    (ok %nothing-stored =(~ (~(get by folders:(sav w fed)) 'freshfreshfr')))
+  ==
+++  test-would-a-folder-move-grants-and-takes-away
+  =/  w  (with-folders base)
+  =/  into  '[{"folder":{"fid":"innerinnerin","name":"Inner","parent":"outerouterou"}}]'
+  =/  j  (jsn w fed (would-path into))
+  ::  and out again, once it is in
+  =^  l  w  (go w fed t0 [%folder fold-b 'Inner' `fold-a])
+  =/  out  '[{"folder":{"fid":"innerinnerin","name":"Inner","parent":null}}]'
+  =/  k  (jsn w fed (would-path out))
+  ;:  weld
+    (ok %moved-in-gains =(one-gain (at j ~['profiles' 'kid' 'gain' 'count'])))
+    (ok %moved-in-names =((some `json`a+~[s+'~fed:cccccccc']) (at j ~['profiles' 'kid' 'gain' 'refs'])))
+    (ok %moved-out-loses =(one-gain (at k ~['profiles' 'kid' 'lose' 'count'])))
+    (ok %moved-out-gains-nothing =((some `json`n+~.0) (at k ~['profiles' 'kid' 'gain' 'count'])))
+  ==
+++  test-would-a-group-change-and-delete
+  =/  w  (with-folders base)
+  =^  l  w  (go w fed t0 [%folder-items fold-a ~[[fed 'cccccccc']] ~])
+  ::  the kid is in a group that grants nothing, and then one that grants the folder
+  =^  l  w  (go w fed t0 [%profile 'kid' ['Kid' '#112233' %.n (folds ~)]])
+  =^  l  w  (go w fed t0 [%group 'groupgroupgr' ['Fam' (sy ~['kid']) ~ ~ ~ ~ %.n ~]])
+  =/  grant  '[{"group":{"gid":"groupgroupgr","group":{"name":"Fam","pids":["kid"],"ships":[],"libs":[],"folders":["outerouterou"],"age":null,"unrated":false,"block":[]}}}]'
+  =/  j  (jsn w fed (would-path grant))
+  =^  l  w  (go w fed t0 [%group 'groupgroupgr' ['Fam' (sy ~['kid']) ~ ~ (sy ~[fold-a]) ~ %.n ~]])
+  =/  drop  '[{"drop-group":{"gid":"groupgroupgr"}}]'
+  =/  k  (jsn w fed (would-path drop))
+  ;:  weld
+    (ok %group-grant-gains =(one-gain (at j ~['profiles' 'kid' 'gain' 'count'])))
+    (ok %group-delete-loses =(one-gain (at k ~['profiles' 'kid' 'lose' 'count'])))
+    (ok %group-delete-names =((some `json`a+~[s+'~fed:cccccccc']) (at k ~['profiles' 'kid' 'lose' 'refs'])))
+  ==
+++  test-would-a-profile-limits-change
+  =/  w  (with-kid base)
+  =/  l  '{"libs":null,"items":[],"age":null,"unrated":true,"allow":[],"block":[],"downloads":true,"height":null,"streams":null,"until":null,"folders":[]}'
+  =/  open  (rap 3 '[{"profile":{"pid":"kid","profile":{"name":"Kid","color":"#112233","owner":false,"limits":' l '}}}]' ~)
+  =/  j  (jsn w fed (would-path open))
+  =/  shut  '[{"profile":{"pid":"kid","profile":{"name":"Kid","color":"#112233","owner":false,"limits":{"libs":[],"items":[],"age":13,"unrated":false,"allow":[],"block":[],"downloads":true,"height":null,"streams":null,"until":null,"folders":[]}}}}]'
+  =/  k  (jsn w fed (would-path shut))
+  ;:  weld
+    (ok %opening-gains =(`json`a+~[s+'~fed:b1'] (need (at j ~['profiles' 'kid' 'gain' 'refs']))))
+    (ok %opening-loses-nothing =((some `json`n+~.0) (at j ~['profiles' 'kid' 'lose' 'count'])))
+    (ok %shutting-gains-nothing =((some `json`n+~.0) (at k ~['profiles' 'kid' 'gain' 'count'])))
+    (ok %shutting-loses-the-visible =(`json`a+~[s+'~fed:a1'] (need (at k ~['profiles' 'kid' 'lose' 'refs']))))
+  ==
+++  test-would-a-share-change
+  =/  w  base
+  =/  l  '{"libs":null,"items":[],"age":null,"unrated":true,"allow":[],"block":[],"downloads":true,"height":null,"streams":null,"until":null,"folders":[]}'
+  =/  open  (rap 3 '[{"share":{"ship":"~pel","limits":' l ',"comet":false}}]' ~)
+  =/  j  (jsn w fed (would-path open))
+  =/  gone  '[{"unshare":{"ship":"~pel"}}]'
+  =/  k  (jsn w fed (would-path gone))
+  ;:  weld
+    (ok %share-open-gains =(`json`a+~[s+'~fed:b1'] (need (at j ~['ships' '~pel' 'gain' 'refs']))))
+    (ok %unshare-loses =(`json`a+~[s+'~fed:a1'] (need (at k ~['ships' '~pel' 'lose' 'refs']))))
+    (ok %nothing-stored =(`13 age.limits:(~(got by shares:(sav w fed)) pel)))
+  ==
 --

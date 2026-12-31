@@ -60,8 +60,8 @@ export function Confirm({ title, text, yes, onYes, onNo, busy, wait }: { title: 
       <h2>{title}</h2>
       <p class="muted">{text}</p>
       <div class="row-btns">
-        <button class="btn" data-autofocus onClick={onNo}>Cancel</button>
-        <button class="btn danger" disabled={busy || wait} onClick={onYes}><Busy on={!!busy}>{yes}</Busy></button>
+        <button type="button" class="btn" data-autofocus onClick={onNo}>Cancel</button>
+        <button type="button" class="btn danger" disabled={busy || wait} onClick={onYes}><Busy on={!!busy}>{yes}</Busy></button>
       </div>
     </Modal>
   )
