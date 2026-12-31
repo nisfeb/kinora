@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { call, item, makeCtx } from '../routes-testkit.js';
+import edit from './edit.js';
+
+const F = (n) => 'f'.repeat(11) + n;
+const G = (n) => 'g'.repeat(11) + n;
+const asked = (p) => JSON.parse(Buffer.from(p.slice('/would/'.length), 'hex').reverse().toString());
+const none = { count: 0, refs: [] };
+
+function setup(n = 3) {
+  const items = Array.from({ length: n }, (_, i) => item('m' + String(i + 1).padStart(7, '0'), { title: 'T' + i }));
+  const ctx = makeCtx({
+    items, visible: { owner: new Set(items.map((i) => '~fed:' + i.id)) },
+    libs: [{ ref: '~fed:movies', ship: '~fed', lid: 'movies', name: 'Movies', kind: 'movie' }],
+    profiles: { owner: { name: 'O', color: '#111111', owner: true, limits: {} }, kid: { name: 'Kid', color: '#222222', owner: false, limits: { age: 8 } } },
+    shares: { '~pel': { limits: {}, comet: false } },
+  });
+  const old = ctx.ship.scry;
+  const seen = [];
+  ctx.ship.scry = async (p) => {
+    if (p === '/access') return { folders: { [F('a')]: { name: 'A', parent: null, items: [] } }, groups: { [G('a')]: { name: 'G', pids: [], ships: [], libs: [], folders: [], age: null, unrated: false, block: [] } }, profiles: {}, ships: {} };
+    if (p.startsWith('/would/')) { seen.push(asked(p)); return { profiles: { kid: { gain: { count: 1, refs: ['~fed:' + items[0].id] }, lose: none } }, ships: {} }; }
+    return old(p);
+  };
+  return { ctx, routes: edit(ctx), seen, ref: (i) => '~fed:' + items[i].id };
+}
+const would = (routes, actions, who) => call(routes, 'POST', '/api/admin/would', { body: { actions }, who });
+
+test('actions are asked in order, each as its own route would check it, with the caller naming new ids', async () => {
+  const { ctx, routes, seen, ref } = setup();
+  const r = await would(routes, [
+    { folder: { fid: F('b'), name: ' New ', parent: F('a') } },
+    { 'folder-items': { fid: F('b'), add: [ref(0)], del: [] } },
+    { group: { gid: G('a'), group: { folders: [F('b')], age: 12 } } },
+    { profile: { pid: 'kid', profile: { limits: { age: null } } } },
+    { share: { ship: '~pel', limits: { age: 6 } } },
+    { unshare: { ship: '~pel' } },
+    { 'drop-group': { gid: G('a') } },
+  ]);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.profiles.kid.gain.titles, [{ ref: ref(0), title: 'T0' }]);
+  const a = seen[0];
+  assert.deepEqual(a.map((x) => Object.keys(x)[0]), ['folder', 'folder-items', 'group', 'profile', 'share', 'unshare', 'drop-group']);
+  assert.deepEqual(a[0], { folder: { fid: F('b'), name: 'New', parent: F('a') } });
+  assert.equal(a[2].group.group.age, 12);
+  assert.equal(a[2].group.group.name, 'G', 'a group change keeps the fields it does not name');
+  assert.equal(a[3].profile.profile.limits.age, null);
+  assert.equal(a[3].profile.profile.name, 'Kid');
+  assert.equal(ctx.pokes.length, 0, 'asking changes nothing');
+});
+
+test('a grant of a folder is judged against the folders as the list leaves them, so its order matters', async () => {
+  const { routes, seen } = setup();
+  const give = { group: { gid: G('a'), group: { folders: [F('b')] } } };
+  // the folder is made after the grant: that is not a folder yet
+  assert.equal((await would(routes, [give, { folder: { fid: F('b'), name: 'N', parent: null } }])).status, 400);
+  assert.equal(seen.length, 0);
+  assert.equal((await would(routes, [{ folder: { fid: F('b'), name: 'N', parent: null } }, give])).status, 200);
+  // and a folder that is dropped is no longer there for a filing
+  assert.equal((await would(routes, [{ 'drop-folder': { fid: F('a') } }, { 'folder-items': { fid: F('a'), add: [], del: ['~fed:m0000001'] } }])).status, 404);
+});
+
+test('what a real route refuses is refused here and nothing is asked', async () => {
+  const { routes, seen, ref } = setup();
+  const bads = [
+    [{ folder: { fid: 'x', name: 'N', parent: null } }],
+    [{ folder: { fid: F('a'), name: 'N', parent: F('a') } }],
+    [{ folder: { fid: F('b'), name: '', parent: null } }],
+    [{ folder: { fid: F('b'), name: 'N', parent: F('z') } }],
+    [{ 'folder-items': { fid: F('a'), add: [], del: [] } }],
+    [{ 'folder-items': { fid: F('a'), add: ['~fed:nothere1'], del: [] } }],
+    [{ 'folder-items': { fid: F('z'), add: [ref(0)], del: [] } }],
+    [{ group: { gid: G('z'), group: { name: 'N', pids: ['owner'] } } }],
+    [{ group: { gid: G('z'), group: { name: 'N', age: 200 } } }],
+    [{ group: { gid: 'short', group: { name: 'N' } } }],
+    [{ 'drop-group': { gid: G('z') } }],
+    [{ profile: { pid: 'nobody', profile: {} } }],
+    [{ profile: { pid: 'owner', profile: { owner: false } } }],
+    [{ profile: { pid: 'kid', profile: { limits: { age: 'x' } } } }],
+    [{ share: { ship: '~fed', limits: {} } }],
+    [{ share: { ship: 'pel', limits: {} } }],
+    [{ share: { ship: '~pel--nec', limits: {} } }],
+    [{ unshare: { ship: '~nec' } }],
+    [{ folder: { fid: F('b'), name: 'N' }, group: {} }],
+    [{ 'drop-library': {} }],
+    [], 'x', Array(21).fill({ unshare: { ship: '~pel' } }),
+  ];
+  for (const b of bads) assert.ok([400, 404].includes((await would(routes, b)).status), JSON.stringify(b).slice(0, 60));
+  assert.equal(seen.length, 0);
+});
+
+test('only the owner may ask, and the actions come alone', async () => {
+  const { routes, seen } = setup();
+  assert.ok(routes.every(([, , need]) => need === 'owner'));
+  const r = await call(routes, 'POST', '/api/admin/would', { body: { actions: [{ unshare: { ship: '~pel' } }], iid: 'm0000001' } });
+  assert.equal(r.status, 400);
+  assert.equal(seen.length, 0);
+});
+
+test('a refusal, a missing answer and a ship that is away are errors and never an empty answer', async () => {
+  const { ctx, routes } = setup();
+  const old = ctx.ship.scry;
+  const one = [{ unshare: { ship: '~pel' } }];
+  ctx.ship.scry = async (p) => (p.startsWith('/would/') ? { error: 'refused' } : old(p));
+  assert.equal((await would(routes, one)).status, 409);
+  ctx.ship.scry = async (p) => { if (p.startsWith('/would/')) throw Object.assign(new Error('x'), { status: 404 }); return old(p); };
+  assert.equal((await would(routes, one)).status, 502);
+  ctx.ship.up = false;
+  assert.equal((await would(routes, one)).status, 503);
+});
+
+test('a long filing is asked in parts that are added up, and a long list of other changes is too big', async () => {
+  const { routes, seen, ref } = setup(300);
+  const refs = Array.from({ length: 300 }, (_, i) => ref(i));
+  const r = await would(routes, [{ 'folder-items': { fid: F('a'), add: refs, del: [] } }]);
+  assert.equal(r.status, 200);
+  assert.ok(seen.length > 1);
+  assert.deepEqual(seen.flat().flatMap((x) => x['folder-items'].add), refs, 'every title is asked once');
+  assert.equal(r.body.profiles.kid.gain.count, seen.length);
+  const two = await would(routes, [{ 'folder-items': { fid: F('a'), add: refs, del: [] } }, { unshare: { ship: '~pel' } }]);
+  assert.equal(two.status, 400);
+  assert.equal(two.error, 'too-big');
+});

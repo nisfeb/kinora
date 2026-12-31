@@ -2,6 +2,7 @@
 // so no scan and no search can overwrite it. A missing key keeps what is stored, and null undoes a field.
 import { sortKey } from '../scan.js';
 import { core, fail, guard, obj, poke } from './browse.js';
+import { planActions } from './wouldplan.js';
 
 const IID = /^[a-z0-9]{8,32}$/;
 const JOBS = ['actor', 'director', 'writer', 'artist'];
@@ -181,8 +182,30 @@ export function edit(ctx) {
     for (const r of refs) { const t = top(r); (fam.get(t) ?? fam.set(t, []).get(t)).push(r.slice(self().length + 1)); }
     return [...fam.values()];
   };
-  const wouldBoth = async ({ body }) => {
+  // Folders, groups, profiles and shares: a list of changes, each checked as the route that does it checks it,
+  // and asked in order, because a grant of a folder that is not made yet is dropped. Only one long filing
+  // is asked in parts, since the parts do not depend on each other.
+  const would = async (who, list) => {
+    const acts = await planActions(ctx, who, list, ix);
+    const byRef = (await ix()).byRef;
+    const one = acts.length === 1 && acts[0]['folder-items'];
+    let whole;
+    if (one && JSON.stringify(acts).length * 2 > WOULD_PATH - 100) {
+      const { fid, add, del } = one;
+      const step = 100; // about 40 characters a title in JSON, twice that in hex
+      const parts = [];
+      for (let i = 0; i < Math.max(add.length, del.length); i += step) parts.push({ 'folder-items': { fid, add: add.slice(i, i + step), del: del.slice(i, i + step) } });
+      if (parts.length > 40) throw fail(400, 'too-big', 'Too many titles to check.');
+      whole = sum(await Promise.all(parts.map((p) => ask([p]))));
+    } else whole = await ask(acts);
+    return wouldShape(whole, byRef);
+  };
+  const wouldBoth = async ({ body, who }) => {
     const b = obj(body);
+    if (b.actions !== undefined) {
+      if (Object.keys(b).length > 1) throw bad('Send actions alone.');
+      return would(who, b.actions);
+    }
     const edit = b.edit === undefined ? null : { edit: { iid: b.iid, edit: parseEdit(obj(b.edit), await mine(b.iid)) } };
     const tag = b.tags === undefined ? null : await plan(b.tags);
     if (!edit && !tag) throw bad('Name a change.');
