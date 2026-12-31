@@ -447,7 +447,7 @@ test('search picks too, across two searches, and leaves episodes out', async ({ 
   const ok = items.filter((c: any) => c.kind !== 'episode' && c.kind !== 'track').length
   await select(page)
   await expect(cards(page)).toHaveCount(ok)
-  if (ok < items.length) await expect(page.getByText('Episodes cannot be selected')).toBeVisible()
+  if (ok < items.length) await expect(page.getByText('Episodes and tracks cannot be selected')).toBeVisible()
   await btn(page, `Select all ${ok}`).click()
   await expect(num(page)).toHaveText(`${ok} selected`)
   await page.getByRole('searchbox').fill('vesper')
@@ -455,6 +455,29 @@ test('search picks too, across two searches, and leaves episodes out', async ({ 
   await cards(page).first().click()
   await expect(num(page)).toHaveText(`${ok + 1} selected ${ok} from an earlier search, not shown here.`)
   await page.screenshot({ path: `shots/select-${info.project.name}-search.png` })
+})
+
+test('in select mode a search has nothing that opens a page', async ({ page }) => {
+  await owner(page)
+  await page.route(/\/api\/search\?/, async r => {
+    const a = await r.fetch(), b = await a.json(), f = b.items.find((c: any) => c.kind === 'movie' || c.kind === 'show')
+    const other = { ...f, ref: '~fed:byperson', title: 'By a person' }
+    await r.fulfill({ response: a, json: { items: [f, { ...f, ref: '~fed:atrack1', kind: 'track', title: 'A track' }], people: [{ name: 'Ann Actor', items: [f, other] }, { name: 'Only Episodes', items: [{ ...f, ref: '~fed:anepisode', kind: 'episode' }] }] } })
+  })
+  await page.goto('/#/search?q=harbor')
+  await expect(page.getByRole('link', { name: 'Ann Actor' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Tracks' })).toBeVisible()
+  await select(page)
+  await expect(page.locator('main a:not([role=checkbox])')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Tracks' })).toHaveCount(0)
+  await expect(page.getByText('Only Episodes')).toHaveCount(0)
+  await page.locator('.strip .card').nth(1).click()
+  await expect(num(page)).toHaveText('1 selected')
+  await btn(page, 'Select all 2').click() // the title that is in both is one title
+  await expect(num(page)).toHaveText('2 selected')
+  await expect(page).toHaveURL(/#\/search/)
+  await btn(page, 'Done').click()
+  await expect(page.getByRole('link', { name: 'Ann Actor' })).toBeVisible()
 })
 
 musicTest('artists and albums are picked, tracks are not', async ({ page }) => {
