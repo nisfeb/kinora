@@ -1001,7 +1001,7 @@ export class Scanner extends EventEmitter {
     const rowsOf = db.prepare('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`);
     const eds = rowsOf.length ? await this.#edits() : null;
     const tame = (from, n) => {
-      if (!eds) throw new Error('waits for the edits, to keep the history of what moved');
+      if (!eds) throw new Error('waits for the ship, to keep the history of what moved');
       const e = eds[from];
       if (!e) return true;
       const rated = e.rating || e.clear?.includes('rating');
