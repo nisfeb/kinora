@@ -340,7 +340,8 @@ Finders read and ran the merged fixes together. Those marked `low` without a ver
 | L7 | confirmed | medium | client | A damaged part of a film loads again without end on a slow device, with no message (the rest of H16) |
 | L8 | confirmed | medium | agents | A friend can choose years, genres or collections that make the library page take a minute without the gateway |
 | L9 | confirmed | low | agents | A stranger can answer a request of the owner's with 401 or 404 by guessing its id |
+| L10 | confirmed | low | gateway | The folder of a stream from a friend can stay behind when a part arrives as the stream ends |
 
 The last round over the two agents did not run. A safeguard of the model stopped the finder, and nobody did its work in another way. The round before it found only L9, so this area has one round with nothing above low, and not two. Two other agents reviewed the newest commits for correctness.
 
-Tests that failed only on a busy machine were each looked at. One of them was a real fault (L7). The others were waits that were too short or began too soon, and they are mended.
+Tests that failed only on a busy machine were each looked at. Two of them were real faults (L7 and L10). The others were waits that were too short or began too soon, and they are mended.
