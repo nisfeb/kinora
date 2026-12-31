@@ -30,14 +30,16 @@ function useTools() {
 }
 
 // A button for the title page or a selection, for the owner only. The folder gets the titles after a warning, if it opens them to anyone.
-export function AddToFolder({ refs, owner }: { refs: string[]; owner: boolean }) {
+// `onResult` hears how each filing ended, with '' for a good end, and which titles were left out because they have gone.
+export type OnFiled = (f: { fid: string; name: string }, err: string, gone?: string[]) => void
+export function AddToFolder({ refs, owner, onResult, onClosed }: { refs: string[]; owner: boolean; onResult?: OnFiled; onClosed?: () => void }) {
   const [t, load] = useTools()
-  const [open, setOpen] = useState(false)
-  if (!owner || SHIP || !refs.length) return null
+  const [open, setOpen] = useState<string[] | null>(null) // the dialog keeps the titles it was opened with, also when the selection shrinks behind it
+  if (!owner || SHIP || !(refs.length || open)) return null
   return (
     <>
-      <button class="btn" data-fk="addfolder" onClick={() => load().then(m => m && setOpen(true))}><Icon n="folder" />Add to folder</button>
-      {t && open && <t.AddToFolderDialog refs={refs} onClose={() => setOpen(false)} />}
+      <button class="btn" data-fk="addfolder" onClick={() => load().then(m => m && setOpen(refs))}><Icon n="folder" />Add to folder</button>
+      {t && open && <t.AddToFolderDialog refs={open} onResult={onResult} onClose={() => { setOpen(null); onClosed?.() }} />}
     </>
   )
 }

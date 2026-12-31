@@ -77,7 +77,7 @@ export async function call(routes, method, url, { who = { pid: 'owner', owner: t
       return { status: 200, body: await fn({ req: {}, res, params, query: u.searchParams, body, who }), need };
     } catch (e) {
       if (!e.status) throw e;
-      return { status: e.status, error: e.error, message: e.message };
+      return { status: e.status, error: e.error, message: e.message, ...e.refs && { refs: e.refs } };
     }
   }
   throw new Error(`no route ${method} ${url}`);

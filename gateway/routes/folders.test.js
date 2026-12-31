@@ -123,6 +123,8 @@ test('a title that may not be seen or is not a title of a folder is refused whol
   ctx.mirror.all = async () => [...films, ep];
   const post = (add) => call(routes, 'POST', `/api/folders/${F('a')}/items`, { body: { add } });
   assert.equal((await post([ref(1), ref(5)])).status, 404, 'hidden');
+  const named = await post([ref(1), ref(5), '~fed:zzzzzzzz', ref(2)]);
+  assert.deepEqual([named.error, named.refs], ['missing', [ref(5), '~fed:zzzzzzzz']], 'the answer names them, and does not tell them apart');
   assert.equal((await post([ref(1), '~fed:zzzzzzzz'])).status, 404, 'unknown');
   assert.equal((await post(['~fed:e0000001'])).status, 404, 'an episode that is not visible');
   for (const body of [{}, { add: [] }, { add: 'x' }, { add: ['nope'] }, { del: [1] }]) {
