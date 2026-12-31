@@ -442,3 +442,14 @@ test('Shuffle does not always start with the first track', async ({ page, csp })
   await page.getByRole('button', { name: 'Shuffle', exact: true }).click()
   await expect(now(page)).toHaveText('Small Boat')
 })
+
+test('a message does not cover the buttons of the queue', async ({ page }) => {
+  await owner(page)
+  await play(page)
+  await page.getByRole('button', { name: 'Play next', exact: true }).click()
+  const toast = page.locator('.toast')
+  await expect(toast).toBeVisible()
+  await bar(page, 'Queue').click()
+  const t = (await toast.boundingBox())!, c = (await dlg(page).getByRole('button', { name: 'Close', exact: true }).boundingBox())!
+  expect(t.y + t.height).toBeLessThan(c.y)
+})

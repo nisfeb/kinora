@@ -238,6 +238,7 @@ kbd { display: inline-block; padding: .05rem .5rem; border-radius: .4rem; backgr
 .spin.center { position: absolute; left: 50%; top: 50%; margin: -1.7rem 0 0 -1.7rem; pointer-events: none; }
 .toast { position: fixed; z-index: 60; left: 50%; bottom: calc(5.5rem + var(--bar)); transform: translateX(-50%); padding: .6rem 1.1rem; border-radius: var(--rb); background: var(--raise); border: 1px solid var(--line); box-shadow: 0 .5rem 1.5rem rgba(0, 0, 0, .5); }
 .toast:empty { display: none; }
+body:has(.scrim) .toast { top: 1rem; bottom: auto; } /* the buttons of a dialog are at its end */
 
 /* skeletons */
 .sk { background: var(--surface); border-radius: var(--r); }
@@ -307,6 +308,7 @@ html[data-tv] .controls { padding-bottom: 2.5rem; }
   .buttons .grow { display: none; }
   .buttons { justify-content: space-between; }
   .upnext, .skipbtn { bottom: 9rem; }
+  .playshell:has(.skipbtn) .roomnote, body:has(.skipbtn) .toast { bottom: 12.5rem; }
   .up-art { display: none; }
 }
 html[data-tv] .slider.vol { width: 8rem; }
