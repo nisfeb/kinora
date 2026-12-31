@@ -336,3 +336,11 @@ Finders read and ran the merged fixes together. Those marked `low` without a ver
 | L3 | confirmed | low | agents | Without the gateway, a friend's empty library stays as an empty tab |
 | L4 | confirmed | low | scan | A checksum in a file name becomes the title of the episode |
 | L5 | confirmed | low | scan | A film whose end is slow to read is left out with "timed out" |
+| L6 | confirmed | low | client | After a choice in a menu of the player, the focus goes to the wrong button |
+| L7 | confirmed | medium | client | A damaged part of a film loads again without end on a slow device, with no message (the rest of H16) |
+| L8 | confirmed | medium | agents | A friend can choose years, genres or collections that make the library page take a minute without the gateway |
+| L9 | confirmed | low | agents | A stranger can answer a request of the owner's with 401 or 404 by guessing its id |
+
+The last round over the two agents did not run. A safeguard of the model stopped the finder, and nobody did its work in another way. The round before it found only L9, so this area has one round with nothing above low, and not two. Two other agents reviewed the newest commits for correctness.
+
+Tests that failed only on a busy machine were each looked at. One of them was a real fault (L7). The others were waits that were too short or began too soon, and they are mended.
