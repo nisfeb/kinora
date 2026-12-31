@@ -26,13 +26,16 @@ const visible = (el: HTMLElement) => {
   return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'
 }
 
+// Nothing is focused, or only the main region, which takes the focus after a route change.
+const idle = (el: Element | null) => !el || el === document.body || el.id === 'main'
+
 // Spatial navigation: the nearest focusable element in the pressed direction.
 // Elements that handle an arrow key themselves call preventDefault first.
 let moved = false // an arrow key moved the focus on this screen
 function step(dir: string) {
   const cur = document.activeElement as HTMLElement | null
-  const scope = (cur && cur !== document.body && cur.closest('[data-trap]')) || [...document.querySelectorAll('[data-trap]')].pop() || document
-  const from = cur && cur !== document.body ? cur.getBoundingClientRect() : null
+  const scope = (cur && !idle(cur) && cur.closest('[data-trap]')) || [...document.querySelectorAll('[data-trap]')].pop() || document
+  const from = cur && !idle(cur) ? cur.getBoundingClientRect() : null
   const all = [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(e => e !== cur && visible(e) && !e.closest('[inert]'))
   if (!from) {
     // a page with nothing in it still has its header
@@ -97,7 +100,7 @@ export function installKeys(canGoBack: () => boolean) {
       if (typing && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return
       if (t instanceof HTMLSelectElement) return
       // On a desktop with nothing focused the arrows keep scrolling the page.
-      if (!isTv() && (!t || t === document.body)) return
+      if (!isTv() && idle(t)) return
       if (step(e.key)) e.preventDefault()
       else if (isTv()) e.preventDefault()
     } else if ((isBack(e) && !(typing && e.key === 'Backspace')) || (e.key === 'Escape' && isTv())) {
@@ -125,7 +128,7 @@ export function useRestore(ready: boolean) {
   useEffect(() => {
     if (!ready) return
     // A page shows what it has before all of it is there. Who already moved on it keeps their place.
-    if (moved && document.activeElement !== document.body) return
+    if (moved && !idle(document.activeElement)) return
     const k = memory.get(route)
     const el = k && [...document.querySelectorAll<HTMLElement>('[data-fk]')].find(e => e.dataset.fk === k)
     if (el) go(el)

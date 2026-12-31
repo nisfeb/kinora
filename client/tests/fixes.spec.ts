@@ -762,10 +762,27 @@ test('[U32] a page has its own title and a skip link', async ({ page }) => {
   await page.goto('/#/i/' + encodeURIComponent('~fed:lantern'))
   await expect.poll(() => page.title()).not.toBe('All titles - Kinora')
   await expect.poll(() => page.title()).toMatch(/ - Kinora$/)
+  await page.reload() // a new page has the focus in main already, a first load has not
+  await expect(page.locator('main h1')).toBeVisible()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('button', { name: 'Skip to content' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.locator('#main')).toBeFocused()
+})
+
+test('[U32] a new page takes the focus, and the arrows still scroll it', async ({ page }) => {
+  await owner(page)
+  await page.goto('/#/')
+  await expect(page.locator('.card').first()).toBeVisible()
+  await page.locator('.top nav a').nth(1).click()
+  await expect(page.locator('#main')).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.locator('#main')).toBeFocused()
+  // a dialog keeps its own focus
+  await page.goto('/#/owner/libraries')
+  await page.getByRole('button', { name: 'Add a library' }).click()
+  await page.evaluate(() => { location.hash = '#/search' })
+  await expect(page.locator('#main')).not.toBeFocused()
 })
 
 test('[U67] one save reads the lists again once', async ({ page }) => {

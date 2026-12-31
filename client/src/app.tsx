@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { api, ApiError, Library, SHIP, listen, Me, onEvent, useApi, wipe } from './api'
 import { applyLayout, getLayout, installKeys, Layout, remember, setLayout } from './focus'
 import { Brand, Notice, Picker, SignIn, SignOutAsk } from './gate'
@@ -45,6 +45,13 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
   const isOwner = !!me.owner && !!me1?.owner
   // Before the page restores its focus, or the scroll to the top would undo it.
   useLayoutEffect(() => { window.scrollTo(0, 0) }, [r.key.split('?')[0]])
+  // A new page takes the focus, unless the page or a dialog has it already. Not on the first load.
+  const first = useRef(true)
+  useEffect(() => {
+    const m = document.getElementById('main')
+    if (!first.current && m && !m.contains(document.activeElement) && !document.querySelector('[aria-modal]')) m.focus({ preventScroll: true })
+    first.current = false
+  }, [r.key.split('?')[0]])
   // The title of the tab is the heading of the page, as soon as the page has one.
   useEffect(() => {
     const m = document.getElementById('main')
