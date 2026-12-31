@@ -54,6 +54,27 @@ test.describe('editing that sticks', () => {
     await expect(dlg.getByLabel('Studio', { exact: true })).toHaveValue('My Studio')
   })
 
+  test('an edit made right after another one keeps both', async ({ page }) => {
+    const sent = spy(page)
+    let dlg = await open(page)
+    await dlg.getByLabel('Studio', { exact: true }).fill('First Studio')
+    await save(dlg)
+    await expect(dlg).toHaveCount(0)
+    // the page behind has the new value, and the next form is opened at once, without leaving the page
+    await expect(page.locator('main')).toContainText('First Studio')
+    dlg = await open(page)
+    await expect(dlg.getByLabel('Studio', { exact: true })).toHaveValue('First Studio')
+    await dlg.getByLabel('Tagline', { exact: true }).fill('Second line')
+    await save(dlg)
+    await expect(dlg).toHaveCount(0)
+    expect(sent.map(x => x[2])).toEqual([{ studio: 'First Studio' }, { tagline: 'Second line' }])
+    dlg = await open(page)
+    await expect(dlg.getByLabel('Studio', { exact: true })).toHaveValue('First Studio')
+    await expect(dlg.getByLabel('Tagline', { exact: true })).toHaveValue('Second line')
+    const it = await (await page.request.get('/api/items/~fed:marigold')).json()
+    expect([it.studio, it.tagline]).toEqual(['First Studio', 'Second line'])
+  })
+
   test('a rating is cleared only after a warning, and cancelling sends nothing', async ({ page }) => {
     const sent = spy(page)
     const dlg = await open(page)
