@@ -847,6 +847,11 @@ export class Scanner extends EventEmitter {
         if (was) for (const { iid } of from) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(keyOf(iid), JSON.stringify({ from: iid, path: n.abs, size: n.size, mtime: n.mtime, fp: was, many: from.length > 1, tries: 0, at: Date.now() }));
       }
     }
+    // a move whose new file is gone has nothing to wait for
+    for (const r of db.prepare('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`)) {
+      const p = JSON.parse(r.value).path;
+      if (!here.has(p) && !under(p, failed)) db.prepare('DELETE FROM settings WHERE key = ?').run(r.key);
+    }
     if (gone.length) {
       this.#tx(() => {
         trace(gone); // in one step with the delete, or a scan that stops here would lose it
@@ -974,7 +979,7 @@ export class Scanner extends EventEmitter {
       const live = kind && prev.has(mv.from) && !hash.has(mv.from);
       const now = at && fp(at.info);
       // a row of an earlier build has no size, time or info: void. A file that is not read yet waits. Another film is no move.
-      const act = !live || !mv.fp || mv.size == null || mv.many || !at ? 'void' : !now ? (Date.now() - (mv.at ?? 0) < 86_400_000 ? 'hold' : 'void')
+      const act = !live || !mv.fp || mv.size == null || mv.many ? 'void' : !now ? (Date.now() - (mv.at ?? 0) < 86_400_000 ? 'hold' : 'void')
         : mv.size !== at.size || mv.mtime !== at.mtime || !alike(mv.fp, now) ? 'void'
         : to.length === 1 && !prev.has(to[0]) && items.some((i) => i.id === to[0] && i.kind === kind && tame(mv.from, i)) ? 'send' : 'void';
       return { key: r.key, mv, act, to: to?.[0] };
