@@ -426,9 +426,12 @@ test('the bar never covers the page or a message', async ({ page, csp }) => {
   const box = (s: string) => page.locator(s).first().boundingBox()
   const b = (await box('.mbar'))!, t = (await box('.toast'))!
   expect(t.y + t.height).toBeLessThanOrEqual(b.y)
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
-  const last = await page.locator('main > *').last().boundingBox()
-  expect(last!.y + last!.height).toBeLessThanOrEqual(b.y + 1)
+  // the page may still grow while its rows arrive, so go to its end again
+  await expect(async () => {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+    const last = await page.locator('main > *').last().boundingBox()
+    expect(last!.y + last!.height).toBeLessThanOrEqual(b.y + 1)
+  }).toPass({ timeout: 5000 })
   const nav = await page.locator('.top nav').boundingBox()
   if (nav && nav.y > 400) expect(b.y + b.height).toBeLessThanOrEqual(nav.y + 1)
   const vh = page.viewportSize()!.height
