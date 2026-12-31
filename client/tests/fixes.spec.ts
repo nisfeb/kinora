@@ -617,6 +617,7 @@ test('[U10] a menu stays on the screen', async ({ page }) => {
   await page.goto(play('~fed:vesper', '?at=0'))
   await page.mouse.move(200, 200); await page.mouse.move(220, 210)
   let seen = 0
+  await expect(page.getByRole('button', { name: /^(Subtitles|Audio)$/ }).first()).toBeVisible()
   for (const name of ['Subtitles', 'Audio']) {
     const t = page.getByRole('button', { name, exact: true })
     if (!await t.count()) continue
