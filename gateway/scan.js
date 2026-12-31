@@ -749,7 +749,7 @@ export class Scanner extends EventEmitter {
         // What it was before that still counts, unless the item that it leaves took those limits. The owner may have undone them there.
         const took = ([, line]) => line.length && line.every((l) => (!l.rating && !l.labels.length) || like[iid]?.some((m) => m.from === l.from || `${m.rating} ${m.labels}` === `${l.rating} ${l.labels}`));
         now[k] ??= { at: Date.now(), path, was: Object.fromEntries(Object.entries(went[k]?.was ?? {}).filter((x) => !took(x))) };
-        now[k].was[iid] = [];
+        now[k].was[iid] ??= []; // one that is not on the ship yet keeps what hid it when it was
       }
       db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`gone.${lid}`, JSON.stringify({ ...went, ...now }));
     };
@@ -1168,7 +1168,10 @@ export class Scanner extends EventEmitter {
     const before = new Map(); // file: the items that it was, each with what hid it
     const note = (k, iid, line) => (before.get(k) ?? before.set(k, new Map()).get(k)).set(iid, line);
     for (const [k, { was }] of Object.entries(went)) for (const iid of Object.keys(was)) note(k, iid, () => (known.has(iid) ? (was[iid] = lineOf(iid)) : was[iid].length ? was[iid] : likes[iid] ?? []));
-    for (const f of named) for (const iid of had.get(f.id) ?? []) note(sameFile(f.size, f.mtime, f.info), iid, () => lineOf(iid));
+    for (const f of named) for (const iid of had.get(f.id) ?? []) {
+      const k = sameFile(f.size, f.mtime, f.info);
+      if (!before.get(k)?.has(iid)) note(k, iid, () => lineOf(iid)); // one that came back and is not on the ship yet has what hid it before
+    }
     const leafs = [...recs.values()].filter((r) => r.files.length);
     for (const r of recs.values()) if (fresh(r.iid) && (r.files.length || kind === 'show')) {
       // a show or season that is new as well takes its own part

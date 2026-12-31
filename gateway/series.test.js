@@ -868,6 +868,30 @@ test('a renamed file does not take the id of another episode that is still there
   assert.deepEqual(at(s, five), id);
 });
 
+for (const renamed of [false, true]) test(`a copy under another year has what the owner set on an episode that ${renamed ? 'was renamed while the ship does not have it' : 'the ship does not have at the moment'}`, async (t) => {
+  const s = setup(t), a = 'Lodgers (2015)/Season 1/Lodgers (2015) - S01E05.mkv', b = 'Lodgers (2014)/Season 1/Lodgers (2014) - S01E05.mkv';
+  s.put('Harbor Lights (2001)/Harbor Lights (2001).mkv');
+  s.put(a);
+  await twice(s);
+  const id = at(s, a)[0];
+  s.edit(id, { rating: 'R', labels: ['adult'] });
+  await twice(s);
+  s.move(a, 'x.txt');
+  await twice(s);
+  assert.ok(!s.items.has(id));
+  s.move('x.txt', a); // it comes back while the ship is away
+  const away = async () => { s.up = false; const sc = s.scanner({ soon: 60_000 }); await sc.scan('l'); await sc.stop(); s.up = true; };
+  await away();
+  const c = renamed ? a.replace('.mkv', ' 1080p.mkv') : a;
+  if (renamed) s.move(a, c), await away();
+  s.put(b);
+  await away();
+  await twice(s);
+  assert.notEqual(at(s, b)[0], id);
+  assert.deepEqual([at(s, c), itemAt(s, c).rating, itemAt(s, c).labels], [[id], 'R', ['adult']]);
+  assert.deepEqual([itemAt(s, b).rating, itemAt(s, b).labels], ['NR / R', ['adult']]);
+});
+
 test('a new episode starts with what hides the film of its name that is still there', async (t) => {
   const s = setup(t), of = film('lodgers', 2008);
   s.put('Films/Lodgers (2008).mkv');
