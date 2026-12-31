@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import * as fsp from 'node:fs/promises';
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ageOf } from './ages.js';
@@ -15,7 +15,7 @@ import { testDb } from './testdb.js';
 const random = (n) => () => { n = (n + 0x6D2B79F5) | 0; let t = Math.imul(n ^ (n >>> 15), 1 | n); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 const INFO = { container: 'matroska', duration: 1_500_000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 1920, height: 1080 }, audio: [], subs: [], chapters: [] };
 const NAMES = ['Amber Harbor', 'Hollow Crown', 'Paper Moon Club'];
-const reached = { shared: 0, freed: 0, edited: 0, lost: 0, broken: 0, aborted: 0, scans: 0 };
+const reached = { retitled: 0, hid: 0, one: 0, shared: 0, freed: 0, edited: 0, lost: 0, broken: 0, aborted: 0, scans: 0 };
 
 async function sequence(seed, t) {
   const R = random(seed), int = (n) => Math.floor(R() * n), pick = (a) => a[int(a.length)], chance = (p) => R() < p;
@@ -25,10 +25,13 @@ async function sequence(seed, t) {
   db.prepare('INSERT INTO libraries VALUES (?, ?, ?)').run('l', 'L', kind);
   db.prepare('INSERT INTO paths VALUES (?, ?)').run('l', root);
   const say = (m) => { log.push(m); if (process.env.LOG) console.log(m); };
-  const check = (ok, m) => { if (!ok) assert.fail(`seed ${seed}: ${m}\n${log.join('\n')}`); };
+  // HIDE=1 looks only at what the owner hid (the checks that are made with hide = true)
+  const check = (ok, m, hide) => { if (!ok && (hide || !process.env.HIDE)) assert.fail(`seed ${seed}: ${m}\n${log.join('\n')}`); };
 
   // ---- the disk. A title is a film or an episode, and each of its files is one of its names.
   const files = new Map(), titles = new Map(); // path: title. title: { nfo, edited }
+  const uid = new Map(), hidden = new Set(); // path: the file that is there (it keeps its number when it moves). hidden: files that the owner hid, with the title or with a show or season of it
+  let nuid = 0;
   const names = (title) => {
     const [n, code] = title.split('|');
     // in a folder of their own, since a single episode beside the film of its name is an extra of that one
@@ -36,18 +39,35 @@ async function sequence(seed, t) {
     return [`${n} (2008) - ${code}.mkv`, `${n} (2008)/${n} (2008) - ${code}.mkv`, `${n} (2008)/${n} ${code}.mkv`, `${n} (2008)/${n} (2008) - ${code} - Pilot.mkv`, `${n} (2008)/Season 1/${n} - ${code}.mkv`];
   };
   const nfo = (rel) => rel.replace(/\.\w+$/, '.nfo');
-  const add = (title) => {
-    const rel = pick(names(title).filter((r) => !files.has(r) && !existsSync(join(root, nfo(r)))));
-    if (!rel) return;
+  const free = (title) => names(title).filter((r) => !files.has(r) && !existsSync(join(root, nfo(r))));
+  const note = (rel, title) => {
     if (!titles.has(title)) titles.set(title, { nfo: { rating: pick([null, null, 'R']), labels: pick([[], [], ['gore']]) }, edited: false });
-    mkdirSync(dirname(join(root, rel)), { recursive: true });
-    writeFileSync(join(root, rel), 'x'.repeat(1 + int(5000)));
     const { rating, labels } = titles.get(title).nfo, tag = title.includes('|S') ? 'episodedetails' : 'movie';
     if (rating || labels.length) writeFileSync(join(root, nfo(rel)), `<${tag}><title>x</title>${rating ? `<mpaa>${rating}</mpaa>` : ''}${labels.map((l) => `<tag>${l}</tag>`).join('')}</${tag}>`);
+  };
+  const add = (title) => {
+    const rel = pick(free(title));
+    if (!rel) return;
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), 'x'.repeat(1 + int(5000)));
+    note(rel, title);
     files.set(rel, title);
+    uid.set(rel, ++nuid);
     return rel;
   };
-  const remove = (rel) => { rmSync(join(root, rel)); rmSync(join(root, nfo(rel)), { force: true }); files.delete(rel); };
+  const remove = (rel) => { rmSync(join(root, rel)); rmSync(join(root, nfo(rel)), { force: true }); files.delete(rel); uid.delete(rel); };
+  // a file that goes to another name, and is another title there when to is of one
+  const unsure = new Set(); // files that came with another time: a title that they may be, and not surely
+  const shift = (rel, to, title) => {
+    mkdirSync(dirname(join(root, to)), { recursive: true });
+    renameSync(join(root, rel), join(root, to));
+    if (title) { rmSync(join(root, nfo(rel)), { force: true }); note(to, title); } else if (existsSync(join(root, nfo(rel)))) renameSync(join(root, nfo(rel)), join(root, nfo(to)));
+    if (title && chance(0.4)) { utimesSync(join(root, to), 1e6 + int(1e6), 1e6 + int(1e6)); unsure.add(uid.get(rel)); hidden.delete(uid.get(rel)); } // not surely the same file
+    files.set(to, title ?? files.get(rel));
+    files.delete(rel);
+    uid.set(to, uid.get(rel));
+    uid.delete(rel);
+  };
   const some = () => pick([...files.keys()]);
   const title = () => (kind === 'movie' && chance(0.3) ? `${pick(NAMES)}|${pick([2001, 2008])}` : `${pick(NAMES.slice(0, 2))}|${pick(['S01E01', 'S01E02', 'S01E03-E04', 'S01E05-E06'])}`);
 
@@ -76,7 +96,7 @@ async function sequence(seed, t) {
   const step = () => { if (stopAt && !--stopAt) { reached.aborted++; scanner.stop(); } };
   const start = () => {
     scanner = new Scanner({
-      db, push, soon: 5, keyframes: async () => [0], have: () => (agent.up ? (i) => view.get(i) ?? null : null),
+      db, push, soon: 5, keyframes: async () => [0], have: () => (agent.up ? (i) => view.get(i) ?? null : null), edits: async () => (agent.up ? Object.fromEntries(edits) : null),
       probe: async () => (step(), INFO),
       fs: { stat: fsp.stat,
         realpath: async (p) => { if (missing && p === root) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return fsp.realpath(p); },
@@ -118,11 +138,18 @@ async function sequence(seed, t) {
     for (const [i, [is]] of at) {
       const x = titles.get(is), item = view.get(i);
       if (!item) continue;
-      for (const l of [...x.nfo.labels, ...(x.edited ? ['adult'] : [])]) check(!sees(i, { block: l }), `${is} (${i}) is seen in spite of ${l}`);
-      if (x.edited || x.nfo.rating) check(!sees(i, { age: 13 }), `${is} (${i}) is seen by a child`);
+      for (const l of [...x.nfo.labels, ...(x.edited ? ['adult'] : [])]) check(!sees(i, { block: l }), `${is} (${i}) is seen in spite of ${l}`, x.edited);
+      if (x.edited || x.nfo.rating) check(!sees(i, { age: 13 }), `${is} (${i}) is seen by a child`, x.edited);
     }
+    // What the owner hid stays hidden when its file is renamed, moved or regrouped, unless it joins a title that anyone saw.
+    for (const [rel, ids] of now) if (hidden.has(uid.get(rel)) && !unsure.has(uid.get(rel))) for (const i of ids) check(!view.has(i) || seen.has(i) || !sees(i, { block: 'adult' }), `${rel} was hidden and ${i} is seen`, true);
+    // An unrated title that is not surely the old one has no rating from it: a child must not see it.
+    for (const [rel, ids] of now) if (unsure.has(uid.get(rel)) && !hidden.has(uid.get(rel))) for (const i of ids) { const x = titles.get(was.get(rel)); if ([...now.values()].flat().filter((j) => j === i).length === 1 && x && !x.edited && !x.nfo.rating && !x.nfo.labels.length && view.has(i)) check(!view.get(i).rating, `${rel} has no rating and is not surely a title that had ${view.get(i).rating}`, true); }
+    for (const i of view.keys()) if (sees(i, { block: 'adult' })) seen.add(i);
     before = now;
   };
+  const seen = new Set(); // ids that somebody could see
+  const later = new Set(); // titles of which one item was hidden
   const was = new Map(); // path: title, also of those that are gone
   const scan = async (first) => {
     for (const [r, x] of files) was.set(r, x);
@@ -130,7 +157,9 @@ async function sequence(seed, t) {
     const st = await scanner.scan('l');
     say(`scan ${st.errors}`);
     if (process.env.LOG) console.log(db.prepare('SELECT f.path, i.iid, p.key FROM file_items i JOIN files f ON f.id = i.file LEFT JOIN pushed p ON p.iid = i.iid').all().map((r) => `    ${r.path.slice(root.length + 1)}: ${r.iid} ${r.key} ${JSON.stringify(view.get(r.iid)?.labels)}`).join('\n'));
+    if (!st.errors.length && agent.up && agent.answer === 'yes') for (const x of later) { titles.get(x).edited = true; later.delete(x); }
     look(first);
+    if (!st.errors.length) for (const rel of before.keys()) unsure.delete(uid.get(rel)); // known by its new time from here on
   };
 
   // ---- the library, and for most of the film ones what the scanner sent that knew no series
@@ -151,29 +180,41 @@ async function sequence(seed, t) {
       db.prepare("INSERT INTO pushed (iid, lid, hash) VALUES (?, 'l', 'old')").run(id);
       raw.set(id, { id, lib: 'l', kind: 'movie', parent: null, title: 'old', rating: null, labels: [], added: 1 });
       show(id);
+      if (sees(id, { block: 'adult' })) seen.add(id);
     }
     before = links();
     if (chance(0.6)) edit();
   }
   // The owner puts the strictest limits on an item, and so on every title that it is. A file of two episodes has two items,
   // and hiding one of those says nothing of the other, so the owner hides both.
+  // It may be a season or a show, and then every file below it is hidden.
   function edit() {
-    const id = pick([...new Set([...links().values()].flat())].filter((i) => view.has(i)));
+    const leafs = [...new Set([...links().values()].flat())].filter((i) => view.has(i) && bound.has(i));
+    const up = [...view.values()].filter((i) => i.kind === 'show' || i.kind === 'season').map((i) => i.id);
+    const id = pick(chance(0.4) && up.length ? up : leafs);
     if (!id) return;
     reached.edited++;
-    const all = new Set([id, ...[...links()].filter(([rel]) => bound.get(id).has(was.get(rel))).flatMap(([, ids]) => ids)].filter((i) => view.has(i)));
+    const below = (i) => { for (let x = view.get(i); x; x = view.get(x.parent)) if (x.id === id) return true; return false; };
+    const sub = [...view.keys()].filter(below);
+    const leaf = bound.has(id);
+    // The owner may hide only one of two items of an episode. The other one is hidden after the next scan that can be done.
+    const one = leaf && kind === 'movie' && bound.get(id).size === 1 && /\|S01E\d+$/.test([...bound.get(id)][0]) && view.get(id).kind === 'episode' && chance(0.5);
+    if (one) { later.add([...bound.get(id)][0]); reached.one++; }
+    const all = new Set(one ? [id] : leaf ? [id, ...[...links()].filter(([rel]) => bound.get(id).has(was.get(rel))).flatMap(([, ids]) => ids)].filter((i) => view.has(i)) : [id]);
     for (const i of all) {
-      edits.set(i, { rating: 'R', labels: ['adult', ...new Set([...bound.get(i)].flatMap((x) => titles.get(x).nfo.labels))] });
+      edits.set(i, { rating: 'R', labels: ['adult', ...new Set([...(bound.get(i) ?? [])].flatMap((x) => titles.get(x).nfo.labels))] });
       show(i);
       // a title counts as hidden when each of its items is
-      for (const x of bound.get(i)) if ([...bound].every(([o, set]) => !set.has(x) || !view.has(o) || all.has(o))) titles.get(x).edited = true;
+      for (const x of bound.get(i) ?? []) if ([...bound].every(([o, set]) => !set.has(x) || !view.has(o) || all.has(o))) titles.get(x).edited = true;
     }
-    say(`edit ${id} ${[...bound.get(id)]}`);
+    for (const [rel, ids] of links()) if (ids.some((i) => sub.includes(i) || all.has(i))) { hidden.add(uid.get(rel)); reached.hid++; }
+    for (const i of new Set([...sub, ...all])) seen.delete(i);
+    say(`edit ${id} ${view.get(id).kind} ${[...(bound.get(id) ?? [])]}`);
   }
   await scan(old);
   for (let n = 3 + int(5); n--;) {
     for (let k = 1 + int(2); k--;) {
-      const rel = some(), e = pick(['add', 'add', 'copy', 'remove', 'remove', 'remove', 'rename', 'rename', 'edit', 'edit', 'dead', 'missing', 'away', 'restart']);
+      const rel = some(), e = pick(['add', 'add', 'copy', 'remove', 'remove', 'remove', 'rename', 'rename', 'retitle', 'retitle', 'edit', 'edit', 'dead', 'missing', 'away', 'restart']);
       if (e === 'add') say(`add ${add(title())}`);
       else if (e === 'edit') edit();
       else if (e === 'missing') { missing = true; say('the library is missing'); }
@@ -184,14 +225,12 @@ async function sequence(seed, t) {
       else if (e === 'dead') { dead.add(dirname(join(root, rel))); say(`cannot read the folder of ${rel}`); }
       else if (e === 'remove') { if ([...bound.values()].some((s) => s.has(files.get(rel)))) reached.freed++; remove(rel); say(`remove ${rel}`); }
       else {
-        const to = pick(names(files.get(rel)).filter((r) => !files.has(r) && !existsSync(join(root, nfo(r)))));
-        if (!to) continue;
-        mkdirSync(dirname(join(root, to)), { recursive: true });
-        renameSync(join(root, rel), join(root, to));
-        if (existsSync(join(root, nfo(rel)))) renameSync(join(root, nfo(rel)), join(root, nfo(to)));
-        files.set(to, files.get(rel));
-        files.delete(rel);
-        say(`rename ${rel} to ${to}`);
+        const other = e === 'retitle' ? title() : null; // a film that is a film or an episode of another show
+        const to = pick(free(other ?? files.get(rel)));
+        if (!to || other === files.get(rel)) continue;
+        if (other) { reached.retitled++; for (const i of before.get(rel) ?? []) bound.delete(i); }
+        shift(rel, to, other);
+        say(`${other ? 'retitle' : 'rename'} ${rel} to ${to}`);
       }
     }
     agent.answer = pick(['yes', 'yes', 'yes', 'yes', 'no', 'lost']);
