@@ -71,3 +71,5 @@ Smaller things. Some are choices, and not all of them were reproduced.
 - Art that was made for DVD films by a version from before 2026-12-30 stays squeezed until the cache is cleared.
 - The gateway sets its data folder to mode 700 at each start, on purpose.
 - Never tested: image subtitles in a real .m2ts, real broadcast and DVD files, how HDR looks.
+- A folder that only groups shows, such as `Kids/Bluey/Season 1`, is understood when the files name their show. With files such as `S01E01.mkv` in it, everything in the group is one show with the name of the group. Give each show its own folder in the library.
+- A stranger's ship can watch an answer path of `%kinora-web` that nobody uses. Each such watch costs a little memory until it is left. Eyre shows a guest to the agent as a comet, so the agent cannot tell the two apart and must let both in. No data goes out on such a path.
