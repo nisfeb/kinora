@@ -63,7 +63,7 @@ Each gate starts its own gateways on the real ships, and drives a real browser w
 | `scripts/e2e/m4-tracks.mjs` | Every kind of file, audio track and subtitle, with sound and picture in step after a seek. About 25 minutes. `M4_ONLY` picks parts of it |
 | `scripts/e2e/m5-client.mjs` | The client at phone, desktop and TV size. It saves screenshots, and you must look at them |
 | `scripts/e2e/m6-owner.mjs` | The owner's tools, and that each takes effect on the friend's side |
-| `scripts/e2e/m7-upgrade.mjs` | The state of every agent version in the git history loads in this one. It resets `~dur` each time. About 3 minutes |
+| `scripts/e2e/m7-upgrade.mjs` | The state of every agent version in the git history loads in this one. Then a folder, a group and a folder grant can be made, and a second load changes nothing. It resets `~dur` before each version, so everything on it is lost. About 3 minutes before the last two checks were added |
 | `scripts/e2e/m7-hard.mjs` | Killed ffmpeg, gateways and ships while a film plays, then junk sent to every route, to the agent and to the scanner. `M7_KILL=0` leaves out the kills |
 | `scripts/e2e/m7-hour.mjs` | An hour of a friend's film in a browser, in real time. It watches the picture, the logs, memory, grants and caches |
 | `scripts/e2e/m8-readme.mjs` | The README, followed word for word on fresh ships. Run `fleet reset kinora-pair` first, and deploy again afterwards, because the last step removes Kinora |
