@@ -344,6 +344,7 @@ export function makeAdmin(S) {
         const it = mine(obj(b.release).iid), rel = parseRelease(obj(b.release))
         heldFor(held.get(it.id) ?? [], rel)
         const sim = releaseEdit(rel, { scanned: scan0.get(it.id) ?? clone(it), edit: { ...NOEDIT, ...edits.get(it.id) } })
+        if (!sim) throw err(502, 'cannot-tell', 'The ship cannot say who this changes, since the file may have a rating of its own.')
         if (!Object.keys(sim).length) return { profiles: {}, ships: {} }
         return would([it.id], () => applyEdit(it, parseEdit(sim, it)))
       }

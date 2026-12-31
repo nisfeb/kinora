@@ -303,7 +303,7 @@ const hold = (ctx, iid, entries) => {
   ctx.db.prepare('INSERT INTO pushed VALUES (?, ?, ?)').run(iid, 'l', 'h');
   ctx.db.prepare('INSERT INTO settings VALUES (?, ?)').run('like.l', JSON.stringify({ [iid]: entries }));
 };
-const held = (over = {}) => {
+const held0 = (over = {}) => {
   const items = [item('m0000001', { title: 'Mine' }), item('m0000002', { title: 'Other copy' })];
   const { ctx, routes } = setup({ items, visible: { owner: new Set(items.map((i) => `~fed:${i.id}`)) }, ...over });
   ctx.ship.scry = async (p) => {
@@ -316,7 +316,7 @@ const held = (over = {}) => {
 const GONE = { from: null, twin: false, rating: 'R', labels: ['zzheldzz'] };
 
 test('the owner reads where the limits of an item come from, once for each source', async () => {
-  const { ctx, routes } = held();
+  const { ctx, routes } = held0();
   hold(ctx, 'm0000001', [GONE, GONE, { from: 'm0000002', twin: true, rating: 'PG', labels: ['a', 'b'], only: ['b'] }, { from: 'm0000002', twin: false, rating: null, labels: [] }]);
   const r = await call(routes, 'GET', '/api/admin/items/m0000001');
   assert.equal(r.need, 'owner');
@@ -327,7 +327,7 @@ test('the owner reads where the limits of an item come from, once for each sourc
 });
 
 test('what an item holds is told on no route but the owner one', async () => {
-  const { ctx } = held();
+  const { ctx } = held0();
   hold(ctx, 'm0000001', [GONE]);
   const routes = browse(ctx);
   for (const who of [{ pid: 'owner', owner: true }, { pid: 'kid', owner: false }]) {
@@ -340,7 +340,7 @@ test('what an item holds is told on no route but the owner one', async () => {
 });
 
 test('a limit from a copy that is gone is let go of, and the item is scanned anew', async () => {
-  const { ctx, routes } = held();
+  const { ctx, routes } = held0();
   hold(ctx, 'm0000001', [GONE]);
   const r = await call(routes, 'POST', '/api/admin/items/m0000001/release', { body: { rating: 'R', labels: ['zzheldzz'] } });
   assert.deepEqual([r.need, r.status, r.body], ['owner', 200, { ok: true, released: 1 }]);
@@ -348,7 +348,7 @@ test('a limit from a copy that is gone is let go of, and the item is scanned ane
 });
 
 test('a limit that follows a title that is still there is not let go of, and nothing that is not held is', async () => {
-  const { ctx, routes } = held();
+  const { ctx, routes } = held0();
   hold(ctx, 'm0000001', [GONE, { from: 'm0000002', twin: false, rating: 'PG', labels: ['live'] }, { from: 'm0000002', twin: true, rating: 'PG', labels: ['c'], only: ['c'] }]);
   const rel = (body, url = '/api/admin/items/m0000001/release') => call(routes, 'POST', url, { body });
   assert.deepEqual((await rel({ rating: 'PG', labels: ['live'] })).status, 409);
@@ -361,7 +361,7 @@ test('a limit that follows a title that is still there is not let go of, and not
 });
 
 test('letting go is asked as a change of the limits, with only what the held limit gives', async () => {
-  const { ctx, routes } = held();
+  const { ctx, routes } = held0();
   hold(ctx, 'm0000001', [GONE, { from: 'm0000002', twin: false, rating: 'PG', labels: ['live'] }]);
   const seen = [];
   const scry = ctx.ship.scry;
@@ -377,10 +377,38 @@ test('letting go is asked as a change of the limits, with only what the held lim
 });
 
 test('a limit that the owner already overrides opens nothing, and no question is asked', async () => {
-  const { ctx, routes } = held();
+  const { ctx, routes } = held0();
   hold(ctx, 'm0000001', [GONE]);
   const scry = ctx.ship.scry;
   ctx.ship.scry = async (p) => p === '/item/m0000001' ? { scanned: { id: 'm0000001', rating: 'R', labels: ['zzheldzz'] }, edit: { labels: ['zzheldzz'], rating: 'R', clear: [], tags: [] } } : scry(p);
   const r = await would(routes, { release: { iid: 'm0000001', rating: 'R', labels: ['zzheldzz'] } });
   assert.deepEqual(r.body, { profiles: {}, ships: {} });
+});
+
+test('a rating that nothing is left of is not asked as unrated, since the file may say a part of it', async () => {
+  // the file says PG and the held limit is PG / R: the scan sent PG / R, and what is left after the release is PG
+  for (const [scanned, held] of [[{ rating: 'PG / R', labels: [] }, { rating: 'PG / R', labels: [] }], [{ rating: 'R', labels: ['x'] }, { rating: 'R', labels: ['x'] }]]) {
+    const { ctx, routes } = held0();
+    hold(ctx, 'm0000001', [{ from: null, twin: false, ...held }]);
+    const seen = [];
+    ctx.ship.scry = async (p) => {
+      if (p === '/item/m0000001') return { scanned, edit: { labels: null, rating: null, clear: [], tags: [] } };
+      seen.push(p);
+      return answer({ count: 1, refs: ['~fed:m0000001'] });
+    };
+    const r = await would(routes, { release: { iid: 'm0000001', ...held } });
+    assert.deepEqual([r.status, r.error, seen.length], [502, 'cannot-tell', 0], JSON.stringify(held));
+  }
+  // with a part left the answer is asked, for the part that is left
+  const { ctx, routes } = held0();
+  hold(ctx, 'm0000001', [{ from: null, twin: false, rating: 'R', labels: [] }]);
+  const seen = [];
+  ctx.ship.scry = async (p) => (p === '/item/m0000001' ? { scanned: { rating: 'PG / R', labels: [] }, edit: { labels: null, rating: null, clear: [], tags: [] } } : (seen.push(p), answer({ count: 0, refs: [] })));
+  assert.equal((await would(routes, { release: { iid: 'm0000001', rating: 'R', labels: [] } })).status, 200);
+  assert.deepEqual(asked(seen[0]), [{ edit: { iid: 'm0000001', edit: { rating: 'PG' } } }]);
+  // and when the owner's own edit decides the rating, nothing is asked
+  const o = held0();
+  hold(o.ctx, 'm0000001', [{ from: null, twin: false, rating: 'R', labels: [] }]);
+  o.ctx.ship.scry = async (p) => ({ scanned: { rating: 'R', labels: [] }, edit: { labels: null, rating: 'R', clear: [], tags: [] } });
+  assert.deepEqual((await would(o.routes, { release: { iid: 'm0000001', rating: 'R', labels: [] } })).body, { profiles: {}, ships: {} });
 });

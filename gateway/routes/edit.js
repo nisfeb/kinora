@@ -104,13 +104,18 @@ export const heldFor = (held, rel) => {
   if (!hit.some((h) => h.from === null)) throw fail(409, 'still-there', 'This limit comes from a title that is still there. Edit that title instead.');
 };
 // The edit that has the same effect for the question who sees more: the fields without what is let go of. It cannot know
-// what the files say as well, so it asks for the most that can open. {} when nothing of the item is held that way.
+// what the files say as well, so a label that is let go of is asked as gone, which is the most that can open. A rating is not
+// like that, since the file may say one of its parts, and then the title stays rated and may open more than unrated does.
+// So when no part of the rating is left it is null: nothing can be told. {} when nothing of the item is held that way.
 export const releaseEdit = (rel, { scanned: sc, edit: e }) => {
   const out = {}, parts = (r) => (r ?? '').split(' / ').filter(Boolean);
   const labels = (sc.labels ?? []).filter((x) => !rel.labels.includes(x));
   if (e.labels == null && labels.length !== (sc.labels ?? []).length) out.labels = labels;
   const left = parts(sc.rating).filter((x) => !parts(rel.rating).includes(x));
-  if (e.rating == null && !e.clear?.includes('rating') && left.length !== parts(sc.rating).length) { if (left.length) out.rating = left.join(' / '); else out.clear = { rating: true }; }
+  if (e.rating == null && !e.clear?.includes('rating') && left.length !== parts(sc.rating).length) {
+    if (!left.length) return null;
+    out.rating = left.join(' / ');
+  }
   return out;
 };
 
@@ -283,6 +288,7 @@ export function edit(ctx) {
       const it = await mine(obj(b.release).iid), rel = parseRelease(obj(b.release));
       heldFor(heldLimits(ctx.db, it.id), rel);
       const sim = releaseEdit(rel, await getItem({ params: { iid: it.id } }));
+      if (!sim) throw fail(502, 'cannot-tell', 'The ship cannot say who this changes, since the file may have a rating of its own.');
       if (!Object.keys(sim).length) return { profiles: {}, ships: {} };
       return wouldShape(await ask([{ edit: { iid: it.id, edit: parseEdit(sim, it) } }]), (await ix()).byRef, self());
     }

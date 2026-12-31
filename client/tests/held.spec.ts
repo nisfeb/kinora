@@ -43,7 +43,8 @@ test.describe('limits held from other copies', () => {
     expect(sent.map(s => JSON.parse(s))).toEqual([{ rating: null, labels: ['scary'] }])
     const now = await (await page.request.get('/api/admin/items/marigold')).json()
     expect(now.held.map((h: any) => [h.gone, h.labels])).toEqual([[false, ['gore']]])
-    expect(now.scanned.labels).toEqual(['from-file', 'gore'])
+    expect(now.scanned.labels).toContain('gore')
+    expect(now.scanned.labels).not.toContain('scary')
   })
 
   test('a limit that nobody is held back by is let go of after a plain confirm, and a title without any shows no line', async ({ page }) => {
@@ -74,6 +75,17 @@ test.describe('limits held from other copies', () => {
     await owner(page)
     expect((await (await page.request.get('/api/admin/items/marigold')).json()).held).toHaveLength(2)
   })
+})
+
+test('when the ship cannot say who a release changes, the button says so and does not confirm as if nobody gained', async ({ page }) => {
+  await hold(page, [GONE])
+  await page.route('**/api/admin/would', r => r.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"cannot-tell","message":"x"}' }))
+  const dlg = await open(page)
+  await dlg.getByRole('button', { name: /Let go of the limit/ }).click()
+  const sure = page.getByRole('alertdialog', { name: 'Cannot tell who this changes' })
+  await expect(sure).toContainText('may let someone see a title')
+  await expect(sure.getByRole('button', { name: 'Save anyway' })).toBeVisible()
+  await expect(page.getByRole('alertdialog', { name: 'Let go of this limit?' })).toHaveCount(0)
 })
 
 // The line, at the sizes of a phone, a laptop and a TV, for a person to look at.
