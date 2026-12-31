@@ -48,7 +48,7 @@ async function sequence(seed, t) {
   };
   const remove = (rel) => { rmSync(join(root, rel)); rmSync(join(root, nfo(rel)), { force: true }); files.delete(rel); };
   const some = () => pick([...files.keys()]);
-  const title = () => (kind === 'movie' && chance(0.3) ? `${pick(NAMES)}|${pick([2001, 2008])}` : `${pick(NAMES.slice(0, 2))}|${pick(['S01E01', 'S01E02', 'S01E03', 'S01E02-E03', 'S01E05-E06'])}`);
+  const title = () => (kind === 'movie' && chance(0.3) ? `${pick(NAMES)}|${pick([2001, 2008])}` : `${pick(NAMES.slice(0, 2))}|${pick(['S01E01', 'S01E02', 'S01E03-E04', 'S01E05-E06'])}`);
 
   // ---- the agent, which keeps an edit when its item goes
   const raw = new Map(), edits = new Map(), view = new Map();
@@ -127,6 +127,7 @@ async function sequence(seed, t) {
     reached.scans++;
     const st = await scanner.scan('l');
     say(`scan ${st.errors}`);
+    if (process.env.LOG) console.log(db.prepare('SELECT f.path, i.iid, p.key FROM file_items i JOIN files f ON f.id = i.file LEFT JOIN pushed p ON p.iid = i.iid').all().map((r) => `    ${r.path.slice(root.length + 1)}: ${r.iid} ${r.key} ${JSON.stringify(view.get(r.iid)?.labels)}`).join('\n'));
     look(first);
   };
 
