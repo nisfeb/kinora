@@ -337,7 +337,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     const inControls = !!t.closest('.controls')
     const inBar = !!t.closest('.controls, .topbar') // the arrows move focus there
     const onButton = t instanceof HTMLButtonElement || t instanceof HTMLAnchorElement
-    switch (mediaKey(e)) {
+    switch (mediaKey(e).length === 1 ? e.key.toLowerCase() : mediaKey(e)) { // with Caps Lock too
       case 'MediaPlayPause': toggle(); return
       case 'MediaPlay': toggle(true); return
       case 'MediaPause': toggle(false); return

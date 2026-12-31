@@ -451,6 +451,13 @@ test('C takes a burned in subtitle away when it puts a text one on', async ({ pa
   expect(bodies[2].sub).toBeNull()
 })
 
+test('the letter keys work with Caps Lock on', async ({ page }) => {
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.keyboard.press('Shift+M')
+  expect(await page.evaluate(() => (window as any).__player.muted)).toBe(true)
+})
+
 test('a title that is gone says so and offers no second try', async ({ page }) => {
   await page.goto(play('~fed:nothere'))
   const box = page.getByRole('alertdialog')
