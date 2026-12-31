@@ -85,7 +85,7 @@ export class OpenSubtitles {
 
   // One request, with redirects followed by hand: each hop is checked before it is made. `secret` says whether
   // the key and token go with it, which is true for the API and never for a file link.
-  async #send(url, { method = 'GET', body, secret, max, sig }) {
+  async #send(url, { method = 'GET', body, secret, max }) {
     let u = url;
     for (let hop = 0; ; hop++) {
       if (!allowed(u) || hop > 3) throw this.#down();
@@ -96,7 +96,7 @@ export class OpenSubtitles {
           method: hop ? 'GET' : method, redirect: 'manual',
           headers: { 'user-agent': UA, accept: secret ? 'application/json' : '*/*', ...(secret && { 'api-key': this.#key, ...(this.#token && { authorization: `Bearer ${this.#token}` }), ...(body && hop === 0 && { 'content-type': 'application/json' }) }) },
           body: hop ? undefined : body,
-          signal: AbortSignal.any([AbortSignal.timeout(20_000), ...(sig ? [sig] : [])]),
+          signal: AbortSignal.timeout(20_000),
         });
       } catch {
         throw this.#down(); // what fetch says can name the address
@@ -149,29 +149,29 @@ export class OpenSubtitles {
     }
   }
 
-  async #api(path, { query, body, sig }) {
+  async #api(path, { query, body }) {
     this.#gate();
     await this.#sign();
     const url = new URL(API + path);
     for (const k of Object.keys(query ?? {}).sort()) url.searchParams.set(k, query[k]);
-    let r = await this.#send(url, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), secret: true, max: 1 << 20, sig });
+    let r = await this.#send(url, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), secret: true, max: 1 << 20 });
     if (r.status === 401 && this.#token) { // the token ended early: one new login, and then a refusal is final
       this.#token = null;
       await this.#sign();
-      r = await this.#send(url, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), secret: true, max: 1 << 20, sig });
+      r = await this.#send(url, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), secret: true, max: 1 << 20 });
     }
     return r;
   }
 
   // [{file, lang, release, hi, downloads}], at most 40, for one language.
-  async search({ query, year, season, episode, type, lang }, sig) {
+  async search({ query, year, season, episode, type, lang }) {
     const l = langOf(lang);
     if (!l || typeof query !== 'string' || !query.trim()) return [];
     const q = { languages: l, query: query.trim().slice(0, 200) };
     if (Number.isInteger(year)) q.year = String(year);
     if (Number.isInteger(season) && Number.isInteger(episode)) { q.season_number = String(season); q.episode_number = String(episode); }
     if (type === 'movie' || type === 'episode') q.type = type;
-    const r = await this.#api('/subtitles', { query: q, sig });
+    const r = await this.#api('/subtitles', { query: q });
     this.#answered(r);
     const j = json(r.body);
     if (r.status !== 200 || !Array.isArray(j?.data)) throw this.#down();
@@ -188,9 +188,9 @@ export class OpenSubtitles {
   }
 
   // Asks for one file. {link, left, until}. The link is checked here, and nobody else needs to see it.
-  async download(file, sig) {
+  async download(file) {
     if (this.#now() < this.#dayUntil) throw this.#dayError();
-    const r = await this.#api('/download', { body: { file_id: file, sub_format: 'srt' }, sig });
+    const r = await this.#api('/download', { body: { file_id: file, sub_format: 'srt' } });
     if (r.status === 406) {
       const at = Date.parse(json(r.body)?.reset_time_utc ?? '');
       this.#dayUntil = at > this.#now() && at < this.#now() + 2 * DAY ? at : this.#now() + DAY;
@@ -213,8 +213,8 @@ export class OpenSubtitles {
   }
 
   // The bytes behind a link from download(), at most MAX_BYTES, with no key or token sent.
-  async file(link, sig) {
-    const r = await this.#send(new URL(link), { secret: false, max: MAX_BYTES, sig });
+  async file(link) {
+    const r = await this.#send(new URL(link), { secret: false, max: MAX_BYTES });
     if (r.status === 429) this.#answered(r);
     if (r.status !== 200) throw this.#down();
     return r.body;
@@ -243,7 +243,7 @@ async function readCapped(r, max) {
     }
   } catch (e) {
     await r.body?.cancel().catch(() => {});
-    throw e instanceof SubsError ? e : new SubsError("provider", "OpenSubtitles did not answer, or the answer cannot be used. Try again in 30 seconds.");
+    throw e instanceof SubsError ? e : new SubsError('provider', 'OpenSubtitles did not answer, or the answer cannot be used. Try again in 30 seconds.');
   }
   return Buffer.concat(parts);
 }

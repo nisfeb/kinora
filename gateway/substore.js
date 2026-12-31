@@ -112,7 +112,7 @@ const PAGES = {
   'windows-1257': 'lt lv et', 'windows-1258': 'vi', 'windows-874': 'th', gb18030: 'zh zh-cn', big5: 'zh-tw zh-hk', shift_jis: 'ja', 'euc-kr': 'ko',
 };
 // Languages that windows-1252 really covers. Any other language that is not in the table has no known page.
-const LATIN = new Set('en fr de es it pt nl sv da no nb nn fi ca eu gl is ga gd cy af sq id ms sw eo la lb fo mt'.split(' '));
+const LATIN = new Set('en fr de es it pt nl sv da no nb nn fi ca eu gl is ga gd cy af sq id ms sw la lb fo'.split(' '));
 const pageOf = (lang) => {
   const l = String(lang ?? '').toLowerCase();
   return Object.entries(PAGES).find(([, v]) => v.split(' ').includes(l))?.[0] ?? Object.entries(PAGES).find(([, v]) => v.split(' ').includes(l.split('-')[0]))?.[0];
