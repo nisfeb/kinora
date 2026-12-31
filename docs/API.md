@@ -216,7 +216,9 @@ Owner powers need both an owner's device and an owner profile. A managed profile
 | `GET /api/folders?ref=` | `[{"fid","name","parent","count","art":[..]}]`, the folders that the profile may see, in name order, with up to four posters. `count` has only visible titles, also those of the folders inside. With `ref`, each row has `has`, true when that title is in the folder and the profile may see the title |
 | `POST /api/folders` `{"name","parent"}`, `PUT\|DELETE /api/folders/<fid>` | Owner only. `POST` answers `{"fid","name","parent"}`. `PUT` keeps what it is not sent. A folder cannot go inside itself, and the tree has at most 8 levels and 1,000 folders. An unknown folder is 404 `missing` |
 | `POST /api/folders/<fid>/items` `{"add","del"}` | Owner only. Cut into pokes of 200. Titles to add must be films, shows, artists or albums that the owner may see, or the whole request is refused with 404 `missing` and nothing is sent. The answer lists them in `refs`, so the rest can be sent again. Any title may be taken out. If a later poke fails the answer is 409 `partial` and says how many went in, which titles are done and which are not, and sending the same request again is safe. A poke that may have gone in without an answer is 409 `unknown`, in a partial answer as "not known" |
-| `GET\|POST\|DELETE /api/subs/<ref>` | **Not built yet: the "Subtitles" lane.** Owner only, for titles of our own ship. `GET ?lang=&version=` searches online, `POST {"lang","file","version"}` downloads one, `DELETE` removes one |
+| `GET /api/subs/<ref>?lang=en&version=0` | Owner only, for a movie or episode of our own ship that the profile can see. Others get 403 `forbidden` before anything is looked at. `{"on","key","lang","have":[{"lang","file"}],"results":[{"file","lang","release","hi","downloads","have"}],"left","daily","problem"?}`. `key` is whether the config has a key, `daily` is `{"until"}` or null. A provider problem is in `problem` and not an error status. With no key or the switch off, `results` is empty |
+| `POST /api/subs/<ref>` `{"lang","file","version"?}` | Downloads one, and answers `{"ok":true,"have":[..],"left"}`. Errors: `no-key`, `subs-off`, `refused`, `busy`, `daily`, `bad-file`, `too-big`, `provider`, `changed` (the file is not the one that was scanned), `missing` |
+| `DELETE /api/subs/<ref>?lang=&file=&version=` | Removes one kept track. `{"ok":true,"have":[..]}` |
 | `GET /api/art/<ref>/<kind>/<tag>?w=` | the image |
 | `POST /api/watched` `{"refs","done"}`, `POST /api/later` `{"ref","on"}` | |
 | `GET /api/lists`, `PUT /api/lists/<id>`, `DELETE /api/lists/<id>` | playlists with Cards. Items that the profile may not see are left out. |
@@ -266,7 +268,7 @@ Changing quality, audio, version or a burned-in subtitle is a new `POST /api/pla
 | `GET /friends`, `POST /friends/<ship>` `{"accept":bool}` | shares that we get |
 | `GET /devices`, `POST /pair` `{"code","name","profiles":[pid]}`, `DELETE /devices/<id>` | |
 | `GET /streams`, `DELETE /streams/<id>` | local and friends' streams |
-| `GET\|PUT /settings` | cache size, encoder, TMDB on or off (never the key itself). Changing that starts a scan |
+| `GET\|PUT /settings` | cache size, encoder, TMDB on or off, and `subs` for subtitles from the internet (never the keys, only `subsKey`, whether one is set). Changing that starts a scan |
 | `GET /status` | ship, agent, `wire` (`ok`, `no-wire`, `no-blob` or null), ffmpeg, encoder, disk and cache use, and `art`, with `missing` and `ended` as in `GET /art/problems` |
 
 ## 6. The gateway's files

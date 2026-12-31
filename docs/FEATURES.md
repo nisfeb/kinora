@@ -287,6 +287,32 @@ Who may do this: owner profiles, on titles of our own ship. A friend sees what i
 - At most 2 MB, and plain text with at least one cue. An archive is refused. Only the numeric file id and a checked language code go into the file name.
 - After refused credentials it stops until the config changes. On 429 it waits as told. When the day's downloads are used up, it says so, with the time they return if the API gives it.
 
+### What was built, and what is only assumed
+
+The gateway side is `gateway/opensubtitles.js` (the only file that knows the provider), `gateway/substore.js` (file names, size and text checks, the friend condition), `gateway/routes/subs.js` and a few lines in `gateway/media/open.js` and `gateway/media/play.js`. The page is `client/src/owner/subs.tsx`, used by the title page and the player's subtitle menu, and a switch in the owner settings. Every test uses a local stand-in. Nothing has ever asked the real provider, so these assumptions are unchecked and are listed at the top of `gateway/opensubtitles.js`:
+
+- A1: the base address is `https://api.opensubtitles.com/api/v1`, and every address it or a file link names is https on `opensubtitles.com` or below it.
+- A2: the headers are `Api-Key`, `User-Agent: Kinora v1` and `Authorization: Bearer <token>` after a login.
+- A3: `POST /login` with `{username, password}` gives `{token}`, valid for at least 20 hours. A 401 or 403 means refused.
+- A4: `GET /subtitles` takes `episode_number`, `languages`, `query`, `season_number`, `type` and `year`, and answers `{data:[{attributes:{language, release, hearing_impaired, download_count, files:[{file_id}]}}]}`.
+- A5: `POST /download` with `{file_id, sub_format:"srt"}` gives `{link, remaining, reset_time_utc}`. A 406 means the day's downloads are used up. The same call without a login works with fewer a day.
+- A6: a 429 means wait for `Retry-After`. A 401 on any call, or a 403 on the login, means the key or login is refused, and nothing more is asked until Kinora restarts. A 403 on another call counts as the provider being down for five minutes.
+- A7: `link` is a plain file, or a redirect to one, reached without credentials.
+
+**A friend on another ship.** Whether a downloaded file may be shown to a friend is not answered. Until it is, only profiles of our own ship get downloaded tracks. The one condition is `SUBS_TO_FRIENDS` in `gateway/substore.js`, and it has a test.
+
+Where this differs from the plan above:
+
+- The track list of a play puts downloaded tracks last, oldest first, and they are marked as SubRip so ffmpeg does not guess the format from the content.
+- The language in a file name is the provider's own code, and the track is titled "Online".
+- `DELETE` takes `lang`, `file` and `version` in the query.
+- A problem of the provider comes in the `GET` answer as `problem`, because the HTTP layer only sends the error text.
+- Subtitles that are already stored are still offered when the switch is off. Nothing new can be searched.
+- The owner profile must also be able to see the title.
+- The hash is never sent. The title page button does not change its look when a language is missing.
+- In the player the entry "Find online…" is in the subtitle menu even with no tracks. Remove has no confirmation.
+- Text that is not UTF-8 is read with the code page of the track's language.
+
 ## 9. Related titles and actor pages
 
 ### Related titles
