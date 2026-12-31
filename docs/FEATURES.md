@@ -353,7 +353,7 @@ Today's score needs genres or people, and an install without a TMDB key and with
 
 ### `desk/lib/kinora-json.hoon`
 
-Encodes and reads the new fields. When `folders` is missing it is read as empty, so an older client that saves limits can only take grants away. A field that is missing in `edit` keeps the stored value, by the rule in section 6, so `%edit` carries the names of the keys that were present.
+Encodes and reads the new fields. When `folders` is missing it is read as empty, so a poke without it can only take grants away. The gateway and `%kinora-web` put the stored ones in when a page leaves the key out. A field that is missing in `edit` keeps the stored value, by the rule in section 6, so `%edit` carries the names of the keys that were present.
 
 ### `gateway/db.js`
 

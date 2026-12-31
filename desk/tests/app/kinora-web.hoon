@@ -75,6 +75,7 @@
     |=  p=path
     ?+  p  ~
       [%gx @ %kinora @ %catalog *]  `!>((j '{"libs":{},"items":[]}'))
+      [%gx @ %kinora @ %shares *]   `!>((j '{"~pel":{"limits":{"folders":["p4x8d2m9q1zt"]}}}'))
       [%gx @ %kinora @ %may *]      `!>((j '{"ok":true}'))
       [%gx @ %kinora @ %watch *]    `!>((j '[]'))
       [%j @ %ryft *]                `!>(`(unit @ud)``0)
@@ -519,6 +520,31 @@
   ;<  ~  bind:m  (ex-equal !>((codes a)) !>(`(list @ud)`~[400]))
   ;<  ~  bind:m  (ex-equal !>((lent (acts a))) !>(0))
   (ex-equal !>((lent (acts b))) !>(1))
+::  a page that does not know folders keeps those that were granted
+::
+++  test-share-keeps-the-folders
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  =/  put
+    |=  [who=@t more=@t]
+    %^  http  &  'PUT'
+    :-  (cat 3 '/apps/kinora/api/admin/shares/' who)
+    (rap 3 '{"limits":{"items":[],"unrated":false,"allow":[],"block":[],"downloads":false' more '},"comet":false}' ~)
+  =/  got
+    |=  caz=(list card)
+    ^-  (list (set @t))
+    %+  murn  (acts caz)
+    |=(a=action:sur ?.(?=(%share -.a) ~ `folders.limits.a))
+  ;<  ~  bind:m  start
+  ;<  a=(list card)  bind:m  (put '~pel' '')
+  ;<  b=(list card)  bind:m  (put '~pel' ',"folders":[]')
+  ;<  c=(list card)  bind:m  (put '~pel' ',"folders":["aaaaaaaaaaa1"]')
+  ;<  d=(list card)  bind:m  (put '~nec' '')
+  ;<  ~  bind:m  (ex-equal !>((got a)) !>(`(list (set @t))`~[(sy ~['p4x8d2m9q1zt'])]))
+  ;<  ~  bind:m  (ex-equal !>((got b)) !>(`(list (set @t))`~[~]))
+  ;<  ~  bind:m  (ex-equal !>((got c)) !>(`(list (set @t))`~[(sy ~['aaaaaaaaaaa1'])]))
+  (ex-equal !>((got d)) !>(`(list (set @t))`~[~]))
 ::  F52: a stranger cannot hold a subscription on our responses
 ::
 ++  test-watch-stranger

@@ -499,9 +499,14 @@
       [%'PUT' %admin %shares @ ~]
     ?:  &(=(%pawn (clan:title (ship-of:dj i.t.t.way.x))) !(yes:web (get:web body 'comet')))
       (no id 400 'bad-request' 'That ship is a comet. Allow sharing with a comet first.')
+    ::  a page that does not know folders must not take them away unsaid
+    =/  lim=json  (get:web body 'limits')
+    =?  lim  &(?=([%o *] lim) !(~(has by p.lim) 'folders'))
+      =/  old=json  (get:web (get:web (scry /shares) i.t.t.way.x) 'limits')
+      [%o (~(put by p.lim) 'folders' (get:web old 'folders'))]
     =.  hc  listen
     %+  poke  /act/[id]
-    :^  %share  (ship-of:dj i.t.t.way.x)  (limits:dj (get:web body 'limits'))
+    :^  %share  (ship-of:dj i.t.t.way.x)  (limits:dj lim)
     (yes:web (get:web body 'comet'))
   ::
       [%'DELETE' %admin %shares @ ~]
