@@ -1,6 +1,6 @@
 # Third-party notices
 
-These files are not under the PolyForm licence of this repository. They keep the MIT licence of the projects they come from.
+These files are not under the PolyForm licence of this repository. They keep the licence of the projects they come from, which is MIT except for the fonts.
 
 ## urbit/urbit
 
@@ -62,3 +62,7 @@ SOFTWARE.
 ## hoon-test-kit
 
 Everything in `scripts/hoon-test-kit/`. Its licence is in that folder.
+
+## Fonts
+
+Space Grotesk and IBM Plex Mono, in `site/fonts/` and `client/src/fonts/`, are under the SIL Open Font License 1.1. The licence texts are in `site/fonts/` and `client/public/fonts/`, so they travel with the website and with both builds of the client.

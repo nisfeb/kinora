@@ -17,6 +17,8 @@ const LEAD = /^(?!(?:19|20)\d\d)(?!(?:1080|1440|2160|4320)(?!\d))(\d{1,4})(?=[ .
 const DASH = /[ ._]-[ ._]+(?!(?:19|20)\d\d)(?!(?:1080|1440|2160|4320)(?!\d))(\d{1,4})(?:v\d)?(?=$|[ ._]*[\[(]|[ ._]+-[ ._])/; // "[Group] Show - 01 [1080p]"
 const EP = /(?:^|[ ._-])(?:e|ep|episode)[ ._-]?(\d{1,4})(?=[ ._-]|$)/i;
 
+const EP_LOOSE = /[ ._-](?:e|ep|episode)[ ._-]{0,2}(\d{1,3})(?=[ ._-]|$)/i; // "Show (1995) - Title - Ep. 28"
+
 const SYSTEM = /^(?:@eadir|#recycle|\$recycle\.bin|lost\+found)$/i;
 const DISC = /^(?:cd|disc|disk)[ ._-]*(\d{1,3})(?![a-z0-9])/i;
 const TRACK = /^(?:(\d{1,2})-)?(\d{1,3})(?=[ ._-]|$)[ ._-]*/;
@@ -62,6 +64,9 @@ export function titleYear(s, episode = false) {
   return { title, year };
 }
 
+// "Show (1995) - Title" without the year, when text follows it.
+const noYear = (s) => s.replace(/(?<=\S)[\s._-]+(?:\((?:19|20)\d\d\)|\[(?:19|20)\d\d\]|(?:19|20)\d\d)(?=[\s._-]+(?!\d{3,4}[pi])[^\s._-])/, '');
+
 function expand(first, rest) {
   const eps = [+first];
   for (const c of rest.matchAll(/(-?)(?:s\d+(?=e)|\d+x)?e?(\d+)/gi)) {
@@ -82,6 +87,21 @@ function sameFilm(file, folder) {
 
 // The title that the name of a film file gives by itself, without its part number.
 export const fileTitle = (path) => titleYear(path.split('/').pop().replace(EXT, '')).title.toLowerCase().replace(PART, '');
+
+// The same title in another spelling: "Howls Moving Castle" for "Howl's Moving Castle", or without "The".
+export const looseTitle = (s) => {
+  const t = s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f'’]/g, '').replace(/&/g, ' and ').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim(); // kana voicing and vowel signs tell titles apart
+  return t.replace(/^(?:the|an?) (?=.)/, '') || s.toLowerCase();
+};
+
+// "The Expanse - Complete Season 2 S02" is a folder with a part of "The Expanse".
+export const showTitle = (s) => s.replace(/(?<=\S)[\s\-–:,(]+(?:(?:the )?complete\b.*|(?:seasons?|series) \d.*|s\d{1,2}(?:\b.*)?)$/i, '');
+
+// The clip that a release group puts beside its film: "Film.2014.1080p-GRP/GRP.mp4". The caller looks at its length.
+export function isPromo(dir, base) {
+  const group = /[-[]([a-z0-9]+)\]?$/i.exec(dir)?.[1].toLowerCase();
+  return !!group && QUALITY.test(dir) && base.toLowerCase().replace(/\.(?:com|org|net|to)$/, '') === group;
+}
 
 // relPath uses "/" and is relative to the library folder. Returns null for
 // extras and samples. kind is the library's: "movie" or "show".
@@ -110,6 +130,7 @@ export function parseName(relPath, kind, many = false) {
   let aired = '';
   let at = -1;
   let len = 0;
+  let between = ''; // a title that stands before the number
   let m;
   if ((m = SXE.exec(base))) {
     season = +m[1];
@@ -132,6 +153,15 @@ export function parseName(relPath, kind, many = false) {
       season ??= +(s ?? 1);
       eps = [+m[1]];
     }
+  } else if (season === null && top && !PART.test(base) && (m = EP_LOOSE.exec(base))) { // two parts are not two copies
+    // Only when the file starts with the show and its year, or with just the show, since "Making Of Episode 1" is no episode.
+    const own = titleYear(base.slice(0, m.index));
+    if (looseTitle(own.title) === looseTitle(titleYear(top).title)) {
+      season = 1;
+      eps = [+m[1]];
+      between = base.slice(own.title.length, m.index).replace(/^[\s\-–._]*(?:[(\[]?(?:19|20)\d\d[)\]]?)?[\s\-–._]*/, '');
+      if (QUALITY.exec(between)?.index === 0) between = '';
+    }
   }
   if (m && (eps.length || aired)) {
     at = m.index;
@@ -142,8 +172,10 @@ export function parseName(relPath, kind, many = false) {
   }
   const show = top ? titleYear(top) : titleYear(at > 0 ? base.slice(0, at) : at === 0 ? "" : base);
   const rest = at >= 0 ? base.slice(at + len).replace(/^\s*\(([^)]*)\)/, (all, q) => (QUALITY.test(q) ? '' : all)).replace(/^[\s\-–._]+/, '') : base;
-  const title = at >= 0 && QUALITY.exec(rest)?.index === 0 ? '' : titleYear(rest, true).title; // "S01E02 720p" has no title
-  return { type: 'episode', show: show.title || 'Unknown', year: show.year, top, season, eps, aired, title };
+  // "S01E02 720p" has no title. Without a number the title is all that tells files apart, so the text after a year stays.
+  const title = at >= 0 && QUALITY.exec(rest)?.index === 0 ? titleYear(between).title : titleYear(between || (at < 0 ? noYear(rest) : rest), true).title;
+  const named = at > 0 ? showTitle(titleYear(base.slice(0, at)).title) : ''; // the show that the file itself names
+  return { type: 'episode', named, show: show.title || 'Unknown', year: show.year, top, season, eps, aired, title };
 }
 
 // "Artist/Album (Year)/CD1/03 - Title" gives the artist, album, year, disc, track and title that the path says.

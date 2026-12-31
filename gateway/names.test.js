@@ -187,3 +187,14 @@ test('shows: a resolution is not an episode number', () => {
     assert.ok(!p(n, 'show').eps.some((e) => e >= 1000), n);
   }
 });
+
+test('episodes: loose files that only differ after the year or in their number stay apart', () => {
+  const ep = (rel) => { const e = p(rel, 'show'); return [e.season, e.eps, e.title]; };
+  assert.deepEqual(ep('Bear Cub/Bear Cub (1995) - Snow Day _ Duck - Ep. 28-TLid.mkv'), [1, [28], 'Snow Day Duck']);
+  assert.deepEqual(ep('Harbor/Harbor [1995] 720p E02 BRRip H264 AC3 - GRP.mp4'), [1, [2], '']);
+  assert.deepEqual(ep('Cook Off/Cook Off 1994 Episode 36 Tuna Battle.mkv'), [1, [36], 'Tuna Battle']);
+  assert.deepEqual(ep('Cook Off/Mr Cook 1995 Final Part 2.mkv'), [0, [], 'Mr Cook Final Part 2']);
+  // not the show's own number, and parts of one episode are not copies
+  assert.deepEqual(ep('Harbor/Making Of Episode 1.mkv').slice(0, 2), [0, []]);
+  assert.deepEqual(ep('Harbor/Harbor - Episode 01 - Part 1.mp4'), [0, [], 'Harbor - Episode 01 - Part 1']);
+});

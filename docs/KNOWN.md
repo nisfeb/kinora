@@ -38,6 +38,8 @@
 - A gateway that is killed leaves its old channel on the ship. The ship drops it after 50 unread events or 12 hours. While the gateway stays down, friends wait 15 seconds for "offline" instead of hearing it at once.
 - A share is cut at 32 MiB as the ship stores it, which is about 40,000 films with full descriptions. The owner is told about the limit of 50,000 titles, but not about this one. Measured on 2026-12-29: the ship hands over a catalog of 50,000 films in 5.1 s, and the gateway waits 15 s.
 - A film in parts (cd1, cd2) is one film with two versions. Its parts do not play one after the other.
+- Copies whose names differ a little become one title: one of them has no year, an apostrophe or "The" is missing, or a show has a folder for each season. Running times must agree, so a remake stays apart. Two different films with one name and nearly one length can still become one when only one of them has its year. A copy with another title ("Se7en" and "Seven", or a title in another language) stays a title of its own. The gateway does this, and `%kinora-web` does not.
+- When two titles become one, the history, edits, shares and blocks of the title that goes away do not move to the one that stays.
 - Films without a year that share a folder such as `Saga (1999)` are told apart by title. A copy whose name says nothing about the film becomes a film of its own there. Files in a folder called `Trailers`, `Extras` or `Other` are never films.
 - Encoding on a graphics card (NVENC and VAAPI) is untested. Everything was tested with libx264.
 - Rooms: several invited ships that take turns can still hold a room for longer than 15 s, since the allowance is per ship. The starter can end the room.

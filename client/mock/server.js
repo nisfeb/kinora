@@ -25,7 +25,7 @@ const MEDIA = path.join(here, 'media')
 const MUSIC = path.join(here, 'music') // made by make-media.sh
 const CODE = 'lidlut-tabwed-pillex-ridrup'
 const PIN = '1234'
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 const CLIP = 40000
 const NO_LIMITS = { libs: [], items: [], age: null, unrated: false, allow: [], block: [], downloads: false, height: null, streams: null, until: null }
 

@@ -63,6 +63,9 @@
   |=  c=card
   ?.  ?=([%pass * %agent * %poke %kinora-action *] c)  ~
   `!<(action:sur q.cage.task.q.c)
+::  a font whose last two bytes are zero
+::
+++  font  `octs`[4 0x7877]
 ++  start
   =/  m  (mare ,~)
   ^-  form:m
@@ -75,6 +78,8 @@
       [%gx @ %kinora @ %may *]      `!>((j '{"ok":true}'))
       [%gx @ %kinora @ %watch *]    `!>((j '[]'))
       [%j @ %ryft *]                `!>(`(unit @ud)``0)
+      [%cu @ @ @ %web %a %woff2 ~]  `!>(&)
+      [%cx @ @ @ %web %a %woff2 ~]  `!>(font)
     ==
   ;<  caz=(list card)  bind:m  (do-init %kinora-web agent)
   (pure:m ~)
@@ -300,6 +305,20 @@
     (http & 'POST' '/apps/kinora/api/admin/libraries' '{"name":"Other","kind":"movie","paths":["/mm"]}')
   %+  ex-equal  !>([(codes a) (codes c) (codes e)])
   !>(`[(list @ud) (list @ud) (list @ud)]`[~[409] ~[409] ~])
+::  a font is sent with the zero bytes at its end
+::
+++  test-font
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  a=(list card)  bind:m  (http & 'GET' '/apps/kinora/a.woff2' '')
+  =/  sent=(list (unit octs))
+    %+  murn  a
+    |=  c=card
+    ?.  ?=([%give %fact * %http-response-data *] c)  ~
+    `!<((unit octs) q.cage.p.c)
+  (ex-equal !>(sent) !>(`(list (unit octs))`~[`font]))
 ++  test-scan
   (eval-mare scanned)
 ::  Iris drops a request on a wire that is in use, so each has its own

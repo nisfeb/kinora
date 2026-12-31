@@ -290,6 +290,7 @@
       %js    `'text/javascript; charset=utf-8'
       %css   `'text/css; charset=utf-8'
       %svg   `'image/svg+xml'
+      %woff2  `'font/woff2'
     ==
   =/  full=path
     (weld /(scot %p our.bowl)/[q.byk.bowl]/(scot %da now.bowl)/web (snoc file kind))
@@ -303,7 +304,8 @@
         :-  'content-security-policy'
         'default-src \'self\'; img-src \'self\' data: blob:; media-src \'self\' blob:; worker-src \'self\' blob:; style-src \'self\' \'unsafe-inline\'; object-src \'none\'; base-uri \'none\'; frame-ancestors \'none\''
     ==
-    `(as-octs:mimes:html .^(@t %cx full))
+    ::  a font may end in zero bytes, which a cord would lose
+    `?:(=(%woff2 kind) .^(octs %cx full) (as-octs:mimes:html .^(@t %cx full)))
   ==
 ::
 ++  api

@@ -4,7 +4,12 @@ import { api, ApiError, Me } from './api'
 import { focusFirst, isBack } from './focus'
 import { Avatar, Icon, toast } from './ui'
 
-export const Brand = () => <span class="brand">kinora<i>.</i></span>
+// The projector, as in public/icon.svg but without its tile: the page is as dark.
+export const Brand = () => (
+  <span class="brand"><svg viewBox="12 11 40 42" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M19 32L40 20.5V43.5Z" fill="currentColor" fill-opacity=".16" stroke="none" /><path d="M19 32L39.5 20.8M19 32L39.5 43.2M46.5 17V47" /><circle cx="19" cy="32" r="4.4" fill="currentColor" stroke="none" />
+  </svg>Kinora</span>
+)
 
 const NOTICE: Record<string, [string, string]> = {
   'ship-down': ['The ship is not answering', 'Kinora cannot reach its Urbit ship. It may still be starting up. Try again in a minute.'],

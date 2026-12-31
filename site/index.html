@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ffffff">
+<title>Kinora · Your films, your server, your friends</title>
+<meta name="description" content="A media server for your own films, shows and music. Watch in a browser and share a library straight with a friend, with no company in the middle.">
+<link rel="canonical" href="https://kinora.nisfeb.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://kinora.nisfeb.com/">
+<meta property="og:title" content="Kinora: home cinema without the middleman">
+<meta property="og:description" content="A media server for your own films, shows and music. Share a library straight with a friend, with no company in the middle.">
+<meta property="og:image" content="https://kinora.nisfeb.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <nav class="container nav" aria-label="Main">
+    <a class="brand" href="#main"><img src="icon.svg" alt="" width="30" height="30">Kinora</a>
+    <div class="nav-links">
+      <a class="hide-sm" href="#features">Features</a>
+      <a class="hide-sm" href="#sharing">Sharing</a>
+      <a class="hide-sm" href="#faq">FAQ</a>
+      <a class="hide-sm" href="https://github.com/nisfeb/kinora">Source</a>
+      <a class="nav-cta" href="#install">Get Kinora</a>
+    </div>
+  </nav>
+</header>
+
+<main id="main">
+  <div class="hero">
+    <div class="container">
+      <div class="hero-intro">
+        <span class="pill"><i></i>Early release</span>
+        <h1>Home cinema, <span class="glow">without the middleman.</span></h1>
+        <p class="lead">Kinora plays the films, shows and music on your own disk, in a browser at home. Share a library with a friend, and the video goes from your server to theirs.</p>
+        <div class="cta">
+          <a class="btn dark" href="#install">Get Kinora</a>
+          <a class="btn" href="#sharing">How sharing works</a>
+        </div>
+      </div>
+
+      <div class="show">
+        <fieldset class="tabs">
+          <legend class="sr">App previews</legend>
+          <label><input type="radio" name="t" value="home" checked>Home</label>
+          <label><input type="radio" name="t" value="film">Film</label>
+          <label><input type="radio" name="t" value="music">Music</label>
+          <label><input type="radio" name="t" value="together">Together</label>
+          <label><input type="radio" name="t" value="sharing">Sharing</label>
+        </fieldset>
+        <div class="stage">
+          <div class="window">
+            <div class="bar" aria-hidden="true"><b></b><b></b><b></b><span>Kinora</span></div>
+            <img data-p="home" src="img/home.webp" width="1440" height="900" alt="Kinora's home page: a featured film with a Resume button, and a row of films to continue watching">
+            <img data-p="film" src="img/film.webp" width="1440" height="900" alt="A film's page with its poster, description, cast, and buttons to resume or watch together" loading="lazy">
+            <img data-p="music" src="img/music.webp" width="1440" height="900" alt="An album's track list, with the player bar at the foot of the page" loading="lazy">
+            <img data-p="together" src="img/together.webp" width="1440" height="900" alt="The Watch together dialog, with friends to invite and a choice of who can pause and seek" loading="lazy">
+            <img data-p="sharing" src="img/sharing.webp" width="1440" height="900" alt="The sharing page: libraries shared with friends, their limits, and an invitation to accept" loading="lazy">
+          </div>
+          <div class="phone"><img src="img/phone.webp" alt="Kinora's home page on a phone"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="container">
+      <div class="head">
+        <p class="eyebrow">Features</p>
+        <h2>Everything for the living room</h2>
+        <p>Point Kinora at the folders you already have. It reads them, and never writes to them.</p>
+      </div>
+      <div class="grid four">
+        <div class="card"><h3>Films and shows</h3><p>Posters, subtitles, chapters and the next episode. Skip the intro when the file marks it.</p></div>
+        <div class="card"><h3>Music</h3><p>Artists, albums and playlists, with a queue that keeps playing while you look around.</p></div>
+        <div class="card"><h3>Plays your files</h3><p>If the browser can't play a file, Kinora converts it while you watch.</p></div>
+        <div class="card"><h3>Every room</h3><p>Computer, phone or TV browser. Pair a device with a six-character code.</p></div>
+      </div>
+      <div class="card wide">
+        <div>
+          <p class="eyebrow">Household</p>
+          <h3>A profile for everyone</h3>
+          <p>Each person has their own history and their own place in the film. You decide what each profile can see.</p>
+        </div>
+        <div class="points">
+          <div><strong>Limits that fit</strong><span>By age rating, library or label, with a PIN.</span></div>
+          <div><strong>Safe to hand over</strong><span>A paired tablet can never open the owner's settings.</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="sharing" class="alt">
+    <div class="container split">
+      <div>
+        <p class="eyebrow">Sharing</p>
+        <h2>From your server to theirs</h2>
+        <p class="sub">Kinora runs on Urbit, where everyone has a personal server, called a ship, with a permanent name. You share with that name. There is no Kinora account to make.</p>
+        <div class="stack">
+          <div><strong>You set the terms</strong><span>Rating, picture size, number of streams, downloads and an end date.</span></div>
+          <div><strong>You can stop at any time</strong><span>End a share, and what is playing stops within half a minute.</span></div>
+          <div><strong>Watch together</strong><span>One film on every screen, with one pause button for everybody.</span></div>
+        </div>
+      </div>
+      <figure class="panel">
+        <figcaption><i></i>One film, two homes</figcaption>
+        <svg viewBox="0 0 480 190" role="img" aria-label="A beam of light runs from your ship, which holds the films, to your friend's screen">
+          <defs><linearGradient id="beam"><stop stop-color="#f0a35a" stop-opacity=".6"/><stop offset="1" stop-color="#f0a35a" stop-opacity=".1"/></linearGradient></defs>
+          <path d="M126 95L338 18V172Z" fill="url(#beam)"/>
+          <path d="M126 95L338 18M126 95L338 172" fill="none" stroke="#d97706" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 9"/>
+          <circle cx="120" cy="95" r="27" fill="#09090b"/><circle cx="120" cy="95" r="9" fill="#f0a35a"/>
+          <path d="M360 8V182" stroke="#09090b" stroke-width="9" stroke-linecap="round"/>
+        </svg>
+        <div class="ends"><div><strong>Your ship</strong><span>films on your disk</span></div><div><strong>Your friend's ship</strong><span>plays in their browser</span></div></div>
+        <p>Sharing between ships needs the blob version of Vere, Urbit's runtime, on both sides. It is a public draft and not yet in a release.</p>
+      </figure>
+    </div>
+  </section>
+
+  <section id="compare">
+    <div class="container">
+      <div class="head">
+        <p class="eyebrow">Compared</p>
+        <h2>Who holds the guest list?</h2>
+        <p>Plex and Jellyfin are good software with years behind them. The difference is what happens when a friend wants to watch.</p>
+      </div>
+      <div class="grid three">
+        <div class="card edge"><h3>Plex</h3><p>Your friend signs in with a Plex account, and Plex's service connects them to your server.</p></div>
+        <div class="card edge"><h3>Jellyfin</h3><p>No company is involved. You make your friend an account on your server and open that server to them.</p></div>
+        <div class="card edge on"><h3>Kinora</h3><p>Your friend uses the server they already have. Your library appears in their Kinora, next to their own.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="install" class="alt">
+    <div class="container">
+      <div class="box">
+        <div class="box-head">
+          <div><p class="eyebrow">Get Kinora</p><h2>Set it up beside your ship</h2>
+          <p class="sub">For now this takes some comfort with a terminal.</p></div>
+          <a class="btn" href="https://github.com/nisfeb/kinora#install">Full guide</a>
+        </div>
+        <div class="grid two">
+          <div class="inset">
+            <p class="eyebrow">You need</p>
+            <ul>
+              <li>An Urbit ship. A planet is best, and a comet or moon works too.</li>
+              <li>A Linux computer beside it, with Node 26 or newer and ffmpeg.</li>
+              <li>Up to 20 GiB for prepared video. You can change that.</li>
+            </ul>
+          </div>
+          <div class="inset">
+            <p class="eyebrow">Start here</p>
+            <pre tabindex="0" aria-label="First commands"><code>git clone https://github.com/nisfeb/kinora.git ~/kinora
+cd ~/kinora/client
+npm ci &amp;&amp; npm run build</code></pre>
+            <p>The guide then covers the ship's side, a short config file and signing in.</p>
+          </div>
+        </div>
+        <p class="note">An ordinary Vere is enough for your own household. Pick the blob Vere when you want to share between ships. You can change to it later, and your library stays.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="container narrow">
+      <div class="head"><p class="eyebrow">FAQ</p><h2>Common questions</h2></div>
+      <details open><summary>Is it ready to replace Plex or Jellyfin?</summary><p>Not yet for everyone. Kinora is new. It has been tested with generated clips in Chromium, and sharing has been tested between two ships on one machine. Large real collections, Safari, Firefox, real TVs and sharing over the open internet are still to be proven. The <a href="https://github.com/nisfeb/kinora/blob/main/docs/KNOWN.md">list of known problems</a> is public.</p></details>
+      <details><summary>Do my films go into the ship?</summary><p>No. Your files stay where they are, and Kinora only reads them. The ship holds titles, profiles, shares and history.</p></details>
+      <details><summary>Does my friend need a ship?</summary><p>To have your library in their own Kinora, yes. Otherwise you can make them a profile on your Kinora and pair their device. They then need a way to reach it, such as a VPN into your home.</p></details>
+      <details><summary>What does it send to other companies?</summary><p>Nothing by default. If you add your own key for The Movie Database and switch the lookup on, Kinora asks it for posters and descriptions.</p></details>
+      <details><summary>What does it cost?</summary><p>Nothing, for noncommercial use. The source is public under the PolyForm Noncommercial license.</p></details>
+      <details><summary>Where does the name come from?</summary><p>The Kinora was a film viewer for the home, invented by the Lumière brothers in the 1890s. You turned a reel of photographs past a lens and the picture moved.</p></details>
+    </div>
+  </section>
+</main>
+
+<footer><div class="container">
+  <a class="brand" href="#main"><img src="icon.svg" alt="" width="24" height="24">Kinora</a>
+  <div class="nav-links"><a href="https://github.com/nisfeb/kinora">Source</a><a href="https://github.com/nisfeb/kinora/issues">Issues</a><a href="https://nisfeb.com">More from nisfeb</a></div>
+</div></footer>
+</body>
+</html>
