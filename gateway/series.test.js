@@ -612,7 +612,9 @@ test('a copy that was a film keeps its id beside an episode that was always one'
   assert.deepEqual(s.items.get(b).labels, ['gore']);
 });
 
-test('the ids of a series stay when an earlier season brings another year, and when it goes', async (t) => {
+// ponytail: a series that began with both seasons gets new ids when the earlier one goes. Its year is then another one,
+// and nothing tells it from another series of that name.
+test('the ids of a series stay when an earlier season comes with another year and goes again', async (t) => {
   const s = setup(t), first = 'Lodgers/Lodgers 1984/Lodgers S01E01.avi', all = () => ['show', 'season', 'episode'].map((k) => s.of(k).filter((i) => k !== 'season' || i.index === 2).filter((i) => k !== 'episode' || s.items.get(i.parent).index === 2).map((i) => i.id));
   s.put('Lodgers/Lodgers 1985/Lodgers S02E01.avi');
   await twice(s);
@@ -640,4 +642,17 @@ test('a film that comes later takes neither the id nor the limits of the episode
   s.edit(m.id, { rating: 'R' });
   await twice(s);
   assert.deepEqual([s.items.get(id).rating, s.of('movie').map((i) => i.id), gone(s)], [null, [m.id], []]);
+});
+
+test('a new episode that sorts before the one with the id of their film has the limits of that film', async (t) => {
+  const s = setup(t), id = film('lodgers', 1984);
+  s.sent(id);
+  s.edit(id, { labels: ['gore'] });
+  for (const n of [2, 3]) s.put(`Lodgers (1984)/Lodgers - S01E0${n}.avi`); // all have the name of the folder
+  await twice(s);
+  s.put('Lodgers (1984)/Lodgers - S01E01.avi');
+  await twice(s);
+  assert.equal(s.ep(2).id, id);
+  assert.deepEqual([s.ep(1).labels, s.ep(3).labels, s.of('show')[0].labels], [['gore'], ['gore'], ['gore']]);
+  assert.deepEqual(gone(s), []);
 });

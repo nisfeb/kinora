@@ -119,6 +119,8 @@ function seriesKeys(lid, known, named) {
   for (const [key, id] of idsOf(lid, known, named.filter((f) => !series.has(f)).map((f) => f.p.keys))) claimed.set(key, key).set(id, key);
   const took = new Map(); // key of an episode: the id that it keeps from its film
   const eps = [...series].map(([f, e]) => ({ f, e, k: keysOf(e), film: f.p.keys, was: sent(f.p.keys) }));
+  // an id stays with the episode that has it, so a file that sorts before that one is a version of it (see like)
+  for (const { k } of eps) if (sent(k.whole)) claimed.set(sent(k.whole), k.whole[0]);
   // those that were sent as films first, so that a new copy does not take the place of one
   for (const { f, e, k, film, was } of eps.sort((a, b) => !a.was - !b.was)) {
     const key = k.whole[0];
