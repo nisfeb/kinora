@@ -107,9 +107,9 @@ function episodeKeys(p, base, names) {
   };
 }
 
-// the key of an episode without the year of its show, which changes when an earlier season comes or goes
+// the key of an episode without the year of its show and the like, which change when other files of it come or go
 const ANY_YEAR = /^(e\|.*\|)(\d*)(\|\d+\|e[\d-]+)$/;
-const anyYear = (key) => key.replace(ANY_YEAR, '$1$3');
+const anyYear = (key) => key.replace(ANY_YEAR, (_, show, year, rest) => `e|${looseTitle(show.slice(2, -1))}|${rest}`);
 
 // a file with several episodes that is one item has a key of its own
 const wholeOf = (e, epKeys) => (e.eps.length > 1 ? epKeys[0].map((x) => `${x}-${e.eps.at(-1)}`) : epKeys[0]);
@@ -149,7 +149,8 @@ function seriesKeys(lid, known, named, had) {
   };
   const series = episodesIn(named, (e, f) => {
     const k = keysOf(f, e);
-    return !!(sent(k.epKeys[0]) ?? sent(k.whole));
+    const id = sent(k.epKeys[0]) ?? sent(k.whole);
+    return id && (known.get(id) ?? true);
   });
   if (!series.size) return;
   // what no other item may use: the keys and ids of the films, then those of the episodes that were films
@@ -937,9 +938,9 @@ export class Scanner extends EventEmitter {
       else Object.assign(p, episodeKeys(p, f.base, [{ show: p.show, year: one?.plain ? null : p.year }, ...(one ? [{ show: one.title, year: one.year }] : []), p.own, ...(p.wasShow ? [p.wasShow] : [])]));
     }
     let ever = known, bar, eps = {};
+    const had = new Map(); // of a film library: the items of each file at the last scan
     if (kind === 'movie') {
       for (const f of named) add(films, f.dir, f.p.keys[0]);
-      const had = new Map();
       for (const l of this.#db.prepare('SELECT file, iid FROM file_items JOIN files ON id = file WHERE lid = ?').all(lid)) (had.get(l.file) ?? had.set(l.file, []).get(l.file)).push(l.iid);
       eps = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`was.${lid}`)?.value ?? '{}');
       ever = new Map([...Object.entries(eps), ...known]); // an episode that comes back has its id again, and the limits on it
@@ -1003,12 +1004,21 @@ export class Scanner extends EventEmitter {
         for (const from of [...over, wasOf(keys)]) if (from) add(keys, from);
       }
     }
+    for (const { p } of named) if (p.near) for (const keys of p.epKeys) {
+      const id = ids.get(keys[0]);
+      if (!known.has(id)) for (const o of p.near) for (const x of had.get(o.id) ?? []) {
+        // what hides that episode, and for the others of that show what hides them all
+        const like = o.p.season === p.season && o.p.eps.some((n) => p.eps.includes(n)) ? [x] : [];
+        for (let i = now(now(x)?.parent); i; i = now(i.parent)) if (i.kind === 'show' || o.p.season === p.season) like.push(i.id);
+        for (const from of like) (likes[id] ??= []).push({ from, rating: null, labels: [], near: true });
+      }
+    }
     const likeOf = (r) => {
-      const got = new Map((likes[r.iid] ?? []).map((l) => (known.has(l.from) ? [l.from, l] : [`${l.rating} ${l.labels}`, { ...l, from: null }])));
+      const got = new Map((likes[r.iid] ?? []).map((l) => (known.has(l.from) ? [l.from, l] : [`${l.rating} ${l.labels} ${l.near}`, { ...l, from: null }])));
       for (const { p } of r.files) if (p.like && p.like !== r.iid && !got.has(p.like)) got.set(p.like, { from: p.like, rating: null, labels: [] });
       return (likes[r.iid] = [...got.values()].map((l) => {
         const i = l.from && now(l.from);
-        return i ? { from: l.from, rating: i.rating ?? null, labels: i.labels ?? [] } : l;
+        return i ? { ...l, rating: i.rating ?? null, labels: i.labels ?? [] } : l;
       }));
     };
     // what TMDB said about a film or show before, and a note to ask when it said nothing yet
@@ -1074,7 +1084,12 @@ export class Scanner extends EventEmitter {
         r.height = Math.max(r.height ?? 0, Number(f.info.video?.height) || 0);
         r.added = Math.min(r.added, Math.max(0, f.seen ?? f.mtime));
       }
-      if (r.kind === 'episode') nfos.push(...(kind === 'movie' ? likeOf(r) : likes[r.iid] ?? []));
+      if (r.kind === 'episode') {
+        const like = kind === 'movie' ? likeOf(r) : likes[r.iid] ?? [];
+        // a show that is only maybe the same gives no rating to an episode without one, since more people could see it then
+        const rated = [...nfos, ...like.filter((l) => !l.near)].some((n) => n?.rating);
+        nfos.push(...like.map((l) => (l.near && !rated ? { ...l, rating: null } : l)));
+      }
       r.added = since(r.iid, r.added);
       const nfo = strictest(nfos);
       const f0 = r.files[0];

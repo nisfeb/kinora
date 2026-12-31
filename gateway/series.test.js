@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ageOf } from './ages.js';
 import { Scanner } from './scan.js';
+import { episodesIn } from './series.js';
 import { testDb } from './testdb.js';
 import { until } from './testing/fake-ship.js';
 
@@ -45,7 +46,7 @@ function setup(t) {
     remove: (rel) => rmSync(join(dir, rel)),
     lock: (rel, mode) => chmodSync(join(dir, rel), mode),
     scanner: (over) => new Scanner({
-      db, soon: 20, ...over, keyframes: async () => [0],
+      db, soon: 20, keyframes: async () => [0],
       probe: async () => ({ container: 'avi', duration: 90000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 640, height: 480 }, audio: [], subs: [], chapters: [] }),
       have: () => (s.up && s.blink-- !== 1 ? (iid) => items.get(iid) ?? null : null),
       push: async (a) => {
@@ -54,6 +55,7 @@ function setup(t) {
         a.set?.forEach((i) => (raw.set(i.id, i), show(i.id)));
         a.del?.forEach((i) => (raw.delete(i), show(i)));
       },
+      ...over,
     }),
     async scan(errors = 0, scanner = s.scanner()) {
       const st = await scanner.scan('l');
@@ -673,6 +675,101 @@ test('a series that began with two seasons of a year each keeps its ids when the
   await twice(s);
   assert.deepEqual([...s.of('show'), ...s.of('season'), ...s.of('episode')].map((i) => i.id), was);
   assert.equal(s.of('show')[0].year, 1985);
+});
+
+test('a later copy of an episode without the year or with an article is the same item, with its limits', async (t) => {
+  for (const copy of ['New/Lodgers S01E01.avi', 'New/The Lodgers (2008) S01E01.avi']) {
+    const s = setup(t), first = 'Lodgers (2008) - S01E01.mkv';
+    s.put(first);
+    await twice(s);
+    const [id] = at(s, first);
+    s.edit(id, { labels: ['adult'] });
+    s.put(copy);
+    await twice(s);
+    assert.deepEqual([at(s, first), at(s, copy), s.of('show').length], [[id], [id], 1], copy);
+    s.remove(first); // the copy keeps the item under its own name
+    await twice(s);
+    assert.deepEqual([at(s, copy), s.items.get(id).labels, gone(s)], [[id], ['adult'], []], copy);
+    s.put(first);
+    await twice(s);
+    assert.deepEqual([at(s, first), at(s, copy), gone(s)], [[id], [id], []], copy);
+  }
+});
+
+test('two shows of one name that the agent has stay two when a third goes', async (t) => {
+  const s = setup(t), rel = 'New/Lodgers S01E01.avi';
+  s.put(rel);
+  for (const y of [1984, 2004]) s.put(`Lodgers (${y})/Lodgers (${y}) S01E01.avi`);
+  await twice(s);
+  const was = at(s, rel);
+  assert.equal(s.of('show').length, 3);
+  s.edit(was[0], { labels: ['adult'] });
+  s.remove('Lodgers (2004)/Lodgers (2004) S01E01.avi');
+  await twice(s);
+  assert.deepEqual([at(s, rel), s.items.get(was[0]).labels, s.of('show').length], [was, ['adult'], 2]);
+});
+
+test('an episode of another length without a year is of another show', () => {
+  const file = (name, ms) => ({ root: '/m', dir: '/m', path: `/m/${name}`, ms, p: { title: name } });
+  const years = (ms) => [...episodesIn([file('Lodgers (2008) S01E01.avi', 1500_000), file('Lodgers S01E01.avi', ms)], () => false).values()].map((e) => e.year);
+  assert.deepEqual([years(1450_000), years(2700_000)], [[2008, 2008], [2008, null]]);
+});
+
+test('a new show that is maybe one that the agent has starts with the limits of that one', async (t) => {
+  // its name, and whether it may be the same show. 1: the owner hid the episode, 2: the show
+  const long = { probe: async (p) => ({ container: 'avi', duration: /The|Lodgers S01/.test(p) ? 180000 : 90000, size: 0, bitrate: 0, video: null, audio: [], subs: [], chapters: [] }) };
+  for (const [name, maybe] of [['The Lodgers (2008)', true], ['Lodgers', true], ['Lodgers (2009)', true], ['Lodgers (2007)', true], ['Lodgers (2012)', false], ['Lodgers US (2008)', false]]) for (const what of ['episode', 'show']) {
+    const s = setup(t), first = 'Lodgers (2008) - S01E01.mkv', scan = async () => { for (let i = 0; i < 2; i++) await s.scan(0, s.scanner(long)); };
+    s.put(first);
+    await scan();
+    s.edit(s.of(what)[0].id, { labels: ['adult'] });
+    s.put(`${name} S01E01.avi`);
+    if (what === 'show') s.put(`${name} S01E02.avi`);
+    await scan();
+    assert.equal(s.of('show').length, 2, name);
+    const [id] = at(s, `${name} S01E01.avi`), more = what === 'show' ? [at(s, `${name} S01E02.avi`)[0]] : [];
+    for (const i of [id, ...more]) assert.deepEqual(s.items.get(i).labels, maybe ? ['adult'] : [], `${name} ${what}`);
+    s.edit(id, { labels: [] }); // the owner can still open it
+    await scan();
+    assert.deepEqual(s.items.get(id).labels, []);
+  }
+});
+
+test('a new show that is maybe one that the agent has takes no more limits than those of the same episode, season and show', async (t) => {
+  const long = { probe: async (p) => ({ container: 'avi', duration: /The/.test(p) ? 180000 : 90000, size: 0, bitrate: 0, video: null, audio: [], subs: [], chapters: [] }) };
+  for (const [what, want] of [['episode', [true, false, false]], ['season', [true, true, false]], ['show', [true, true, true]], ['later', [true, true, true]], ['together', [false, false, false]]]) {
+    const s = setup(t), scan = async () => { for (let i = 0; i < 2; i++) await s.scan(0, s.scanner(long)); };
+    const news = ['S01E01', 'S01E02', 'S02E01'].map((c) => `The Lodgers (2008) ${c}.avi`), first = 'Lodgers (2008) - S01E01.mkv';
+    const hides = () => { for (let i = s.items.get(at(s, first)[0]); i; i = s.items.get(i.parent)) if (i.kind === (['later', 'together'].includes(what) ? 'show' : what)) return s.edit(i.id, { labels: ['adult'] }); };
+    for (const f of [first, 'Lodgers (2008) - S01E03.mkv', 'Lodgers (2008) - S02E01.mkv']) s.put(f);
+    if (what !== 'together') await scan();
+    if (what !== 'later' && what !== 'together') hides();
+    for (const f of news) s.put(f);
+    await scan();
+    if (what === 'later' || what === 'together') { hides(); await scan(); } // one that came later still follows the first
+    const hidden = news.map((f) => { for (let i = s.items.get(at(s, f)[0]); i; i = s.items.get(i.parent)) if (i.labels.length) return true; return false; });
+    assert.deepEqual(hidden, want, what);
+  }
+});
+
+test('a show that is maybe the same makes a rating stricter, but gives none to an episode without one', async (t) => {
+  const long = { probe: async (p) => ({ container: 'avi', duration: /The/.test(p) ? 180000 : 90000, size: 0, bitrate: 0, video: null, audio: [], subs: [], chapters: [] }) };
+  const s = setup(t), scan = async () => { for (let i = 0; i < 2; i++) await s.scan(0, s.scanner(long)); };
+  const first = 'Lodgers (2008) - S01E01.mkv', of = (n) => s.items.get(at(s, `The Lodgers (2008) S01E0${n}.avi`)[0]);
+  s.put(first);
+  await scan();
+  s.edit(at(s, first)[0], { rating: 'TV-MA', labels: ['adult'] });
+  for (const n of [1, 2]) s.put(`The Lodgers (2008) S01E0${n}.avi`);
+  s.put('The Lodgers (2008) S01E02.nfo', '<movie><title>x</title><mpaa>PG</mpaa></movie>');
+  const check = (said) => {
+    assert.deepEqual([of(1).rating, of(1).labels], [null, ['adult']], said); // no rating hides more than any
+    assert.deepEqual([of(2).rating, of(2).labels], ['TV-MA', ['adult']], said);
+  };
+  await scan();
+  check('new');
+  s.remove(first);
+  await scan();
+  check('the first one went');
 });
 
 // ---------- a title that keeps its file never changes its id because another one went ----------
