@@ -969,7 +969,7 @@ export class Scanner extends EventEmitter {
       const live = kind && prev.has(mv.from) && !hash.has(mv.from);
       const now = at && fp(at.info);
       // a row of an earlier build has no size, time or info: void. A file that is not read yet waits. Another film is no move.
-      const act = !live || !mv.fp || mv.size == null || mv.many ? 'void' : !now ? (Date.now() - (mv.at ?? 0) < 86_400_000 ? 'hold' : 'void')
+      const act = !live || !mv.fp || mv.size == null || mv.many || !at ? 'void' : !now ? (Date.now() - (mv.at ?? 0) < 86_400_000 ? 'hold' : 'void')
         : mv.size !== at.size || mv.mtime !== at.mtime || !alike(mv.fp, now) ? 'void'
         : to.length === 1 && !prev.has(to[0]) && items.some((i) => i.id === to[0] && i.kind === kind && tame(mv.from, i)) ? 'send' : 'void';
       return { key: r.key, mv, act, to: to?.[0] };

@@ -262,7 +262,7 @@ async function sequence(seed, t) {
   check(String([...before.keys()].sort()) === String([...files.keys()].sort()), 'a file has no item');
   const here = new Set([...before.values()].flat());
   for (const i of view.values()) {
-    if (i.kind === 'movie' || i.kind === 'episode') check(here.delete(i.id), `${i.title} is left behind`);
+    if (i.kind === 'movie' || i.kind === 'episode') check(here.delete(i.id), `${i.kind} ${i.title} (${i.id}) is left behind`);
     else check([...view.values()].some((x) => x.parent === i.id), `${i.kind} ${i.title} is empty`);
   }
   check(!here.size, `${[...here]} was not sent`);

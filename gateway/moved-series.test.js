@@ -204,3 +204,16 @@ test('a title that moves to a name with limits of its own is not told as a move,
   assert.deepEqual([...s.eff(id).labels].sort(), ['adult', 'gore'], 'the limits of both hold');
   assert.deepEqual(s.moves, []);
 });
+
+test('a file that moved and was removed before it was read does not hold the old title for ever', async (t) => {
+  const s = setup(t);
+  s.put('Old Film (2001).mkv');
+  await s.scan();
+  const [iid] = s.at('Old Film (2001).mkv');
+  s.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(`moved.l.${iid}`, JSON.stringify({ from: iid, path: join(s.dir, 'New Film (2001).mkv'), size: 1, mtime: 1, fp: { d: 90, v: [640, 480], a: [] }, many: false, tries: 0, at: Date.now() }));
+  rmSync(join(s.dir, 'Old Film (2001).mkv'));
+  s.put('Other Film (2002).mkv');
+  await twice(s);
+  assert.ok(!s.raw.has(iid), 'the old film is gone');
+  assert.equal(s.db.prepare("SELECT count(*) n FROM settings WHERE key LIKE 'moved.%'").get().n, 0);
+});
