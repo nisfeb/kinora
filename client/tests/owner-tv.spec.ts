@@ -90,6 +90,7 @@ test('a share form is filled with the keys and the menus close with Back', async
   await page.keyboard.type('~zod')
   await enter(page, /^They may be a comet$/)
   await expect(page.getByRole('switch', { name: 'They may be a comet' })).toHaveAttribute('aria-checked', 'true')
+  await enter(page, /^Movies$/)
   await enter(page, /^Highest video quality$/)
   await expect(page.getByRole('menu')).toBeVisible()
   await expect.poll(async () => (await name(page)).id).toBe('Any') // the menu takes focus a moment after it opens
