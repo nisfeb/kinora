@@ -47,8 +47,9 @@ export default function match(ctx) {
       row.run(n.it.id, b.id);
     } else throw fail(400, 'bad-request', 'id must be a TMDB id, or null for none of these.');
     ctx.titlesRev = (ctx.titlesRev ?? 0) + 1;
-    // the summary and pictures come with the next scan, and that is started now
-    if (!ctx.scanner?.status().running) Promise.resolve(ctx.scanner?.scan(n.it.lib)).catch(() => {});
+    // the summary and pictures come with the next scan, and that is started now. One that is looking up titles ends for it,
+    // and a scan that waits is joined.
+    Promise.resolve(ctx.scanner?.scan(n.it.lib)).catch(() => {});
     return { ok: true };
   };
 

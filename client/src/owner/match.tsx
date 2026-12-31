@@ -39,7 +39,7 @@ export function ItemMatch({ d, onClose }: { d: Detail; onClose: () => void }) {
         )}
         <Fail err={err || perr} />
         {found?.on && !found.results.length && <p class="muted">Nothing found. Try other words.</p>}
-        <ul class="stack">
+        <ul class="stack plain-list">
           {found?.results.map(h => (
             <li key={h.id}>
               <button class="btn" disabled={busy} aria-pressed={cur?.id === h.id} onClick={() => set({ id: h.id }, 'Matched')}>

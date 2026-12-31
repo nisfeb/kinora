@@ -73,6 +73,23 @@ test('arrow keys alone: fix the TMDB match of a title, and say none of these', a
   expect((await (await page.request.get('/api/admin/items/marigold/match')).json()).current).toEqual({ id: null, picked: true })
 })
 
+test('arrow keys alone: every button of the match dialog can be reached', async ({ page }) => {
+  await page.goto('/#/i/' + enc('~fed:marigold'))
+  await expect(page.locator('.info h1')).toBeVisible()
+  await expect.poll(() => visible(page)).toBe(true)
+  await reach(page, /Fix TMDB match/, ['ArrowDown', 'ArrowRight', 'ArrowRight'])
+  await page.keyboard.press('Enter')
+  const dlg = page.getByRole('dialog')
+  await expect(dlg.getByRole('button', { name: 'None of these' })).toBeVisible()
+  const want = await dlg.getByRole('button').evaluateAll(bs => bs.map(b => (b.getAttribute('aria-label') || b.textContent || '').trim()).filter(Boolean))
+  const seen = new Set<string>()
+  for (const key of ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft']) {
+    for (let i = 0; i < 12; i++) { seen.add(await who(page)); await page.keyboard.press(key); await page.waitForTimeout(40) }
+  }
+  for (const w of want) expect([...seen].some(x => x.includes(w)), 'not reached: ' + w).toBe(true)
+  await expect(dlg.locator('ul.plain-list')).toHaveCSS('list-style-type', 'none')
+})
+
 test('the form refuses an entry that TMDB does not know', async ({ page }) => {
   const H = { 'X-Kinora': '1' }
   const r = await page.request.put('/api/admin/items/marigold/match', { headers: H, data: { id: 123456 } })

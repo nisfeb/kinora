@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { call, item, makeCtx } from '../routes-testkit.js';
-import browse, { within1 } from './browse.js';
+import browse, { core, within1 } from './browse.js';
 
 const OWNER = { pid: 'owner', owner: true };
 const KID = { pid: 'kid', owner: false };
@@ -611,7 +611,8 @@ test('folder and label filters show nothing that the profile may not see', async
   const get = (u, who = KID) => call(routes, 'GET', u, { who });
   const ids = async (u, who) => (await get(u, who)).body.items.map((i) => i.id);
 
-  assert.deepEqual(await ids('/api/items?folder=kidsfolder001'), ['m0000001']);
+  assert.deepEqual(await ids('/api/items?folder=kidsfolder001&deep=0'), ['m0000001']);
+  assert.deepEqual((await ids('/api/items?folder=kidsfolder001')).sort(), ['m0000001', 'm0000002'], 'the folders inside count, as in /api/folders');
   assert.deepEqual((await ids('/api/items?folder=kidsfolder001&deep=1')).sort(), ['m0000001', 'm0000002']);
   assert.deepEqual(await ids('/api/items?folder=secretfolder', OWNER), ['m0000003']);
   const hidden = await get('/api/items?folder=secretfolder'), unknown = await get('/api/items?folder=nosuchfolder');
@@ -623,6 +624,20 @@ test('folder and label filters show nothing that the profile may not see', async
   assert.equal((await get('/api/items?label=horror', OWNER)).body.total, 1);
   assert.deepEqual((await get('/api/items')).body.labels, []);
   assert.deepEqual((await get('/api/items', OWNER)).body.labels, ['horror']);
+});
+
+test('a folder lists every kind that can be filed, and its total is the count of /api/folders', async () => {
+  const items = [
+    item('m0000001', { title: 'Film' }), item('a0000001', { lib: 'music', kind: 'artist', title: 'Band' }),
+    item('b0000001', { lib: 'music', kind: 'album', parent: 'a0000001', title: 'Record' }), item('t0000001', { lib: 'music', kind: 'track', parent: 'b0000001', title: 'Song' }),
+    item('a0000002', { lib: 'music', kind: 'artist', title: 'Hidden Band' }),
+  ];
+  const all = new Set(items.map((i) => F + i.id)), kid = new Set([...all].filter((r) => !r.endsWith('a0000002')));
+  const fold = { fid: 'mixedfolder01', name: 'Mixed', parent: null, refs: new Set(['m0000001', 'a0000001', 'b0000001', 'a0000002'].map((i) => F + i)) };
+  const ctx = makeCtx({ items, visible: { owner: all, kid }, profiles: { owner: { owner: true }, kid: { owner: false } }, libs: [], folders: { kid: [fold], owner: [fold] } });
+  const r = (await call(browse(ctx), 'GET', '/api/items?folder=mixedfolder01', { who: KID })).body;
+  assert.deepEqual(r.items.map((i) => i.id).sort(), ['a0000001', 'b0000001', 'm0000001']);
+  assert.equal(r.total, 3, 'the hidden artist is not counted, and the track was never in the folder');
 });
 
 // ---- TMDB data: related titles, cast pictures and person pages. Rows are in the shape that gateway/tmdb.js keeps.
@@ -646,11 +661,15 @@ function webWorld(o = {}) {
   const ctx = makeCtx({ ...w, folders: o.folders ?? {} });
   ctx.db.exec("INSERT INTO settings VALUES ('tmdb', 'true')");
   ctx.tmdb = new Tmdb({ db: ctx.db, key: KEY, api: 'http://127.0.0.1:1/3', img: 'http://127.0.0.1:1/t/p', now: () => 1e12 });
-  const put = (key, d) => ctx.db.prepare('INSERT OR REPLACE INTO tmdb VALUES (?, ?, ?)').run(key, 1e12, JSON.stringify(d));
-  put('movie|harbor lights|2001', row(7, { faces: [{ name: 'Ann Example', id: 31, photo: '/ann.jpg' }], recs: [8], coll: 99 }));
-  put('movie|cafe noir|1999', row(8, { coll: 99 }));
-  put('movie|secret horror|2005', row(9, { faces: [{ name: 'Ann Example', id: 32, photo: '/ann.jpg' }, { name: 'Zed Hidden', id: 77, photo: '/zed.jpg' }], recs: [7] }));
-  put('movie|plain|2010', row(10, { recs: [] }));
+  // a title is its id in titles, and what TMDB said about it is kept by that id
+  const put = (iid, d) => {
+    ctx.db.prepare('INSERT OR REPLACE INTO tmdb VALUES (?, ?, ?)').run(`by|movie|${d.id}`, 1e12, JSON.stringify(d));
+    ctx.db.prepare('INSERT OR REPLACE INTO titles (iid, tmdb) VALUES (?, ?)').run(iid, d.id);
+  };
+  put('m0000001', row(7, { faces: [{ name: 'Ann Example', id: 31, photo: '/ann.jpg' }], recs: [8], coll: 99 }));
+  put('m0000002', row(8, { coll: 99 }));
+  put('m0000003', row(9, { faces: [{ name: 'Ann Example', id: 32, photo: '/ann.jpg' }, { name: 'Zed Hidden', id: 77, photo: '/zed.jpg' }], recs: [7] }));
+  put('m0000004', row(10, { recs: [] }));
   ctx.tmdb.person = async (id) => (id === 31 ? { id: 31, bio: 'Ann is an actor.', born: '1970-01-02', died: '', place: 'Pier', photo: '/ann.jpg' } : null);
   ctx.tmdb.image = async (p) => { ctx.shot = p; return JPG; };
   return { ctx, routes: browse(ctx), tag: (p) => ctx.tmdb.tag(p) };
@@ -714,7 +733,7 @@ test('a person page shows what TMDB says only for the titles the viewer sees, an
 
 test('two TMDB ids under one name give no biography', async () => {
   const { ctx, routes } = webWorld();
-  ctx.db.prepare('INSERT OR REPLACE INTO tmdb VALUES (?, ?, ?)').run('movie|plain|2010', 1e12, JSON.stringify(row(10, { faces: [{ name: 'Ann Example', id: 32, photo: '/other.jpg' }] })));
+  ctx.db.prepare('INSERT OR REPLACE INTO tmdb VALUES (?, ?, ?)').run('by|movie|10', 1e12 + 1, JSON.stringify(row(10, { faces: [{ name: 'Ann Example', id: 32, photo: '/other.jpg' }] })));
   ctx.mirror.emit('changed');
   const items = ctx.mirror.all;
   ctx.mirror.all = async () => (await items()).map((i) => (i.id === 'm0000004' ? { ...i, people: [{ name: 'Ann Example', role: '', job: 'actor' }] } : i));
@@ -761,9 +780,64 @@ test('a pick of the owner shows on the page at once, and a stale cache is not us
   const rel = async () => ids((await call(routes, 'GET', '/api/items/~fed:m0000004', { who: OWNER })).body);
   assert.deepEqual(await rel(), []); // the page was built, and is kept for a minute
   // the owner says that Plain is TMDB 8, the film that m0000002 is: the same collection and a recommendation
-  ctx.db.prepare('INSERT OR REPLACE INTO tmdb VALUES (?, ?, ?)').run('by|movie|7', 1e12, JSON.stringify(row(7, { recs: [8] })));
-  ctx.db.prepare('INSERT INTO titles VALUES (?, 7, 1)').run('m0000004');
+  ctx.db.prepare('INSERT OR REPLACE INTO tmdb VALUES (?, ?, ?)').run('by|movie|7', 1e12 + 1, JSON.stringify(row(7, { recs: [8] })));
+  ctx.db.prepare('INSERT OR REPLACE INTO titles VALUES (?, 7, 1)').run('m0000004');
   assert.deepEqual(await rel(), [], 'still the old page until it is told');
   ctx.titlesRev = 1;
   assert.ok((await rel()).includes('m0000002'));
+});
+
+test('the match goes by the id kept for the title, not by its name, so an edited title or a missing year still has its faces', async () => {
+  const { ctx, routes } = webWorld();
+  const items = ctx.mirror.all;
+  // by hand: another title and no year. The row that the name would have found is another film's.
+  ctx.mirror.all = async () => (await items()).map((i) => (i.id === 'm0000001' ? { ...i, title: 'Cafe Noir', year: null } : i));
+  ctx.mirror.emit('changed');
+  const d = (await call(routes, 'GET', '/api/items/~fed:m0000001', { who: KID })).body;
+  assert.deepEqual(Object.keys(d.faces ?? {}), ['Ann Example'], 'its own cast, not the cast of the film that its name is now');
+  assert.ok(ids(d).includes('m0000002'), 'its own recommendation');
+});
+
+test('a library of 12,000 titles with 20 people each never holds up the loop for long, and a page is quick when warm', async () => {
+  const N = 12_000;
+  const people = (n) => Array.from({ length: 20 }, (_, k) => ({ name: `Person ${(n * 7 + k) % 3000}`, role: '', job: 'actor' }));
+  const items = Array.from({ length: N }, (_, n) => item(`m${String(n).padStart(7, '0')}`, { title: `Film ${n}`, year: 1950 + (n % 70), genres: [`G${n % 20}`], people: people(n) }));
+  const all = new Set(items.map((i) => F + i.id));
+  const ctx = makeCtx({ items, visible: { owner: all }, profiles: { owner: { owner: true } }, libs: [] });
+  ctx.db.exec("INSERT INTO settings VALUES ('tmdb', 'true')");
+  ctx.tmdb = new Tmdb({ db: ctx.db, key: KEY, api: 'http://127.0.0.1:1/3', img: 'http://127.0.0.1:1/t/p', now: () => 1e12 });
+  ctx.db.exec('BEGIN');
+  const ins = ctx.db.prepare('INSERT INTO tmdb VALUES (?, ?, ?)'), it = ctx.db.prepare('INSERT INTO titles (iid, tmdb) VALUES (?, ?)');
+  items.forEach((i, n) => {
+    const faces = Array.from({ length: 20 }, (_, k) => ({ name: `Person ${(n * 7 + k) % 3000}`, id: 1000 + ((n * 7 + k) % 3000), photo: `/f${(n * 7 + k) % 3000}.jpg` }));
+    ins.run(`by|movie|${n + 1}`, 1e12, JSON.stringify(row(n + 1, { faces, recs: [(n + 5) % N + 1], coll: n % 500 })));
+    it.run(i.id, n + 1);
+  });
+  ctx.db.exec('COMMIT');
+  const routes = browse(ctx);
+  let worst = 0, last = performance.now(), run = true;
+  const beat = () => { const t = performance.now(); worst = Math.max(worst, t - last); last = t; if (run) setImmediate(beat); };
+  setImmediate(beat);
+  // the index of the titles is the router's, and is made first: what is timed is what this lane adds
+  await core(ctx).ix();
+  worst = 0;
+  last = performance.now();
+  const t0 = performance.now();
+  const d = (await call(routes, 'GET', '/api/items/~fed:m0000010', { who: OWNER })).body;
+  const cold = performance.now() - t0;
+  assert.ok(Object.keys(d.faces).length > 0);
+  // the mirror says something changed, and TMDB did not: no rebuild from nothing
+  ctx.mirror.emit('changed');
+  await core(ctx).ix();
+  last = performance.now();
+  const t1 = performance.now();
+  await call(routes, 'GET', '/api/items/~fed:m0000011', { who: OWNER });
+  const changed = performance.now() - t1;
+  const t2 = performance.now();
+  await call(routes, 'GET', '/api/items/~fed:m0000012', { who: OWNER });
+  const warm = performance.now() - t2;
+  run = false;
+  console.log(`# 12,000 titles: first page ${cold.toFixed(0)} ms, after a change ${changed.toFixed(0)} ms, warm ${warm.toFixed(0)} ms, longest block of the loop ${worst.toFixed(0)} ms`);
+  assert.ok(worst < 100, `the loop was held up for ${worst} ms`);
+  assert.ok(warm < 40, `a warm page took ${warm} ms`);
 });

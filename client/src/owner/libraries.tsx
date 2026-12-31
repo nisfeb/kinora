@@ -4,7 +4,7 @@ import { useRestore } from '../focus'
 import { Icon } from '../ui'
 import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, useAct } from './common'
 
-type Scan = { loading?: boolean; running: boolean; lid?: string | null; seen?: number; total?: number; errors?: string[] }
+type Scan = { loading?: boolean; running: boolean; lid?: string | null; seen?: number; total?: number; phase?: string; errors?: string[] }
 type Folders = { path: string; parent: string | null; dirs: string[] }
 
 // A scan reports itself over the event stream, which keeps this live.
@@ -134,7 +134,7 @@ export function Libraries() {
       <div class="panel" role="status" aria-live="polite" data-scan={scan.running ? 'running' : 'idle'}>
         {scan.running ? (
           <>
-            <p><span class="spin" /> Scanning {nameOf(scan.lid) ?? 'every library'}: {scan.seen ?? 0} of {scan.total || '…'} files</p>
+            <p><span class="spin" /> {scan.phase === 'tmdb' ? 'Looking up titles on TMDB' : 'Scanning ' + (nameOf(scan.lid) ?? 'every library')}: {scan.seen ?? 0} of {scan.total || '…'} {scan.phase === 'tmdb' ? 'titles' : 'files'}</p>
             <progress aria-label="Scan progress" max={scan.total || undefined} value={scan.total ? scan.seen ?? 0 : undefined}>{pct}%</progress>
           </>
         ) : scan.loading ? <p class="muted"><span class="spin" /> Reading</p>

@@ -97,6 +97,7 @@ export class Tmdb {
   #busy = 0;
   #queue = [];
   #flight = new Map();
+  #rev = 0; // up by one whenever what is kept changes
   #bad = 0; // failures in a row: one bad title must not keep the others from being asked
 
   constructor({ db, key = '', api = 'https://api.themoviedb.org/3', img = 'https://image.tmdb.org/t/p', now = Date.now }) {
@@ -116,7 +117,12 @@ export class Tmdb {
     return r && this.#now() - r.at < OLD ? { at: r.at, data: JSON.parse(r.data) } : null;
   }
 
+  get rev() {
+    return this.#rev;
+  }
+
   #put(key, data) {
+    this.#rev++;
     this.#db.prepare('INSERT OR REPLACE INTO tmdb (key, at, data) VALUES (?, ?, ?)').run(key, this.#now(), JSON.stringify(data));
     return data;
   }
@@ -127,8 +133,10 @@ export class Tmdb {
     return r?.data ? { ...r.data, at: r.at } : null;
   }
 
+  // A name only points at the entry of its id, so that one film is kept once, whatever it was found by.
   title(kind, title, year) {
-    return this.#known(this.#name(kind, title, year));
+    const p = this.#known(this.#name(kind, title, year))?.p;
+    return p ? this.#known(`by|${kind}|${p}`) : null;
   }
 
   season(id, n) {
@@ -154,7 +162,7 @@ export class Tmdb {
       if ((n += c.length) > max) throw new Error('too big');
       parts.push(c);
     } else await r.body?.cancel();
-    return { status: r.status, wait: Number(r.headers.get('retry-after')) || 1, body: Buffer.concat(parts) };
+    return { status: r.status, wait: Number(r.headers.get('retry-after')) > 0 ? Number(r.headers.get('retry-after')) : 1, body: Buffer.concat(parts) };
   }
 
   async #get(path, query, sig) {
@@ -212,7 +220,8 @@ export class Tmdb {
   async #title({ kind, title, year }, sig) {
     const key = this.#name(kind, title, year);
     const r = this.#row(key);
-    if (r && this.#now() - r.at < (r.data ? FRESH : MISS) && (!r.data || r.data.v === 2)) return [r.data, false];
+    const there = r?.data?.p && this.#row(`by|${kind}|${r.data.p}`);
+    if (r && this.#now() - r.at < (r.data ? FRESH : MISS) && (!r.data || there?.data?.v === 2)) return [there?.data ?? null, false];
     const at = kind === 'movie' ? '/movie' : '/tv';
     let hit;
     // the year in a file name can be one off, so the second search goes without it
@@ -220,8 +229,9 @@ export class Tmdb {
       const found = await this.#get(`/search${at}`, { query: title, [kind === 'movie' ? 'year' : 'first_air_date_year']: y }, sig);
       if ((hit = match(found?.results, kind, title, year))) break;
     }
-    const d = hit && (await this.#get(`${at}/${hit.id}`, { append_to_response: 'credits,recommendations' }, sig));
-    return [this.#put(key, d ? { ...(kind === 'movie' ? film : series)(d), id: hit.id } : null), Boolean(d || r?.data)];
+    const [d] = hit ? await this.#byid(kind, hit.id, sig) : [null];
+    this.#put(key, d ? { p: hit.id } : null);
+    return [d, Boolean(d || r?.data)];
   }
 
   // An entry that the owner chose, kept by its id. Asked for again when old, or when force.
@@ -230,7 +240,7 @@ export class Tmdb {
     const r = this.#row(key);
     if (!force && r?.data?.v === 2 && this.#now() - r.at < FRESH) return [r.data, false];
     const d = await this.#get(`${kind === 'movie' ? '/movie' : '/tv'}/${id}`, { append_to_response: 'credits,recommendations' }, sig);
-    if (!d || d.adult === true) return [null, false];
+    if (!d || d.adult === true || d.id !== id) return [null, false]; // an answer for another id is no answer
     const next = this.#put(key, { ...(kind === 'movie' ? film : series)(d), id });
     return [next, JSON.stringify(next) !== JSON.stringify(r?.data)];
   }
@@ -260,34 +270,52 @@ export class Tmdb {
     return JSON.stringify(next) !== JSON.stringify(r?.data ?? null);
   }
 
-  // Asks for what is not known yet: [{kind, title, year, seasons: Map(number to Set of episodes)}].
-  // Gives {changed, error}. Everything learned before an error is kept.
-  async fill(wants, sig) {
+  // Asks for what is not known yet: [{kind, title, year, id?, seasons: Map(number to Set of episodes)}].
+  // Gives {changed, error}, where changed is what was not handed to on.part yet. Everything learned
+  // before an error is kept. The owner's choices (with an id) go first. on.part() is called after every
+  // `every` titles when something changed, so that a long run shows what it has and loses nothing by
+  // a stop. on.tick(done, total) tells how far it is.
+  async fill(wants, sig, on = {}, every = 500) {
     if (!this.on) {
       const { changes } = this.#db.prepare('DELETE FROM tmdb').run();
+      if (changes) this.#rev++;
       return { changed: changes > 0, error: null };
     }
     this.#db.prepare('DELETE FROM tmdb WHERE at < ?').run(this.#now() - OLD);
-    let changed = false;
+    const todo = [...wants].sort((a, b) => Boolean(b.id) - Boolean(a.id));
+    let dirty = false;
     let error = null;
     let next = 0;
+    let done = 0;
+    let since = 0;
     let end = false;
+    let part = null;
     this.#bad = 0;
     const work = async () => {
-      while (next < wants.length && !end && !sig?.aborted && this.on) {
-        const w = wants[next++];
+      while (next < todo.length && !end && !sig?.aborted && this.on) {
+        const w = todo[next++];
         try {
           const [d, isNew] = await (w.id ? this.#byid(w.kind, w.id, sig) : this.#title(w, sig));
-          if (isNew) changed = true;
-          if (d) for (const [n, eps] of w.seasons ?? []) if (await this.#season(d.id, n, eps, sig)) changed = true;
+          if (isNew) dirty = true;
+          if (d) for (const [n, eps] of w.seasons ?? []) if (await this.#season(d.id, n, eps, sig)) dirty = true;
         } catch (e) {
           error ??= e.stop ? e.message : 'the TMDB lookup failed';
           if (e.end) end = true;
         }
+        done++;
+        since++;
+        on.tick?.(done, todo.length);
+        if (on.part && dirty && since >= every && !part && !sig?.aborted) {
+          dirty = false;
+          since = 0;
+          part = Promise.resolve(on.part()).catch(() => { dirty = true; }).finally(() => { part = null; });
+          await part;
+        }
       }
     };
     await Promise.all([work(), work(), work(), work()]);
-    return { changed, error };
+    await part;
+    return { changed: dirty, error };
   }
 
   // The pictures that TMDB has for a title, for the owner's picker: {posters, backdrops}, each
