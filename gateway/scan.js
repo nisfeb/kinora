@@ -415,7 +415,9 @@ export class Scanner extends EventEmitter {
   #series = new Map(); // film library: { seen, again, roots, dirs, failed }, to make its series anew without its disk
   #soon;
   #timer = null;
-  #hung = new Set(); // folders whose disk has not answered yet
+  #hung = new Set(); // { root } of each call that its disk has not answered yet
+  #most; // of those at once
+  #stat = Promise.resolve();
 
   // probe and keyframes default to gateway/media. push({set, del, library}) sends to the agent.
   // have(lid) says what the agent has: null when that is not known, false for no such library,
@@ -446,6 +448,9 @@ export class Scanner extends EventEmitter {
     if (!p) {
       // joined only until it starts: what it reads is read at its start
       p = this.#chain.then(() => (this.#pending.delete(key), this.#all(lid)));
+    // Each holds a thread of the pool that all file work of the gateway shares. A scan has two calls out at a time, so
+    // one more root that dies still leaves a thread.
+    this.#most = Math.max(1, (Number(process.env.UV_THREADPOOL_SIZE) || 4) - 2);
       this.#pending.set(key, p);
       this.#chain = p.catch(() => {}); // one failure must not end every later scan
     }
@@ -531,17 +536,18 @@ export class Scanner extends EventEmitter {
   }
 
   // File work on a disk that may be gone. A call that hangs cannot be ended, so the
-  // folder is left alone until it has answered.
+  // folder is left alone until it has answered. With too many of them out, every folder is.
   async #io(root, f) {
-    if (this.#hung.has(root)) throw Object.assign(new Error('the disk does not answer'), { hung: true });
+    const call = { root };
+    if (this.#hung.size >= this.#most || [...this.#hung].some((h) => h.root === root)) throw Object.assign(new Error('the disk does not answer'), { hung: true });
     let done = false;
-    const p = f().finally(() => { done = true; this.#hung.delete(root); });
+    const p = f().finally(() => { done = true; this.#hung.delete(call); });
     try {
       return await this.#slow(() => p);
     } catch (e) {
       if (done) throw e;
       p.catch(() => {});
-      this.#hung.add(root);
+      this.#hung.add(call);
       throw Object.assign(new Error('the disk does not answer'), { hung: true });
     }
   }
@@ -677,7 +683,7 @@ export class Scanner extends EventEmitter {
         }
         // a keyframe probe that ran out of time is killed. The file is still offered, and is transcoded.
         const kf = lib.kind === 'music' || !wantsKeyframes(info) ? null : await this.#slow((ks) => this.#keyframes(f.abs, info, ks)).catch(() => null);
-        const s = await this.#slow(() => this.#fs.stat(f.abs));
+        const s = await (this.#stat = this.#stat.catch(() => {}).then(() => this.#io(roots.find((r) => f.abs.startsWith(r + sep)), () => this.#fs.stat(f.abs)))); // one at a time, see #most
         if (s.size !== f.size || Math.floor(s.mtimeMs) !== f.mtime) throw new Error('changed while scanning');
         row = [lid, f.abs, f.size, f.mtime, JSON.stringify(info), kf ? JSON.stringify(kf) : null, f.subs, null, first(f)];
       } catch (e) {
@@ -909,7 +915,9 @@ export class Scanner extends EventEmitter {
     };
     for (const r of list) {
       if (r.kind === 'show') {
-        r.nfo = strictest(await Promise.all([...r.dirs].map((d) => nfoAt(d, 'tvshow.nfo', 'show'))));
+        const said = [];
+        for (const d of r.dirs) said.push(await nfoAt(d, 'tvshow.nfo', 'show')); // one at a time, see #most
+        r.nfo = strictest(said);
         r.seasons = new Map();
         look(r, r.nfo);
       } else if (r.kind === 'season') {

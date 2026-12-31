@@ -1488,3 +1488,41 @@ test('a season folder that fits two shows keeps its own name', async (t) => {
   });
   assert.deepEqual(s.list('show').map((x) => x[0]).sort(), ['Doctor Who', 'Doctor Who', 'Doctor Who S01']);
 });
+
+test('disks that do not answer never hold all threads of the pool, and are free again when they do', async (t) => {
+  let out = 0, most = 0, dead = true;
+  const free = [];
+  const held = (f) => (...a) => {
+    if (!dead) return f(...a);
+    most = Math.max(most, ++out);
+    return new Promise((r) => free.push(() => (out--, r(f(...a)))));
+  };
+  const s = setup('movie', { limit: 150, fs: { readdir: fsp.readdir, realpath: fsp.realpath, stat: held(fsp.stat) } });
+  t.after(s.done);
+  for (let i = 0; i < 6; i++) {
+    const root = join(s.dir, `disk${i}`);
+    mkdirSync(root);
+    for (const n of ['One', 'Two', 'Three']) writeFileSync(join(root, `${n} ${i} (2001).mkv`), 'x');
+    s.db.prepare('INSERT INTO libraries VALUES (?, ?, ?)').run(`l${i}`, 'L', 'movie');
+    s.db.prepare('INSERT INTO paths VALUES (?, ?)').run(`l${i}`, root);
+  }
+  for (let i = 0; i < 3; i++) await s.scanner.scan();
+  assert.ok(most > 0 && most < (Number(process.env.UV_THREADPOOL_SIZE) || 4), `${most} held`);
+  dead = false;
+  free.splice(1).forEach((f) => f());
+  await new Promise((r) => setTimeout(r, 10));
+  assert.match((await s.scanner.scan('l0')).errors.join(), /does not answer/); // one of its two calls is still out
+  free[0]();
+  await new Promise((r) => setTimeout(r, 10));
+  await s.scanner.scan();
+  assert.equal(s.items.size, 18);
+});
+
+test('the looks at the files after a probe hold one thread when the disk dies then', async (t) => {
+  let probed = false, out = 0;
+  const s = setup('movie', { limit: 150, probe: async () => (probed = true, info()), fs: { readdir: fsp.readdir, realpath: fsp.realpath, stat: (...a) => (probed ? (out++, new Promise(() => {})) : fsp.stat(...a)) } });
+  t.after(s.done);
+  for (let i = 0; i < 8; i++) s.put(`Film ${i} (2001).mkv`);
+  await s.scanner.scan('l');
+  assert.equal(out, 1);
+});
