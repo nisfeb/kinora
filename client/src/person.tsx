@@ -17,7 +17,7 @@ export function Face({ name, src, w = 185 }: { name: string; src?: string | null
 
 // TMDB asks for its logo and this sentence wherever its data is shown. The logo is smaller than ours.
 export const TmdbCredit = () => (
-  <p class="tmdb-credit muted"><img src="/tmdb.svg" alt="TMDB" width="48" height="20" loading="lazy" />This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+  <p class="tmdb-credit muted"><img src="/tmdb.svg" alt="TMDB" width="154" height="20" loading="lazy" />This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
 )
 
 const when = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })

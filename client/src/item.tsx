@@ -43,6 +43,8 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
   // What came after our own save is newer than the click, and may be a change from another device.
   useEffect(() => { if (!saving.current) setPatch({}) }, [d])
   const [edit, setEdit] = useState<any>(null)
+  const [fix, setFix] = useState<any>(null)
+  const openMatch = () => import('./owner/match').then(m => setFix(() => m.ItemMatch), () => toast('Could not load the form. Try again.'))
   const openEdit = () => import('./owner/edit').then(m => setEdit(() => m.ItemEdit), () => toast('Could not load the editor. Try again.'))
   useRestore(!!d?.children || !!d?.related)
   if (!d) return error
@@ -120,10 +122,12 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
             {(!music || isTrack(d)) && <button class="btn" aria-pressed={done} onClick={() => toggle('done')}><Icon n="check" />{done ? 'Watched' : 'Mark watched'}</button>}
             <AddToPlaylist d={d} />
             {owner && !d.from && !SHIP && <button class="btn" onClick={openEdit}>Edit details</button>}
+            {owner && !d.from && !SHIP && (d.kind === 'movie' || d.kind === 'show') && <button class="btn" onClick={openMatch}>Fix TMDB match</button>}
             {target && resume && <a class="btn" href={href('play', target.ref) + '?at=0'}>From the start</a>}
           </div>
         </div>
       </div>
+      {fix && (() => { const M = fix; return <M d={d} onClose={() => setFix(null)} /> })()}
       {edit && (() => { const E = edit; return <E d={d} onClose={() => setEdit(null)} /> })()}
       <div class="below">
         {d.kind === 'artist' && (d.children ? <Strip title="Albums">{d.children.map(c => <CardView key={c.ref} c={c} />)}</Strip> : <SkStrip />)}

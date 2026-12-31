@@ -179,6 +179,23 @@ export function makeAdmin(S) {
     }
     if (is('POST', /^\/scan$/)) return startScan(body)
     if (is('GET', /^\/scan$/)) return { ...scan, errors: [...scan.errors] }
+    if (is('GET', /^\/items\/([^/]+)\/match$/) || is('PUT', /^\/items\/([^/]+)\/match$/)) {
+      const it = IID.test(m[1]) && items.get(m[1])
+      if (!it || it.from || (it.kind !== 'movie' && it.kind !== 'show')) throw err(404, 'missing', 'No such film or show.')
+      const pick = (S.matches ??= new Map())
+      if (method === 'GET') {
+        const w = String(q.get('query') ?? '').toLowerCase().trim()
+        const all = [{ id: 7, title: 'Harbor Lights', year: 2001, summary: 'A keeper waits.' }, { id: 8, title: 'Harbor Lights', year: 1950, summary: 'An older film.' }, { id: 9, title: 'Lantern Street', year: 1999, summary: '' }]
+        return { on: true, current: pick.get(it.id) ?? null, results: w ? all.filter(h => h.title.toLowerCase().includes(w)) : all }
+      }
+      const b = obj(body)
+      if (b.auto === true) pick.delete(it.id)
+      else if (b.id === null) pick.set(it.id, { id: null, picked: true })
+      else if ([7, 8, 9].includes(b.id)) pick.set(it.id, { id: b.id, picked: true })
+      else if (Number.isInteger(b.id) && b.id > 0) throw err(404, 'no-match', 'TMDB has no such entry.')
+      else throw bad('id must be a TMDB id, or null for none of these.')
+      return { ok: true }
+    }
     if (is('PUT', /^\/items\/([^/]+)$/)) {
       if (!IID.test(m[1])) throw err(404, 'missing', 'No such item.')
       const it = items.get(m[1])

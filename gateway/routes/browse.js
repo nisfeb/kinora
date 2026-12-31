@@ -194,7 +194,7 @@ export function browse(ctx) {
   async function web(x) {
     const t = ctx.tmdb;
     if (!t?.on) return { meta: new Map(), byTag: new Map() };
-    if (webs && Date.now() - webs.at < 60_000) return webs;
+    if (webs && webs.rev === ctx.titlesRev && Date.now() - webs.at < 60_000) return webs;
     const picks = new Map(ctx.db.prepare('SELECT iid, tmdb, picked FROM titles').all().map((r) => [r.iid, r]));
     const meta = new Map(), byTag = new Map();
     for (const n of x.byRef.values()) {
@@ -207,7 +207,7 @@ export function browse(ctx) {
       meta.set(n.ref, { id: d.id, coll: d.coll ?? null, recs: new Set(d.recs ?? []), faces });
       for (const f of faces) if (f.tag) (byTag.get(f.tag) ?? byTag.set(f.tag, { path: f.path, refs: new Set() }).get(f.tag)).refs.add(n.ref);
     }
-    return (webs = { at: Date.now(), meta, byTag });
+    return (webs = { at: Date.now(), rev: ctx.titlesRev, meta, byTag });
   }
   const photoUrl = (f) => (f.tag ? `/api/person/photo/${f.tag}` : null);
 

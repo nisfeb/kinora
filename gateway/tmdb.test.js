@@ -8,6 +8,8 @@ import { dirname, join } from 'node:path';
 import { Art } from './art.js';
 import { openDb } from './db.js';
 import { Scanner } from './scan.js';
+import { EventEmitter } from 'node:events';
+import match from './routes/match.js';
 import { Tmdb } from './tmdb.js';
 
 const KEY = '0123456789abcdef0123456789abcdef';
@@ -69,7 +71,10 @@ async function setup(t, { key = KEY, on = true, kind = 'movie' } = {}) {
     db, tmdb: s.tmdb, keyframes: async () => null, probe: async () => s.info,
     push: async (a) => {
       s.pushes.push(a);
-      if (a.moved) return;
+      if (a.moved) {
+        if (s.nackMoved?.()) throw new Error('nack'); // it may have arrived, and the answer was lost
+        return;
+      }
       a.set.forEach((i) => s.items.set(i.id, i));
       a.del.forEach((i) => s.items.delete(i));
     },
@@ -303,7 +308,9 @@ test('ids of cast, a collection and recommendations are kept, and old rows are a
   assert.equal(s.appended, 'credits,recommendations');
   const d = s.tmdb.title('movie', 'Harbor Lights', 2001);
   assert.deepEqual([d.coll, d.recs, d.faces], [99, [5, 6], [{ name: 'One', id: 31, photo: '/ph.jpg' }, { name: 'Dee', id: 32, photo: null }]]);
-  assert.deepEqual(s.tmdb.byId('movie', 7).id, 7);
+  assert.equal(s.tmdb.byId('movie', 7), null, 'only what was chosen is kept by id');
+  await s.tmdb.pick('movie', 7);
+  assert.equal(s.tmdb.byId('movie', 7).id, 7);
   assert.equal(s.tmdb.byId('movie', 8), null);
   const key = 'movie|harbor lights|2001';
   const old = JSON.parse(s.db.prepare('SELECT data FROM tmdb WHERE key = ?').get(key).data);
@@ -400,4 +407,127 @@ test('a move is not told when it is in doubt', async (t) => {
     await s.scan();
     assert.equal(s.pushes.filter((p) => p.moved).length, 0);
   }
+});
+
+const move = async (s) => {
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  const from = s.get('movie').id;
+  renameSync(join(s.root, 'Harbor Lights (2001).mkv'), join(s.root, 'Renamed Film (2005).mkv'));
+  s.pushes.length = 0;
+  return from;
+};
+const moves = (s) => s.pushes.filter((p) => p.moved).map((p) => p.moved);
+const left = (s) => s.db.prepare("SELECT value FROM settings WHERE key = 'moved.l'").get();
+
+test('a move that the ship refused is told again at the next scan, also by a new scanner, and once it arrived it is not kept', async (t) => {
+  const s = await setup(t);
+  const from = await move(s);
+  let no = 1;
+  s.nackMoved = () => no-- > 0;
+  const st = await s.scan();
+  assert.match(st.errors.join(), /push: nack/);
+  assert.equal(s.pushes.some((p) => p.set?.length), false, 'the new item waits for it');
+  assert.ok(left(s), 'it is kept');
+  const fresh = new Scanner({ db: s.db, tmdb: s.tmdb, keyframes: async () => null, probe: async () => s.info, push: s.scanner.constructor && (async (a) => { s.pushes.push(a); a.set?.forEach((i) => s.items.set(i.id, i)); a.del?.forEach((i) => s.items.delete(i)); }) });
+  await fresh.scan('l'); // as after a restart
+  await fresh.stop();
+  const to = s.get('movie').id;
+  assert.deepEqual(moves(s), [{ from, to }, { from, to }], 'told twice, the first one may have arrived');
+  assert.equal(left(s), undefined);
+  assert.equal(s.items.has(from), false);
+  s.pushes.length = 0;
+  await s.scan();
+  assert.equal(moves(s).length, 0);
+});
+
+test('a move that the ship refuses for good does not stop the scan', async (t) => {
+  const s = await setup(t);
+  await move(s);
+  s.nackMoved = () => true;
+  await s.scan();
+  await s.scan();
+  assert.equal(s.get('movie').title, 'Harbor Lights', 'still waiting after two tries');
+  const st = await s.scan();
+  assert.match(st.errors.join(), /moved: given up/);
+  assert.equal(s.get('movie').title, 'Renamed Film');
+  assert.equal(left(s), undefined);
+});
+
+test('a pick that the owner made goes with a moved film', async (t) => {
+  const s = await setup(t);
+  await s.scan();
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  const from = s.get('movie').id;
+  await s.tmdb.pick('movie', 7);
+  s.db.prepare('UPDATE titles SET tmdb = 7, picked = 1 WHERE iid = ?').run(from);
+  renameSync(join(s.root, 'Harbor Lights (2001).mkv'), join(s.root, 'Renamed Film (2005).mkv'));
+  s.asked.length = 0;
+  await s.scan();
+  const to = s.get('movie').id;
+  assert.deepEqual({ ...s.db.prepare('SELECT tmdb, picked FROM titles WHERE iid = ?').get(to) }, { tmdb: 7, picked: 1 });
+  assert.equal(s.db.prepare('SELECT 1 FROM titles WHERE iid = ?').get(from), undefined);
+  assert.equal(s.get('movie').summary, 'A keeper  waits.', 'the new item has what the pick says');
+  assert.deepEqual(s.asked.filter((q) => q.startsWith('/3/search')), []);
+});
+
+test('a pick that lands while the scan looks the title up is not overwritten or deleted', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  s.put('Other Film (2002).mkv');
+  await s.scan();
+  s.db.prepare('DELETE FROM titles').run();
+  const real = s.tmdb.title.bind(s.tmdb);
+  s.tmdb.title = (kind, title, year) => {
+    const got = real(kind, title, year);
+    const iid = [...s.items.values()].find((i) => i.title === title)?.id;
+    s.db.prepare('INSERT OR REPLACE INTO titles (iid, tmdb, picked) VALUES (?, 99, 1)').run(iid);
+    return got;
+  };
+  await s.scan();
+  s.db.prepare('DELETE FROM art').run();
+  await s.scan();
+  const rows = s.db.prepare('SELECT tmdb, picked FROM titles').all().map((r) => ({ ...r }));
+  assert.deepEqual(rows, [{ tmdb: 99, picked: 1 }, { tmdb: 99, picked: 1 }]);
+});
+
+test('the owner puts a match right, says none of these, and the page shows it without a scan', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  const it = s.get('movie');
+  const mirror = Object.assign(new EventEmitter(), { all: async () => [...s.items.values()] });
+  const ctx = { db: s.db, tmdb: s.tmdb, mirror, ship: { name: '~fed' } };
+  const [get, put] = match(ctx).map((r) => r[3]);
+  const params = { iid: it.id };
+  assert.deepEqual((await get({ params, query: new URLSearchParams() })).current, { id: 7, picked: false });
+  assert.ok((await get({ params, query: new URLSearchParams() })).results.some((r) => r.id === 7));
+  // an id that TMDB does not know, a show's id for a film, and a bad body
+  await assert.rejects(put({ params, body: { id: 12345 } }), { status: 404, error: 'no-match' });
+  await assert.rejects(put({ params, body: { id: 5 } }), { status: 404, error: 'no-match' });
+  await assert.rejects(put({ params, body: { id: '7' } }), { status: 400 });
+  await assert.rejects(put({ params: { iid: 'nonesuch1' }, body: { id: 7 } }), { status: 404 });
+  assert.equal(s.db.prepare('SELECT picked FROM titles WHERE iid = ?').get(it.id).picked, 0, 'nothing was written');
+  s.asked.length = 0;
+  await put({ params, body: { id: 7 } });
+  assert.deepEqual({ ...s.db.prepare('SELECT tmdb, picked FROM titles WHERE iid = ?').get(it.id) }, { tmdb: 7, picked: 1 });
+  assert.equal(s.tmdb.byId('movie', 7).title, 'Harbor Lights');
+  assert.equal(ctx.titlesRev, 1);
+  await put({ params, body: { id: null } });
+  assert.deepEqual({ ...s.db.prepare('SELECT tmdb, picked FROM titles WHERE iid = ?').get(it.id) }, { tmdb: null, picked: 1 });
+  await put({ params, body: { auto: true } });
+  assert.equal(s.db.prepare('SELECT 1 FROM titles WHERE iid = ?').get(it.id), undefined);
+});
+
+test('the match routes do nothing without a key', async (t) => {
+  const s = await setup(t, { key: '' });
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  const mirror = Object.assign(new EventEmitter(), { all: async () => [...s.items.values()] });
+  const [get, put] = match({ db: s.db, tmdb: s.tmdb, mirror, ship: { name: '~fed' } }).map((r) => r[3]);
+  const params = { iid: s.get('movie').id };
+  assert.deepEqual(await get({ params }), { on: false, current: null, results: [] });
+  await assert.rejects(put({ params, body: { id: 7 } }), { status: 409 });
+  assert.equal(s.asked.length, 0);
 });

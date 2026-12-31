@@ -755,3 +755,15 @@ test('without a TMDB key the page and the person are plain and without errors', 
   assert.deepEqual([p.bio, p.born, p.died, p.place, p.photo], [null, null, null, null, null]);
   assert.equal((await call(routes, 'GET', '/api/person/photo/000000000000', { who: KID })).status, 404);
 });
+
+test('a pick of the owner shows on the page at once, and a stale cache is not used after it', async () => {
+  const { ctx, routes } = webWorld();
+  const rel = async () => ids((await call(routes, 'GET', '/api/items/~fed:m0000004', { who: OWNER })).body);
+  assert.deepEqual(await rel(), []); // the page was built, and is kept for a minute
+  // the owner says that Plain is TMDB 8, the film that m0000002 is: the same collection and a recommendation
+  ctx.db.prepare('INSERT OR REPLACE INTO tmdb VALUES (?, ?, ?)').run('by|movie|7', 1e12, JSON.stringify(row(7, { recs: [8] })));
+  ctx.db.prepare('INSERT INTO titles VALUES (?, 7, 1)').run('m0000004');
+  assert.deepEqual(await rel(), [], 'still the old page until it is told');
+  ctx.titlesRev = 1;
+  assert.ok((await rel()).includes('m0000002'));
+});

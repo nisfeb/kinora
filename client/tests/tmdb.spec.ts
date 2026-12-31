@@ -58,5 +58,18 @@ for (const [w, h] of [[390, 844], [1366, 650], [1920, 1080]]) {
     await page.evaluate(() => window.scrollTo(0, 0))
     await page.waitForTimeout(600)
     await page.screenshot({ path: `/tmp/tmdb-shots/person-${w}.png` })
+    // no TMDB data: letters in place of pictures, no credit
+    const plain = (await detail(page, '~fed:salt')).people.find((p: any) => p.job === 'actor').name
+    await page.goto('/#/i/' + enc('~fed:salt'))
+    await page.locator('.person').first().scrollIntoViewIfNeeded()
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `/tmp/tmdb-shots/item-plain-${w}.png` })
+    await page.goto('/#/p/' + enc(plain))
+    await page.waitForTimeout(600)
+    await page.screenshot({ path: `/tmp/tmdb-shots/person-plain-${w}.png` })
+    await page.goto('/#/i/' + enc('~fed:marigold'))
+    await page.getByRole('button', { name: 'Fix TMDB match' }).click()
+    await expect(page.getByRole('button', { name: /Harbor Lights \(2001\)/ })).toBeVisible()
+    await page.screenshot({ path: `/tmp/tmdb-shots/match-${w}.png` })
   })
 }

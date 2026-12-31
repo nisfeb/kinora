@@ -412,7 +412,6 @@ export class Scanner extends EventEmitter {
   #fs;
   #have;
   #tmdb;
-  #moves = new Map(); // film library: the one file that went and the one that came in with it (same size and time)
   #series = new Map(); // film library: { seen, again, roots, dirs, failed }, to make its series anew without its disk
   #soon;
   #timer = null;
@@ -706,12 +705,11 @@ export class Scanner extends EventEmitter {
     // 3. Forget files that are gone, except under a folder that we could not read.
     const gone = [...old.keys()].filter((p) => !here.has(p) && !under(p, failed));
     // One file went and one came in, alike in size and time: the title moved. In doubt it is not told.
-    this.#moves.delete(lid);
     const came = files.filter((f) => !old.has(f.abs));
     if (lib.kind === 'movie' && gone.length === 1 && came.length === 1) {
       const [o, n] = [old.get(gone[0]), came[0]];
       const from = db.prepare('SELECT DISTINCT iid FROM file_items WHERE file IN (SELECT id FROM files WHERE path = ? AND lid = ?)').all(o.path, lid);
-      if (o.size === n.size && o.mtime === n.mtime && from.length === 1) this.#moves.set(lid, { from: from[0].iid, path: n.abs });
+      if (o.size === n.size && o.mtime === n.mtime && from.length === 1) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`moved.${lid}`, JSON.stringify({ from: from[0].iid, path: n.abs, tries: 0 })); // kept until the agent has it
     }
     if (gone.length) {
       this.#tx(() => {
@@ -795,15 +793,32 @@ export class Scanner extends EventEmitter {
     const hash = new Map(items.map((i) => [i.id, digest(i)]));
     const set = items.filter((i) => !kept.has(i.id) && (prev.get(i.id) !== hash.get(i.id) || (have !== null && !(have && have(i.id)))));
     const del = [...prev.keys()].filter((k) => !hash.has(k));
+    let copied = false;
     try {
       if (have === false && db.prepare('SELECT 1 FROM libraries WHERE lid = ?').get(lid)) await this.#push({ library: { lid, library: { name: lib.name, kind: lib.kind } } });
       // before the new item, so that the agent can copy what the old one had
-      const mv = this.#moves.get(lid);
-      this.#moves.delete(lid);
-      const at = mv && rows.find((r) => r.path === mv.path);
-      const to = at && links.filter((l) => l[0] === at.id).map((l) => l[1]);
-      if (to?.length === 1 && known.get(mv.from)?.startsWith('m|') && prev.has(mv.from) && !hash.has(mv.from) && !prev.has(to[0]) && items.some((i) => i.id === to[0] && i.kind === 'movie')) {
-        await this.#push({ moved: { from: mv.from, to: to[0] } });
+      // It is kept in settings until the agent took it, so a restart or a refused poke does not lose it.
+      // The agent does nothing the second time, or the same again, so sending it twice does no harm.
+      const mv = JSON.parse(db.prepare('SELECT value FROM settings WHERE key = ?').get(`moved.${lid}`)?.value ?? 'null');
+      if (mv) {
+        const at = rows.find((r) => r.path === mv.path);
+        const to = at && links.filter((l) => l[0] === at.id).map((l) => l[1]);
+        if (to?.length === 1 && known.get(mv.from)?.startsWith('m|') && prev.has(mv.from) && !hash.has(mv.from) && !prev.has(to[0]) && items.some((i) => i.id === to[0] && i.kind === 'movie')) {
+          try {
+            await this.#push({ moved: { from: mv.from, to: to[0] } });
+            // a choice made by hand goes with the film
+            const pick = db.prepare('SELECT tmdb FROM titles WHERE iid = ? AND picked = 1').get(mv.from);
+            if (pick) copied = !!db.prepare('INSERT OR REPLACE INTO titles (iid, tmdb, picked) VALUES (?, ?, 1)').run(to[0], pick.tmdb);
+          } catch (e) {
+            // for good after three tries: the scan goes on, and the film has a new history
+            if ((mv.tries ?? 0) < 2) {
+              db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(JSON.stringify({ ...mv, tries: (mv.tries ?? 0) + 1 }), `moved.${lid}`);
+              throw e;
+            }
+            this.#err(`moved: given up, ${short(e)}`);
+          }
+        }
+        db.prepare('DELETE FROM settings WHERE key = ?').run(`moved.${lid}`);
       }
       for (const chunk of chunks(set)) {
         this.#still(lid);
@@ -824,6 +839,7 @@ export class Scanner extends EventEmitter {
       if (series) this.#series.get(lid).again = true;
       return wants;
     }
+    if (copied && turn < 3) return this.#send(lid, lib, roots, rows, dirs, failed, turn + 1); // the new item reads the pick
     if (turn < 3 && wait.length && (await this.#seen(lid, before))) return this.#send(lid, lib, roots, rows, dirs, failed, turn + 1);
     return wants;
   }
@@ -915,7 +931,10 @@ export class Scanner extends EventEmitter {
       const q = { kind: r.kind, title: nfo?.title || r.names.title, year: nfo?.year ?? r.names.year, seasons: r.seasons };
       // what the owner picked is not looked for. The pick is kept in titles, by the id that the scanner made.
       const pick = this.#db.prepare('SELECT tmdb FROM titles WHERE iid = ? AND picked = 1').get(r.iid);
-      if (pick) return (r.web = pick.tmdb && this.#tmdb?.byId(q.kind, pick.tmdb));
+      if (pick) {
+        if (pick.tmdb && this.#tmdb?.on) wants.push({ ...q, id: pick.tmdb }); // asked for again when it is old
+        return (r.web = pick.tmdb && this.#tmdb?.byId(q.kind, pick.tmdb));
+      }
       wants.push(q);
       r.web = this.#tmdb?.title(q.kind, q.title, q.year);
       if (r.web) this.#db.prepare('INSERT INTO titles (iid, tmdb) VALUES (?, ?) ON CONFLICT(iid) DO UPDATE SET tmdb = excluded.tmdb WHERE picked = 0').run(r.iid, r.web.id);

@@ -224,6 +224,31 @@ export class Tmdb {
     return [this.#put(key, d ? { ...(kind === 'movie' ? film : series)(d), id: hit.id } : null), Boolean(d || r?.data)];
   }
 
+  // An entry that the owner chose, kept by its id. Asked for again when old, or when force.
+  async #byid(kind, id, sig, force = false) {
+    const key = `by|${kind}|${id}`;
+    const r = this.#row(key);
+    if (!force && r?.data?.v === 2 && this.#now() - r.at < FRESH) return [r.data, false];
+    const d = await this.#get(`${kind === 'movie' ? '/movie' : '/tv'}/${id}`, { append_to_response: 'credits,recommendations' }, sig);
+    if (!d || d.adult === true) return [null, false];
+    const next = this.#put(key, { ...(kind === 'movie' ? film : series)(d), id });
+    return [next, JSON.stringify(next) !== JSON.stringify(r?.data)];
+  }
+
+  // The owner's choice, confirmed by TMDB: the entry, or null when TMDB has no such film or show.
+  async pick(kind, id, sig) {
+    if (!this.on || !Number.isInteger(id) || id < 1 || (kind !== 'movie' && kind !== 'show')) return null;
+    return (await this.#byid(kind, id, sig, true))[0];
+  }
+
+  // What TMDB has under a name, for the owner's choice: [{id, title, year, summary}], at most 10.
+  async search(kind, query, year, sig) {
+    if (!this.on || typeof query !== 'string' || !query.trim() || (kind !== 'movie' && kind !== 'show')) return [];
+    const f = await this.#get(kind === 'movie' ? '/search/movie' : '/search/tv', { query: query.trim().slice(0, 200), [kind === 'movie' ? 'year' : 'first_air_date_year']: Number.isInteger(year) ? year : null }, sig);
+    return list(f?.results).filter((x) => Number.isInteger(x.id) && x.adult !== true).slice(0, 10)
+      .map((x) => ({ id: x.id, title: clean(x.title ?? x.name), year: yearOf(x.release_date ?? x.first_air_date), summary: clean(x.overview, 300) }));
+  }
+
   async #season(id, n, eps, sig) {
     const key = `season|${id}|${n}`;
     const r = this.#row(key);
@@ -252,7 +277,7 @@ export class Tmdb {
       while (next < wants.length && !end && !sig?.aborted && this.on) {
         const w = wants[next++];
         try {
-          const [d, isNew] = await this.#title(w, sig);
+          const [d, isNew] = await (w.id ? this.#byid(w.kind, w.id, sig) : this.#title(w, sig));
           if (isNew) changed = true;
           if (d) for (const [n, eps] of w.seasons ?? []) if (await this.#season(d.id, n, eps, sig)) changed = true;
         } catch (e) {
@@ -288,12 +313,7 @@ export class Tmdb {
 
   // What TMDB knows of a title that the owner chose by its id. Only from what was kept, never asked for.
   byId(kind, id) {
-    if (!this.on || !Number.isInteger(id) || (kind !== 'movie' && kind !== 'show')) return null;
-    for (const r of this.#db.prepare('SELECT at, data FROM tmdb WHERE key LIKE ? ESCAPE ?').all(`${kind}|%`, '\\')) {
-      const data = JSON.parse(r.data ?? 'null');
-      if (data?.id === id && this.#now() - r.at < OLD) return { ...data, at: r.at };
-    }
-    return null;
+    return Number.isInteger(id) && (kind === 'movie' || kind === 'show') ? this.#known(`by|${kind}|${id}`) : null;
   }
 
   // A person's page: {bio, born, died, place, photo}, all empty when unknown, or null. It asks once
