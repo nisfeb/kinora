@@ -168,6 +168,7 @@ test('a ship restart: pokes made meanwhile are delivered exactly once', async (t
 
 test('a ship restart that lost its channels and sessions recovers with a new login', async (t) => {
   const { fake, ship } = await online(t);
+  await fake.acked();
   await fake.stop();
   fake.killChannels();
   fake.expireSessions();

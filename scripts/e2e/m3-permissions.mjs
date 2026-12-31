@@ -82,7 +82,9 @@ try {
     await until('the profiles', async () => { const have = (await owner.get('/api/admin/profiles')).map(p => p.id); return profiles.every(p => have.includes(p)) }, 5000, 50)
     await owner.post('/api/admin/pair', { code, name: 'tablet', profiles })
     must((await d.get(`/api/pair/${poll}`)).state === 'ok', 'pairing')
-    must((await gw.client().get(`/api/pair/${poll}`)).state === 'gone', 'a pairing secret worked twice')
+    const again = gw.client() // an answer that was lost is given once more: the same device, never a second one
+    must((await again.get(`/api/pair/${poll}`)).state === 'ok' && again.cookie === d.cookie, 'a pairing secret made a second device')
+    must((await owner.post('/api/admin/pair', { code, name: 'tablet', profiles }, { raw: true })).status === 404, 'a pairing code worked twice')
     return d
   }
   // Everything the client can see, one item at a time, and what play says of the rest

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { clip, tmp } from './media/kit.js';
 import { wants } from './media/open.js';
 import { cleanPlay, remote, tune } from './remote.js';
@@ -13,7 +13,7 @@ import { until } from './testing/fake-ship.js';
 const IID = 'abcdefgh1234';
 const film = clip(tmp('kremote-'), 'film.mkv', { v: 40, a: 40 });
 const caps = { h264: 5.1, aac: true, opus: true };
-Object.assign(tune, { askMs: 1500, retryMs: 4000, first: [150, 300, 600] });
+Object.assign(tune, { askMs: 5000, retryMs: 4000, first: [150, 300, 600] });
 
 const open = (v, body = {}, over = {}) => v.remote.open({ ship: '~fed', iid: IID, pid: 'owner', w: wants({ caps, at: 0, ...body }), maxHeight: null, ...over });
 
@@ -58,6 +58,26 @@ test('a stream closed while a part arrives leaves no folder', async (t) => {
   await until(() => !left().length);
   await new Promise((r) => setTimeout(r, 300));
   assert.deepEqual(left(), []);
+});
+
+test('a folder that cannot go while a part arrives goes after it', async (t) => {
+  const { v } = await pair(t, { [IID]: film });
+  let left;
+  v.wire.pull = async (_, __, file) => {
+    if (!left) { writeFileSync(`${file}.part`, ''); chmodSync(dirname(file), 0o500); } // stands for a file that keeps coming
+    left ??= Promise.withResolvers();
+    await left.promise;
+    if (existsSync(dirname(file))) chmodSync(dirname(file), 0o700);
+    throw new Error('ended');
+  };
+  const o = await open(v);
+  await until(() => left);
+  o.release();
+  const dirs = () => readdirSync(join(v.config.data, 'cache')).filter((f) => f.startsWith('far-'));
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(dirs().length, 1);
+  left.resolve();
+  await until(() => !dirs().length);
 });
 
 test('a grant for one ship is no use to another, and a comet gets a ticket', async (t) => {

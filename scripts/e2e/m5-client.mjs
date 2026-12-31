@@ -53,7 +53,8 @@ try {
     const tv = size === 'tv', check = (name, fn) => r.check(`${size}: ${name}`, fn)
     for (const l of (await c.get('/api/lists')).playlists) await c.del(`/api/lists/${l.id}`)
     for (const l of (await c.get('/api/lists')).later) await c.post('/api/later', { ref: l.ref, on: false })
-    await c.post('/api/watched', { refs: (await c.get('/api/history')).map(h => h.item.ref), done: false })
+    const old = (await c.get('/api/history')).map(h => h.item.ref)
+    if (old.length) await c.post('/api/watched', { refs: old, done: false })
     const p = await page(b, pel, { cookie: 'none=0' }, viewport)
     p.setDefaultTimeout(15000)
     if (tv) { await p.evaluate(() => localStorage.setItem('kinora.layout', 'tv')); await p.reload() }
@@ -129,7 +130,7 @@ try {
         await tap(p.getByRole('navigation', { name: 'Owner sections' }).getByRole('link', { name: s })); await sleep(300); await shot(`owner-${s.toLowerCase()}`); await fits()
       }
     })
-    await check('sign out', async () => { await menu('Sign out'); await role('tab', 'I am the owner').waitFor() })
+    await check('sign out', async () => { await menu('Sign out'); await tap(p.getByRole('dialog').getByRole('button', { name: 'Sign out' })); await role('tab', 'I am the owner').waitFor() })
     await check('no errors in the page', () => must(!p.errors.length, p.errors.join('; ')))
     await p.context().close()
   }

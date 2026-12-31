@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { expect, owner, test } from './fixture'
 
 const play = (r: string, at = '') => '/#/play/' + encodeURIComponent(r) + at
@@ -148,6 +150,18 @@ test('a stream that always fails to decode ends in a dialog', async ({ page }) =
   await expect(page.getByRole('alertdialog')).toBeVisible()
 })
 
+for (const slow of [1, 6]) test(`a damaged part of the film ends in a dialog and is not asked for without end (CPU ${slow} times slower)`, async ({ page }) => {
+  // a slow device takes another way: the media source closes, and hls.js opens it again by itself
+  if (slow > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: slow })
+  const bad = Buffer.from(fs.readFileSync(path.resolve('mock/media/hls/1.m4s')))
+  bad.fill(0, bad.indexOf('mdat') + 8)
+  let hits = 0
+  await page.route('**/api/play/*/1.m4s', r => { hits++; return r.fulfill({ contentType: 'video/mp4', body: bad }) })
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect(page.getByRole('alertdialog')).toBeVisible({ timeout: 20000 })
+  expect(hits).toBeLessThan(12)
+})
+
 test('Escape leaves from the Resume dialog, the error dialog and the controls', async ({ page }) => {
   await page.goto('/#/')
   await page.goto(play('~fed:lantern'))
@@ -209,6 +223,18 @@ test('every menu of the player opens inside the screen', async ({ page }) => {
   }
 })
 
+test('full screen stays at the right edge when it is alone on a second line', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'one line has room for all')
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.mouse.move(50, 50)
+  // without these three the first line is full with all but the last
+  await page.evaluate(() => document.querySelectorAll<HTMLElement>('.buttons > *').forEach(e => { if (e.querySelector('[aria-label=Version], [aria-label=Chapters], [aria-label=Speed]')) e.style.display = 'none' }))
+  const row = (await page.locator('.buttons').boundingBox())!, b = (await page.getByRole('button', { name: 'Full screen' }).boundingBox())!
+  expect(b.y).toBeGreaterThan(row.y + 40)
+  expect(Math.abs(row.x + row.width - b.x - b.width)).toBeLessThan(2)
+})
+
 test('a tap on the video of a phone hides the controls and does not pause', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'a pointer click pauses')
   await page.goto(play('~fed:vesper', '?at=0'))
@@ -230,10 +256,12 @@ test('the page of a film with a place offers Resume at once and From the start, 
   await expect.poll(() => time(page)).toBeGreaterThan(29)
   watch = { pos: 30000, duration: 60000, done: true }
   await page.goto('/#/')
+  await expect(page.getByRole('heading', { name: 'The Lantern Keepers', level: 1 })).toHaveCount(0) // else both changes can come before one paint
   await page.goto('/#/i/' + encodeURIComponent('~fed:lantern'))
   await expect(page.getByRole('link', { name: /^Resume/ })).toBeVisible()
   watch = { pos: 59000, duration: 60000, done: true }
   await page.goto('/#/')
+  await expect(page.getByRole('heading', { name: 'The Lantern Keepers', level: 1 })).toHaveCount(0) // else both changes can come before one paint
   await page.goto('/#/i/' + encodeURIComponent('~fed:lantern'))
   await expect(page.getByRole('link', { name: 'Play', exact: true })).toBeVisible()
 })
@@ -400,6 +428,57 @@ test('another version of the film starts with its own audio and subtitles', asyn
   await page.getByRole('menuitemradio').nth(1).click()
   await expect.poll(() => bodies.length).toBe(2)
   expect(bodies[1]).toMatchObject({ version: 1, audio: null, sub: null })
+})
+
+test('another version keeps the language of the subtitle, not its number', async ({ page }) => {
+  let n = 0
+  await page.route('**/api/play', async r => {
+    if (r.request().method() !== 'POST') return r.continue()
+    const res = await r.fetch(), b = await res.json()
+    // the other file has the same languages in another order
+    if (n++) b.play.subs = [{ n: 2, lang: 'fra', title: 'Francais', forced: false, kind: 'text' }, { n: 3, lang: 'eng', title: 'English', forced: false, kind: 'text' }]
+    return r.fulfill({ response: res, json: b })
+  })
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.mouse.move(50, 50)
+  await page.getByRole('button', { name: /^Subtitles/ }).click()
+  await page.getByRole('menuitemradio', { name: /English/ }).click()
+  await page.getByRole('button', { name: /^Version/ }).click()
+  await page.getByRole('menuitemradio').nth(1).click()
+  await expect.poll(() => n).toBe(2)
+  await expect.poll(() => page.evaluate(() => [...(window as any).__player.querySelectorAll('track')].filter((t: any) => t.track.mode === 'showing').map((t: any) => t.srclang))).toEqual(['eng'])
+})
+
+test('C takes a burned in subtitle away when it puts a text one on', async ({ page }) => {
+  const bodies: any[] = []
+  page.on('request', r => { if (r.url().endsWith('/api/play') && r.method() === 'POST') bodies.push(r.postDataJSON()) })
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.mouse.move(50, 50)
+  await page.getByRole('button', { name: /^Subtitles/ }).click()
+  const opened = page.waitForResponse(r => r.url().endsWith('/api/play'))
+  await page.getByRole('menuitemradio', { name: /burned in/ }).click()
+  await opened
+  await expect(page.getByRole('button', { name: /^Subtitles/ })).toBeEnabled()
+  await page.waitForTimeout(300)
+  await page.keyboard.press('c')
+  await expect.poll(() => bodies.length).toBe(3)
+  expect(bodies[2].sub).toBeNull()
+})
+
+test('the letter keys work with Caps Lock on', async ({ page }) => {
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.keyboard.press('Shift+M')
+  expect(await page.evaluate(() => (window as any).__player.muted)).toBe(true)
+})
+
+test('a title that is gone says so and offers no second try', async ({ page }) => {
+  await page.goto(play('~fed:nothere'))
+  const box = page.getByRole('alertdialog')
+  await expect(box).toContainText('not shared with you any more')
+  await expect(box.getByRole('button', { name: 'Try again' })).toHaveCount(0)
 })
 
 test('the round buttons of the player are 44 px and apart, also on 320 px', async ({ page, isMobile }) => {
