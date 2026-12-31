@@ -154,26 +154,6 @@
   =/  m  (mare ,~)
   ^-  form:m
   ;<  ~  bind:m  start
-
-::  a catalog of our films with these titles, and the shelves of friends
-::
-++  stage
-  |=  [l=(list @t) shelves=json lists=json]
-  (stage-w l shelves lists (j '[]'))
-++  stage-w
-  |=  [l=(list @t) shelves=json lists=json watch=json]
-  =/  m  (mare ,~)
-  ^-  form:m
-  =/  film
-    |=  t=@t
-    %-  pairs:enjs:format
-    :~  ['id' s+t]  ['lib' s+'m']  ['kind' s+'movie']  ['title' s+t]  ['sort' s+'']
-        ['added' (numb:enjs:format (met 3 t))]
-    ==
-  =/  cat=json  (pairs:enjs:format ~[['libs' o+~] ['items' a+(turn l film)]])
-  =/  refs=json
-    (pairs:enjs:format ~[['refs' a+(turn l |=(t=@t s+(rap 3 '~fed:' t ~)))]])
-  ;<  ~  bind:m  (jab-bowl |=(b=bowl b(our ~fed, src ~fed, now ~2026.6.1)))
   ;<  ~  bind:m
     %-  set-scry-gate
     |=  p=path
@@ -387,7 +367,29 @@
     ?.  ?=([%give %fact * %http-response-data *] c)  ~
     `!<((unit octs) q.cage.p.c)
   (ex-equal !>(sent) !>(`(list (unit octs))`~[`font]))
-
+::  a catalog of our films with these titles, and the shelves of friends
+::
+++  stage
+  |=  [l=(list @t) shelves=json lists=json]
+  (stage-w l shelves lists (j '[]'))
+++  stage-w
+  |=  [l=(list @t) shelves=json lists=json watch=json]
+  =/  m  (mare ,~)
+  ^-  form:m
+  =/  film
+    |=  t=@t
+    %-  pairs:enjs:format
+    :~  ['id' s+t]  ['lib' s+'m']  ['kind' s+'movie']  ['title' s+t]  ['sort' s+'']
+        ['added' (numb:enjs:format (met 3 t))]
+    ==
+  =/  cat=json  (pairs:enjs:format ~[['libs' o+~] ['items' a+(turn l film)]])
+  =/  refs=json
+    (pairs:enjs:format ~[['refs' a+(turn l |=(t=@t s+(rap 3 '~fed:' t ~)))]])
+  ;<  ~  bind:m  (jab-bowl |=(b=bowl b(our ~fed, src ~fed, now ~2026.6.1)))
+  ;<  ~  bind:m
+    %-  set-scry-gate
+    |=  p=path
+    ?+  p  ~
       [%gx @ %kinora @ %catalog *]  `!>(cat)
       [%gx @ %kinora @ %shelves *]  `!>(shelves)
       [%gx @ %kinora @ %visible *]  `!>(refs)
@@ -399,14 +401,6 @@
   ;<  *  bind:m  (do-init %kinora-web agent)
   (pure:m ~)
 ++  nolists  (j '{"later":[],"playlists":{}}')
-++  bodies
-  |=  caz=(list card)
-  ^-  (list @t)
-  %+  murn  caz
-  |=  c=card
-  ?.  ?=([%give %fact * %http-response-data *] c)  ~
-  =/  d  !<((unit octs) q.cage.p.c)
-  ?~(d ~ `q.u.d)
 ++  titles
   |=  b=@t
   ^-  (list @t)
