@@ -45,7 +45,9 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
   useEffect(() => { if (!saving.current) setPatch({}) }, [d])
   const [edit, setEdit] = useState<any>(null)
   const [fix, setFix] = useState<any>(null)
+  const [findSubs, setFindSubs] = useState<any>(null)
   const openMatch = () => import('./owner/match').then(m => setFix(() => m.ItemMatch), () => toast('Could not load the form. Try again.'))
+  const openSubs = () => import('./owner/subs').then(m => setFindSubs(() => m.SubsPanel), () => toast('Could not load the panel. Try again.'))
   const openEdit = () => import('./owner/edit').then(m => setEdit(() => m.ItemEdit), () => toast('Could not load the editor. Try again.'))
   useRestore(!!d?.children || !!d?.related)
   if (!d) return error
@@ -125,11 +127,13 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
             <AddToFolder owner={!!owner} refs={d.kind === 'movie' || d.kind === 'show' || d.kind === 'artist' || d.kind === 'album' ? [d.ref] : []} />
             {owner && !d.from && !SHIP && <button class="btn" onClick={openEdit}>Edit details</button>}
             {owner && !d.from && !SHIP && (d.kind === 'movie' || d.kind === 'show') && <button class="btn" onClick={openMatch}>Fix TMDB match</button>}
+            {owner && !d.from && !SHIP && (d.kind === 'movie' || d.kind === 'episode') && <button class="btn" onClick={openSubs}>Find subtitles online</button>}
             {owner && !d.from && !SHIP && <button class="btn" onClick={() => import('./owner/artwork').then(m => m.openArtwork(d), () => toast('Could not load the picture panel. Try again.'))}>Pictures</button>}
             {target && resume && <a class="btn" href={href('play', target.ref) + '?at=0'}>From the start</a>}
           </div>
         </div>
       </div>
+      {findSubs && (() => { const S = findSubs; return <S d={d} onClose={() => setFindSubs(null)} /> })()}
       {fix && (() => { const M = fix; return <M d={d} onClose={() => setFix(null)} /> })()}
       {edit && (() => { const E = edit; return <E d={d} onClose={() => setEdit(null)} /> })()}
       <div class="below">

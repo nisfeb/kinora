@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { load, save } from './store'
-import { api, ApiError, Card, Detail, fmtTime, img, Lists, playable, useApi } from './api'
+import { api, ApiError, Card, Detail, fmtTime, img, Lists, playable, SHIP, useApi } from './api'
+import type { Change } from './owner/subs'
 import { capabilities } from './caps'
 import { focusEl, isBack, isTv, mediaKey } from './focus'
 import { go, href } from './route'
 import { hlsConfig, loadHls } from './hls'
 import { NO_STEER, parseRoom, RoomNote, RoomStrip, useRoom } from './roomplay'
 import { skipAt } from './skip'
-import { Icon, Menu, Modal, Dialog, Slider } from './ui'
+import { Icon, Menu, Modal, Dialog, Slider, toast } from './ui'
 
 type Sub = { n: number; lang: string; title: string; forced: boolean; kind: 'text' | 'image' }
 type Play = {
@@ -30,15 +31,16 @@ const KEYS: [string, string][] = [
   ['F', 'Full screen'], ['P', 'Picture in picture'], ['C', 'Next subtitle track'], ['< and >', 'Slower and faster'],
   ['N', 'Next title'], ['S', 'Skip the intro, recap or credits'], ['?', 'This list'], ['Escape', 'Close, or leave the player'],
 ]
+const FIND = -1 // the entry of the subtitle menu that is no track
 const label = (x: { lang: string; title: string }, i: number) => [x.title, x.lang && x.lang.toUpperCase()].filter(Boolean).join(' / ') || 'Track ' + (i + 1)
 
-export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
+export function Player({ ref0, q, owner }: { ref0: string; q: URLSearchParams; owner?: boolean }) {
   const video = useRef<HTMLVideoElement>(null)
   const shell = useRef<HTMLDivElement>(null)
   // Everything that must outlive a render and that callbacks read.
   const m = useRef({
     sid: '', hls: null as any, pos: 0, held: false, stay: false, opening: false, dur: 0, hide: 0, ticker: 0, seekT: 0, reopens: [] as number[], gen: 0,
-    pick: { height: null, audio: null, sub: null, version: null } as Pick, subSel: null as number | null, thumbs: null as Thumbs | null, menu: null as HTMLElement | null,
+    pick: { height: null, audio: null, sub: null, version: null } as Pick, base: null as number | null, subSel: null as number | null, thumbs: null as Thumbs | null, menu: null as HTMLElement | null,
   })
   const { data: card, error: cardError } = useApi<Detail>('/api/items/' + ref0)
   // What the cache held at the start may be old. The place to resume is read from the answer that came after it.
@@ -57,6 +59,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   const listId = q.get('list')
   const [rate, setRate] = useState(1)
   const [help, setHelp] = useState(false)
+  const [finder, setFinder] = useState<any>(null) // the panel for subtitles from the internet, when it is open
   const lists = useApi<Lists>(listId ? '/api/lists' : null).data
   // In a playlist the next title is the next one in the list. Otherwise it is the next episode.
   const pl = lists?.playlists.find(p => p.id === listId)
@@ -334,6 +337,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   const key = useRef<(e: KeyboardEvent) => void>()
   key.current = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return
+    if (finder) return // the panel has its own keys
     if (help) { if (e.key === 'Escape') { e.preventDefault(); setHelp(false) } return }
     const t = e.target as HTMLElement
     poke()
@@ -428,6 +432,20 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   const curChapter = [...(play?.chapters || [])].reverse().find(c => c.at / 1000 <= ui.t)
   const curVersion = m.current.pick.version ?? play?.versions[0]?.n ?? null
   const burned = m.current.pick.sub
+  // The owner can add and remove subtitles of a film of this ship. The new ones come last, so the numbers of the others hold.
+  const canFind = !!owner && !SHIP && !!card && !card.from && (card.kind === 'movie' || card.kind === 'episode')
+  const openFinder = () => import('./owner/subs').then(x => setFinder(() => x.SubsPanel), () => toast('Could not load the panel. Try again.'))
+  const changed = ({ had, removed }: Change) => {
+    const mm = m.current
+    // the tracks that are not from the internet come first and stay the same, so this is known from the first change
+    mm.base ??= (s?.play.subs.length ?? 0) - had
+    if (removed !== undefined && mm.subSel !== null) {
+      const k = mm.subSel - mm.base
+      if (k === removed) mm.subSel = null // the one on the screen is gone
+      else if (k > removed) mm.subSel--
+    }
+    open(mm.pos * 1000) // the stream starts again at its place with the new list
+  }
   const subValue = burned ?? subSel
   const subName = (t: Sub, i: number) => label(t, i) + (t.forced ? ' (forced)' : '') + (t.kind === 'image' ? ' (burned in)' : '')
 
@@ -468,8 +486,9 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
           <span class="grow" />
           {play && play.audio.length > 1 && <Menu up icon="audio" label="Audio" value={s!.audio ?? m.current.pick.audio} options={play.audio.map((a, i) => ({ value: a.n as number | null, label: label(a, i) + (a.channels > 2 ? ` ${a.channels}ch` : '') }))}
             onPick={n => open(m.current.pos * 1000, { audio: n })} />}
-          {play && play.subs.length > 0 && <Menu up icon="subs" label="Subtitles" value={subValue} options={[{ value: null as number | null, label: 'Off' }, ...play.subs.map((t, i) => ({ value: t.n as number | null, label: subName(t, i) }))]}
+          {play && (play.subs.length > 0 || canFind) && <Menu up icon="subs" label="Subtitles" value={subValue} options={[{ value: null as number | null, label: 'Off' }, ...play.subs.map((t, i) => ({ value: t.n as number | null, label: subName(t, i) })), ...(canFind ? [{ value: FIND as number | null, label: 'Find online\u2026' }] : [])]}
             onPick={n => {
+              if (n === FIND) { openFinder(); return }
               const t = play.subs.find(x => x.n === n)
               if (t?.kind === 'image') open(m.current.pos * 1000, { sub: n })
               else if (burned !== null) { select(n); open(m.current.pos * 1000, { sub: null }) }
@@ -509,6 +528,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
           <button class={'btn' + (retry ? '' : ' primary')} data-autofocus={retry ? undefined : true} onClick={leave}>Go back</button>
         </Dialog></div>
       )}
+      {finder && card && (() => { const F = finder; return <F d={{ ref: card.ref, title: card.title }} version={curVersion} onClose={() => { m.current.base = null; setFinder(null) }} onChange={changed} /> })()}
       {help && (
         <Modal label="Keyboard shortcuts" onClose={() => setHelp(false)}>
           <h2>Keyboard shortcuts</h2>

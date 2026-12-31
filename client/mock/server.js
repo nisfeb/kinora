@@ -6,7 +6,7 @@
 //
 // Test hooks, not part of the API: POST /mock/approve (approve a pairing),
 // POST /mock/drop-sessions (forget every play session), POST /mock/revoke
-// (answer progress with 403), POST /mock/config {tmdbKey, agent, ffmpeg, wire, artProblems} (what /api/admin/status and settings report).
+// (answer progress with 403), POST /mock/config {tmdbKey, subsKey, subsScenario: ok|none|daily|fail, agent, ffmpeg, wire, artProblems} (what /api/admin/status and settings report).
 // Rooms for watching together, and the hooks that make another member act: see mock/rooms.js.
 // start({music: true}) adds a music library, an invented catalog of artists, albums and tracks (docs/MUSIC.md). Its hooks:
 // GET /mock/peak (most sessions open at once), GET /mock/caps (the caps of the last play request), GET /mock/plays (tracks played to the end), and POST /mock/config {badTracks: [ids]}
@@ -217,7 +217,9 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
   let nextDevice = 1
   const newDevice = o => ({ id: 'dev' + nextDevice++, created: Date.now(), seen: Date.now(), profiles: [], ...o })
   devices.set('seeded', newDevice({ owner: false, profile: null, name: 'Living room TV', profiles: ['kid', 'guest'] }))
-  const config = { tmdbKey: false, agent: true, ffmpeg: true, badTracks: [] }
+  const config = { tmdbKey: false, agent: true, ffmpeg: true, badTracks: [], subsKey: false, subsScenario: 'ok' }
+  const subsHave = new Map() // ref -> the tracks that were downloaded, oldest first
+  let subsLeft = 20
   const musicLibs = music ? ['~fed:music', '~pel:tunes'] : []
   const T0 = Date.now() - 86400000
   watch.set('~fed:lantern', { pos: 17000, duration: CLIP, done: false, at: T0 + 3000 })
@@ -246,7 +248,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
   }
   const adminState = {
     pics: new Map(), mine: new Map(), ship: '~fed', items, profiles, pins, devices, pairs, sessions, meta, emit, card,
-    get tmdbKey() { return config.tmdbKey }, get agent() { return config.agent }, get ffmpeg() { return config.ffmpeg }, get wire() { return config.wire }, get artProblems() { return config.artProblems },
+    get tmdbKey() { return config.tmdbKey }, get subsKey() { return config.subsKey }, get agent() { return config.agent }, get ffmpeg() { return config.ffmpeg }, get wire() { return config.wire }, get artProblems() { return config.artProblems },
   }
   adminState.legacy = pid => (pid === 'kid' ? childSafe : () => true)
   const admin = makeAdmin(adminState)
@@ -349,6 +351,36 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
       }
       const ok = c => c && age(pid)(c)
       const C = card
+      // subtitles from the internet: the owner, our own films and episodes, and what config.subsScenario says
+      const sm0 = /^\/api\/subs\/([^/]+)$/.exec(p)
+      if (sm0) {
+        if (!dev.owner || !profiles.find(x => x.id === pid)?.owner) return fail(res, 403, 'forbidden', 'Only the owner can do that.')
+        const ref = decodeURIComponent(sm0[1]), c = byRef(ref)
+        if (!ok(c) || c.from || (c.kind !== 'movie' && c.kind !== 'episode')) return fail(res, 404, 'missing', 'No such film or episode.')
+        const have = subsHave.get(ref) ?? [], on = config.subsKey && !!adminState.subsOn(), daily = config.subsScenario === 'daily'
+        const lang = (method === 'GET' ? q.get('lang') : body?.lang) ?? 'en'
+        const file = method === 'GET' ? null : method === 'POST' ? body?.file : Number(q.get('file'))
+        if (typeof lang !== 'string' || !/^[a-z]{2,3}(-[a-z]{2})?$/i.test(lang)) return fail(res, 400, 'bad-request', 'That is not a language code.')
+        if (method === 'GET') {
+          const hit = [[11, 'Harbor.Lights.2001.1080p.BluRay.x264', false, 1840], [12, 'Harbor.Lights.2001.720p.WEB-DL', true, 420], [13, 'Harbor Lights 2001 DVDRip', false, 95]]
+          return send(res, 200, { on, key: !!config.subsKey, lang, have, left: !on ? null : daily ? 0 : subsLeft, daily: on && daily ? { until: Date.now() + 3600e3 } : null,
+            results: !on || config.subsScenario === 'none' ? [] : hit.map(([f, release, hi, downloads]) => ({ file: f, lang, release, hi, downloads, have: have.some(h => h.lang === lang && h.file === f) })) })
+        }
+        if (method === 'POST') {
+          if (!config.subsKey) return fail(res, 409, 'no-key', 'No OpenSubtitles key is set in the config file.')
+          if (!on) return fail(res, 409, 'subs-off', 'Subtitles from the internet are switched off in the settings.')
+          if (!Number.isSafeInteger(file) || file < 1) return fail(res, 400, 'bad-request', 'That is not a file number.')
+          if (daily) return fail(res, 429, 'daily', 'The downloads of the day are used up. They come back tomorrow.')
+          if (config.subsScenario === 'fail') return fail(res, 502, 'provider', 'OpenSubtitles did not answer, or the answer cannot be used. Try again later.')
+          if (!have.some(h => h.lang === lang && h.file === file)) { subsHave.set(ref, [...have, { lang, file }]); subsLeft = Math.max(0, subsLeft - 1) }
+          return send(res, 200, { ok: true, have: subsHave.get(ref), left: subsLeft })
+        }
+        if (method === 'DELETE') {
+          if (!have.some(h => h.lang === lang && h.file === file)) return fail(res, 404, 'missing', 'That subtitle is not kept.')
+          subsHave.set(ref, have.filter(h => !(h.lang === lang && h.file === file)))
+          return send(res, 200, { ok: true, have: subsHave.get(ref) })
+        }
+      }
       if (p.startsWith('/api/rooms')) {
         try {
           const out = rooms.api(method, p, body, { dev, pid, ok, owner: dev.owner && !!profiles.find(x => x.id === pid)?.owner })
@@ -559,7 +591,8 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
             mode: c.direct ? 'direct' : 'remux', duration: CLIP, segs: Array(10).fill(4000),
             video: { codec: 'avc1.64001e', width: 640, height: 360 },
             audio: [{ n: 0, lang: 'eng', title: 'Stereo', codec: 'aac', channels: 2 }, { n: 1, lang: 'fra', title: 'Francais', codec: 'aac', channels: 2 }],
-            subs: [{ n: 2, lang: 'eng', title: 'English', forced: false, kind: 'text' }, { n: 3, lang: 'fra', title: 'Francais', forced: false, kind: 'text' }, { n: 4, lang: 'jpn', title: 'Japanese', forced: false, kind: 'image' }],
+            subs: [{ n: 2, lang: 'eng', title: 'English', forced: false, kind: 'text' }, { n: 3, lang: 'fra', title: 'Francais', forced: false, kind: 'text' }, { n: 4, lang: 'jpn', title: 'Japanese', forced: false, kind: 'image' },
+              ...(c.from ? [] : subsHave.get(c.ref) ?? []).map((h, i) => ({ n: 5 + i, lang: h.lang, title: 'Online', forced: false, kind: 'text' }))],
             versions: [{ n: 0, height: 1080, codec: 'h264', size: 1 }, { n: 1, height: 720, codec: 'h264', size: 1 }],
             chapters: [{ at: 0, title: 'Opening' }, { at: 12000, title: 'The harbor' }, { at: 27000, title: 'Storm' }, ...(c.kind === 'episode' ? [{ at: 34000, title: 'End credits' }] : [])],
             heights: [1080, 720, 480],
