@@ -1,6 +1,6 @@
 import './select.css'
 import type { JSX } from 'preact'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { api, Card, Items, SHIP } from './api'
 import { focusEl, isBack } from './focus'
 import { AddToFolder, OnFiled } from './folders'
@@ -8,7 +8,7 @@ import { Icon, toast } from './ui'
 
 // Select mode: the owner picks several titles and does one thing with all of them.
 // The cards stay the same links. In select mode they are checkboxes, so a tap picks and does not open.
-export type Pick = (c: Card) => JSX.HTMLAttributes<HTMLAnchorElement>
+export type Pick = (c: Card, checked: boolean) => JSX.HTMLAttributes<HTMLAnchorElement>
 // what a folder can hold
 export const canPick = (c: Card) => c.kind === 'movie' || c.kind === 'show' || c.kind === 'artist' || c.kind === 'album'
 const MAX = 5000 // the routes take no more titles in one request, and a folder holds no more
@@ -42,11 +42,14 @@ export function useSelection({ owner, items, total, base, filter }: { owner: boo
     else put([c], !picked.has(c.ref))
     last.current = c.ref
   }
-  const pick: Pick | undefined = on ? c => ({
-    role: 'checkbox', 'aria-checked': picked.has(c.ref), draggable: false,
-    onClick: e => { e.preventDefault(); flip(c, e.shiftKey) },
-    onKeyDown: e => { if (e.key === ' ') { e.preventDefault(); flip(c, e.shiftKey) } },
-  }) : undefined
+  // The same function for as long as select mode is on, so that a card is drawn again only when it is picked or dropped.
+  const now = useRef(flip)
+  now.current = flip
+  const pick = useCallback<Pick>((c, checked) => ({
+    role: 'checkbox', 'aria-checked': checked, draggable: false,
+    onClick: e => { e.preventDefault(); now.current(c, e.shiftKey) },
+    onKeyDown: e => { if (e.key === ' ') { e.preventDefault(); now.current(c, e.shiftKey) } },
+  }), [])
 
   // Reads every page, since most of what matches is not loaded. All of it is picked or nothing is.
   const all = async () => {
@@ -99,7 +102,7 @@ export function useSelection({ owner, items, total, base, filter }: { owner: boo
   const here = new Set(items.map(c => c.ref))
   const away = [...picked].filter(([r]) => !here.has(r)), old = away.filter(([, p]) => p.filter !== filter).length
   return {
-    on, pick, busy, all, total, old, rest: away.length - old, whole: items.length >= (total ?? 0), search: !base,
+    on, pick: on ? pick : undefined, has: (c: Card) => on && picked.has(c.ref), busy, all, total, old, rest: away.length - old, whole: items.length >= (total ?? 0), search: !base,
     cards: [...picked.values()].map(p => p.c), last, filed,
     notes: Object.values(notes), hush: () => { filing.current++; setNotes({}) },
     clear: () => { stop(); filing.current++; setPicked(new Map()); setNotes({}) },

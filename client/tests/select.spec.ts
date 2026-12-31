@@ -363,6 +363,24 @@ test('the bar of a phone has room for five buttons in one row, and a long failur
   await page.screenshot({ path: 'shots/select-phone-five.png' })
 })
 
+test('picking one title draws only that card again', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop')
+  await owner(page); await big(page, () => 400); await page.goto(LIB)
+  await expect(cards(page).first()).toBeVisible()
+  await select(page)
+  for (const list of [false, true]) {
+    if (list) { await btn(page, 'View').click(); await page.getByRole('menuitemradio', { name: 'List' }).click() }
+    const all = page.locator('main [role=checkbox]')
+    // Preact makes new handlers for a card that it draws again, which it keeps on the element
+    const keep = () => all.evaluateAll(l => { const k = (e: any) => Object.values(e.l ?? {})[0]; const w = window as any, now = l.map(k); const n = w.was ? now.filter((f, i) => f !== w.was[i]).length : -1; w.was = now; return [n, now.filter(Boolean).length] })
+    await page.evaluate(() => { delete (window as any).was })
+    expect((await keep())[1]).toBeGreaterThan(50)
+    await all.nth(3).click()
+    await expect(all.nth(3)).toBeChecked({ checked: !list })
+    expect((await keep())[0]).toBe(1)
+  }
+})
+
 test('a late look into the folder does not touch what was picked after a clear', async ({ page }) => {
   await owner(page); await page.goto(LIB)
   await expect(cards(page).first()).toBeVisible()

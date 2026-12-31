@@ -1,5 +1,6 @@
 import './libview.css'
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { Component } from 'preact'
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Card, fmtRun, seed } from './api'
 import { go, href } from './route'
 import type { Pick } from './select'
@@ -42,10 +43,33 @@ const CELL: Record<string, (c: Card) => string> = {
   year: c => c.year ? String(c.year) : '', rating: c => c.rating ?? '', duration: c => c.duration ? fmtRun(c.duration) : '', added: c => day(c.added),
 }
 
-export function ListView({ items, sorts, sort, dir, onSort, pick }: {
-  items: Card[]; sorts: { value: string; label: string }[]; sort: string; dir: string; onSort: (sort: string, dir: string) => void; pick?: Pick
+type RowProps = { c: Card; cols: { value: string }[]; pick?: Pick; on: boolean }
+class Row extends Component<RowProps> {
+  shouldComponentUpdate(n: RowProps) { const p = this.props; return n.c !== p.c || n.cols !== p.cols || n.pick !== p.pick || n.on !== p.on }
+  render({ c, cols, pick, on }: RowProps) {
+    const open = () => seed('/api/items/' + c.ref, c)
+    return (
+      <tr onClick={e => {
+        if ((e.target as Element).closest('a')) return
+        if (pick) e.currentTarget.querySelector('a')!.dispatchEvent(new MouseEvent('click', { cancelable: true, shiftKey: e.shiftKey }))
+        else { open(); go(href('i', c.ref)) }
+      }}>
+        {cols.map(({ value: k }) => k === 'title'
+          ? <td key={k}><a href={href('i', c.ref)} data-fk={c.ref} onClick={open} {...pick?.(c, on)}>
+              <b>{c.title}</b>{c.from && <small>{c.from}</small>}
+              {c.watch?.done && <span class="done in" title="Watched"><Icon n="check" /></span>}
+              {!!c.unwatched && !c.watch?.done && <small>{c.unwatched} unwatched</small>}
+            </a></td>
+          : <td key={k} class={'c-' + k}>{CELL[k](c)}</td>)}
+      </tr>
+    )
+  }
+}
+
+export function ListView({ items, sorts, sort, dir, onSort, pick, has }: {
+  items: Card[]; sorts: { value: string; label: string }[]; sort: string; dir: string; onSort: (sort: string, dir: string) => void; pick?: Pick; has?: (c: Card) => boolean
 }) {
-  const cols = ['title', 'year', 'rating', 'duration', 'added'].flatMap(k => sorts.find(s => s.value === k) ?? [])
+  const cols = useMemo(() => ['title', 'year', 'rating', 'duration', 'added'].flatMap(k => sorts.find(s => s.value === k) ?? []), [sorts.map(s => s.value).join()])
   return (
     <table class={'list by-' + sort}>
       <thead><tr>{cols.map(({ value: k, label }) => (
@@ -55,24 +79,7 @@ export function ListView({ items, sorts, sort, dir, onSort, pick }: {
           </button>
         </th>
       ))}</tr></thead>
-      <tbody>{items.map(c => {
-        const open = () => seed('/api/items/' + c.ref, c)
-        return (
-          <tr key={c.ref} onClick={e => {
-            if ((e.target as Element).closest('a')) return
-            if (pick) e.currentTarget.querySelector('a')!.dispatchEvent(new MouseEvent('click', { cancelable: true, shiftKey: e.shiftKey }))
-            else { open(); go(href('i', c.ref)) }
-          }}>
-            {cols.map(({ value: k }) => k === 'title'
-              ? <td key={k}><a href={href('i', c.ref)} data-fk={c.ref} onClick={open} {...pick?.(c)}>
-                  <b>{c.title}</b>{c.from && <small>{c.from}</small>}
-                  {c.watch?.done && <span class="done in" title="Watched"><Icon n="check" /></span>}
-                  {!!c.unwatched && !c.watch?.done && <small>{c.unwatched} unwatched</small>}
-                </a></td>
-              : <td key={k} class={'c-' + k}>{CELL[k](c)}</td>)}
-          </tr>
-        )
-      })}</tbody>
+      <tbody>{items.map(c => <Row key={c.ref} c={c} cols={cols} pick={pick} on={!!has?.(c)} />)}</tbody>
     </table>
   )
 }

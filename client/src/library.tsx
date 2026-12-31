@@ -125,8 +125,8 @@ export function LibraryPage({ ref0, q, owner }: { ref0: string; q: URLSearchPara
         !first.data ? <div class="grid">{Array.from({ length: 18 }, (_, i) => <div key={i} class="sk sk-card" />)}</div> :
         !items.length ? <p class="lede">Nothing matches.</p> :
         kind === 'track' ? <TrackList items={items} /> :
-        view === 'list' ? <ListView items={items} sorts={sorts} sort={sort} dir={dir} onSort={(sort, dir) => nav({ sort, dir })} pick={sel.pick} /> :
-        <div class="grid">{items.map(c => <CardView key={c.ref} c={c} pick={sel.pick} />)}</div>}
+        view === 'list' ? <ListView items={items} sorts={sorts} sort={sort} dir={dir} onSort={(sort, dir) => nav({ sort, dir })} pick={sel.pick} has={sel.has} /> :
+        <div class="grid">{items.map(c => <CardView key={c.ref} c={c} pick={sel.pick} on={sel.has(c)} />)}</div>}
       {failed && <p class="lede">Could not load more. <button class="btn" onClick={() => setFailed(false)}>Try again</button></p>}
       <div ref={end} class="end" aria-hidden="true" />
     </section>
