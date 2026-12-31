@@ -1128,7 +1128,7 @@ export class Scanner extends EventEmitter {
           throw new Error('waits for the ship, to keep the limits of the shows');
         }
         const { rating = null, labels = [] } = now(from) ?? {};
-        if (rating || labels.length) (likes[ids.get(keys[0])] ??= []).push({ from: null, rating, labels, sure: true });
+        if (rating || labels.length) (likes[ids.get(keys[0])] ??= []).push({ from: null, rating, labels });
       };
       const over = []; // of a show or season that the episode leaves for one that was there already
       for (const keys of [p.keys, p.seasonKeys]) {
@@ -1230,7 +1230,7 @@ export class Scanner extends EventEmitter {
         got.set(k, { ...l, from: known.has(l.from) ? l.from : null, sure: l.sure || got.get(k)?.sure });
       };
       for (const l of likes[r.iid] ?? []) if (!l.twin && !r.twins?.some((o) => o.iid === l.from)) put(l);
-      for (const { p } of r.files) if (p.like && p.like !== r.iid && !got.has(p.like) && !r.twins?.some((o) => o.iid === p.like)) put({ from: p.like, rating: null, labels: [] });
+      for (const { p } of r.files) if (p.like && p.like !== r.iid && !got.has(p.like)) put({ from: p.like, rating: null, labels: [] });
       for (const l of [...got.values()]) if (l.from && left(r, l.from)) {
         const said = saidBy(l);
         if (said.rating || said.labels.length) put(said);
