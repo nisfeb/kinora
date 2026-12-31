@@ -398,8 +398,13 @@
 ::  states are compared once, so nothing is stored and nothing is sent. Two
 ::  actions that only open a title together are seen as that. A profile is
 ::  judged on our own titles and on the friends'. A friend is judged on our
-::  own titles only. When all are edits or tags only the changed titles and
-::  what is below them are judged, and for anything else every title.
+::  own titles only. Someone whose limits are the same before and after is
+::  not judged, unless an action can change a title (only an edit, a tag
+::  and what a scan brings do). When all actions are edits, tags or filings
+::  into folders, only the titles that were named and what is below them are
+::  judged, because the view of a title depends on that title and the ones
+::  above it, never on one beside it or below it. For anything else every
+::  title of someone whose limits changed is judged.
 ::
 ++  would
   |=  as=(list action:sur)
@@ -418,11 +423,44 @@
     ?:  ?=(%edit -.a)  ~[iid.a]
     ?:  ?=(%tag -.a)  iids.a
     ~
+  ::  the titles that filings name, ours and friends'
+  =/  named=(list ref:sur)
+    %-  zing
+    %+  turn  as
+    |=  a=action:sur
+    ^-  (list ref:sur)
+    ?.(?=(%folder-items -.a) ~ (weld add.a del.a))
+  =/  moves=?
+    %+  lien  as
+    |=  a=action:sur
+    !?=(?(%folder %folder-items %drop-folder %group %drop-group %profile %drop-profile %share %unshare) -.a)
+  =/  thin=?
+    (levy as |=(a=action:sur ?=(?(%edit %tag %folder-items) -.a)))
+  =/  ps=(list [p=pid:sur b=limits:sur n=limits:sur])
+    %+  murn  ~(tap in (~(uni in ~(key by profiles)) ~(key by profiles:nw)))
+    |=  p=pid:sur
+    ^-  (unit [pid:sur limits:sur limits:sur])
+    ?:  |((is-owner p) (is-owner:nw p))  ~
+    =/  b  (lim-of p)
+    =/  n  (lim-of:nw p)
+    ?:  &(!moves =(b n))  ~
+    `[p b n]
+  =/  ss=(list [s=ship b=limits:sur n=limits:sur])
+    %+  murn  ~(tap in (~(uni in ~(key by shares)) ~(key by shares:nw)))
+    |=  s=ship
+    ^-  (unit [ship limits:sur limits:sur])
+    =/  b  (lim-to s)
+    =/  n  (lim-to:nw s)
+    ?:  &(!moves =(b n))  ~
+    `[s b n]
+  =/  idle=?  &(?=(~ ps) ?=(~ ss))
   =/  ids=(list iid:sur)
-    ?.  (levy as |=(a=action:sur |(?=(%edit -.a) ?=(%tag -.a))))
-      ~(tap in (~(uni in ~(key by items)) ~(key by items:nw)))
+    ?:  idle  ~
+    ?.  thin  ~(tap in (~(uni in ~(key by items)) ~(key by items:nw)))
     =/  all=(list iid:sur)  (zing (turn as hit))
-    (reach (silt all))
+    =/  ours=(list iid:sur)
+      (murn named |=(r=ref:sur ?.(=(ship.r our.bowl) ~ `iid.r)))
+    (reach (silt (weld all ours)))
   =/  was  (eff-of ids)
   =/  is   (eff-of:nw ids)
   =/  cut
@@ -438,8 +476,22 @@
   ::  shares with us is not ours to share on. Edits and tags change no title
   ::  of a friend's, so they leave the shelves out.
   =/  shelf-list=(list [s=ship sh=shelf:sur])
-    ?:  (levy as |=(a=action:sur |(?=(%edit -.a) ?=(%tag -.a))))  ~
-    ~(tap by shelves)
+    ?:  idle  ~
+    ?.  thin  ~(tap by shelves)
+    ::  only the friend's titles that were named and what is below them
+    %+  murn  ~(tap by shelves)
+    |=  [s=ship sh=shelf:sur]
+    ^-  (unit [ship shelf:sur])
+    =/  roots=(set iid:sur)
+      (silt (murn named |=(r=ref:sur ?.(=(ship.r s) ~ `iid.r))))
+    ?:  =(~ roots)  ~
+    =/  all  (~(gas in roots) (under-in roots items.sh))
+    =/  sub
+      %+  roll  ~(tap in all)
+      |=  [id=iid:sur m=(map iid:sur item:sur)]
+      %-  ~(gas by m)
+      (turn (chain:pol id items.sh) |=(i=item:sur [iid.i i]))
+    `[s sh(items sub)]
   =/  row
     |=  [b=limits:sur n=limits:sur kin=?]
     ^-  (unit json)
@@ -472,19 +524,18 @@
   :~  :-  'profiles'
       :-  %o
       %-  malt
-      %+  murn  ~(tap in (~(uni in ~(key by profiles)) ~(key by profiles:nw)))
-      |=  p=pid:sur
+      %+  murn  ps
+      |=  [p=pid:sur b=limits:sur n=limits:sur]
       ^-  (unit [@t json])
-      ?:  |((is-owner p) (is-owner:nw p))  ~
-      =/  u  (row (lim-of p) (lim-of:nw p) %.y)
+      =/  u  (row b n %.y)
       ?~(u ~ `[p u.u])
       :-  'ships'
       :-  %o
       %-  malt
-      %+  murn  ~(tap in (~(uni in ~(key by shares)) ~(key by shares:nw)))
-      |=  s=ship
+      %+  murn  ss
+      |=  [s=ship b=limits:sur n=limits:sur]
       ^-  (unit [@t json])
-      =/  u  (row (lim-to s) (lim-to:nw s) %.n)
+      =/  u  (row b n %.n)
       ?~(u ~ `[(scot %p s) u.u])
   ==
 ::  the titles of a set and every title below them
@@ -643,14 +694,15 @@
   (zing (turn ~(tap in ~(key by shares)) full))
 ::  every item below one of roots, at any depth, also when a parent is gone
 ::
-++  under
-  |=  roots=(set iid:sur)
+++  under  |=(roots=(set iid:sur) (under-in roots items))
+++  under-in
+  |=  [roots=(set iid:sur) m=(map iid:sur item:sur)]
   ^-  (list iid:sur)
-  %+  skim  ~(tap in ~(key by items))
+  %+  skim  ~(tap in ~(key by m))
   |=  id=iid:sur
   =|  seen=(set iid:sur)
   |-  ^-  ?
-  =/  i  (~(get by items) id)
+  =/  i  (~(get by m) id)
   ?:  |(?=(~ i) ?=(~ parent.u.i) (~(has in seen) id))  |
   ?|  (~(has in roots) u.parent.u.i)
       $(id u.parent.u.i, seen (~(put in seen) id))

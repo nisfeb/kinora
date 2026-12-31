@@ -5,7 +5,7 @@
 ::    the way gall would, so a test reads as the exchange it checks.
 ::
 /-  sur=kinora
-/+  *test-agent, pol=kinora-policy, rm=kinora-room
+/+  *test-agent, pol=kinora-policy, rm=kinora-room, js=kinora-json
 /=  agent  /app/kinora
 |%
 +$  world  (map ship state)
@@ -2130,4 +2130,435 @@
     (ok %share-names-it =((some `json`a+~[s+'~fed:rrrrrrrr']) (at j ~['ships' '~pel' 'gain' 'refs'])))
     (ok %profile-names-friends-title =((some `json`a+~[s+fr-title]) r:(fr-gain k)))
   ==
+::  +would against the full judge. The old judge below looks at every title
+::  of everybody, with the real actions applied one after the other by +go
+::  to a copy of the world. The scry must say the same, to the byte.
+::
+++  fold-c  'thirdthirdth'
+++  o-own
+  |=  [s=state-6:sur =pid:sur]
+  ^-  limits:sur
+  =/  pr  (~(get by profiles.s) pid)
+  ?~  pr  nothing:pol
+  ?:  owner.u.pr  no-limits:pol
+  %+  combine:pol  limits.u.pr
+  (skim ~(val by groups.s) |=(g=group:sur (~(has in pids.g) pid)))
+++  o-lim
+  |=  [s=state-6:sur =pid:sur]
+  ^-  limits:sur
+  (expand:pol (o-own s pid) folders.s)
+++  o-lim-to
+  |=  [s=state-6:sur who=ship]
+  ^-  limits:sur
+  =/  sh  (~(get by shares.s) who)
+  ?~  sh  nothing:pol
+  =/  gs  (skim ~(val by groups.s) |=(g=group:sur (~(has in ships.g) who)))
+  (expand:pol (combine:pol limits.u.sh gs) folders.s)
+++  o-eff
+  |=  [s=state-6:sur ids=(list iid:sur)]
+  ^-  (map iid:sur item:sur)
+  %+  roll  ids
+  |=  [id=iid:sur m=(map iid:sur item:sur)]
+  %-  ~(gas by m)
+  %+  turn  (chain:pol id items.s)
+  |=  i=item:sur
+  [iid.i (effective:pol i (~(get by edits.s) iid.i))]
+++  o-owner
+  |=  [s=state-6:sur =pid:sur]
+  ^-  ?
+  =/  pr  (~(get by profiles.s) pid)
+  &(?=(^ pr) owner.u.pr)
+++  old-would
+  |=  [w=world who=ship as=(list action:sur)]
+  ^-  json
+  =/  b  (sav w who)
+  =/  now  now.bowl:(~(got by w) who)
+  =/  r
+    %-  mule  |.
+    |-  ^-  world
+    ?~  as  w
+    =^  l  w  (go w who now i.as)
+    $(as t.as)
+  ?:  ?=(%| -.r)  (pairs:enjs:format ~[['error' s+'refused']])
+  =/  a  (sav p.r who)
+  =/  ids=(list iid:sur)  ~(tap in (~(uni in ~(key by items.b)) ~(key by items.a)))
+  =/  was  (o-eff b ids)
+  =/  is   (o-eff a ids)
+  =/  rf  |=([s=ship i=iid:sur] `json`s+(rap 3 (scot %p s) ':' i ~))
+  =/  cut
+    |=  l=(list [ship iid:sur])
+    ^-  json
+    %-  pairs:enjs:format
+    :~  ['count' (numb:enjs:format (lent l))]
+        ['refs' a+(turn (scag 20 l) |=([s=ship i=iid:sur] (rf s i)))]
+    ==
+  =/  row
+    |=  [lb=limits:sur ln=limits:sur kin=?]
+    ^-  (unit json)
+    =/  x  (visible:pol lb who was now)
+    =/  y  (visible:pol ln who is now)
+    =/  mine
+      |=  l=(set iid:sur)
+      ^-  (list [ship iid:sur])
+      (turn (sort ~(tap in l) aor) |=(i=iid:sur [who i]))
+    =/  gain  (mine (~(dif in y) x))
+    =/  lose  (mine (~(dif in x) y))
+    =/  fr=[g=(list [ship iid:sur]) l=(list [ship iid:sur])]
+      ?.  kin  [~ ~]
+      %+  roll  ~(tap by shelves.b)
+      |=  [[s=ship sh=shelf:sur] z=[g=(list [ship iid:sur]) l=(list [ship iid:sur])]]
+      =/  vp  (visible:pol lb s items.sh now)
+      =/  vq  (visible:pol ln s items.sh now)
+      =/  th
+        |=  d=(set iid:sur)
+        ^-  (list [ship iid:sur])
+        (turn (sort ~(tap in d) aor) |=(i=iid:sur [s i]))
+      [(weld g.z (th (~(dif in vq) vp))) (weld l.z (th (~(dif in vp) vq)))]
+    =.  gain  (weld gain g.fr)
+    =.  lose  (weld lose l.fr)
+    ?:  &(?=(~ gain) ?=(~ lose))  ~
+    `(pairs:enjs:format ~[['gain' (cut gain)] ['lose' (cut lose)]])
+  %-  pairs:enjs:format
+  :~  :-  'profiles'
+      :-  %o
+      %-  malt
+      %+  murn  ~(tap in (~(uni in ~(key by profiles.b)) ~(key by profiles.a)))
+      |=  p=pid:sur
+      ^-  (unit [@t json])
+      ?:  |((o-owner b p) (o-owner a p))  ~
+      =/  u  (row (o-lim b p) (o-lim a p) %.y)
+      ?~(u ~ `[p u.u])
+      :-  'ships'
+      :-  %o
+      %-  malt
+      %+  murn  ~(tap in (~(uni in ~(key by shares.b)) ~(key by shares.a)))
+      |=  s=ship
+      ^-  (unit [@t json])
+      =/  u  (row (o-lim-to b s) (o-lim-to a s) %.n)
+      ?~(u ~ `[(scot %p s) u.u])
+  ==
+::  a small deterministic dice: choice k of n for a seed
+::
+++  pk
+  |=  [sd=@ k=@ n=@ud]
+  ^-  @ud
+  (mod (mug (add (mul sd 7.919) (mul k 104.729))) n)
+++  pick
+  |*  [sd=@ k=@ l=(list)]
+  ^+  (snag 0 l)
+  (snag (pk sd k (lent l)) l)
+++  g-ratings  ^-  (list (unit @t))  ~[~ `'G' `'PG' `'PG-13' `'R' `'TV-MA']
+++  g-labels   ^-  (list (set @t))  ~[~ ~ (sy ~['adult']) (sy ~['scary']) (sy ~['kids']) (sy ~['adult' 'kids'])]
+::  the titles of one ship: shows with seasons and episodes, movies, an orphan
+::
+++  g-shape
+  |=  x=@t
+  ^-  (list [id=@t par=(unit @t) kind=kind:sur])
+  =/  i  |=(t=@t (cat 3 x t))
+  :~  [(i 'showa01') ~ %show]
+      [(i 'showb02') ~ %show]
+      [(i 'seaa1001') `(i 'showa01') %season]
+      [(i 'seaa2002') `(i 'showa01') %season]
+      [(i 'seab1003') `(i 'showb02') %season]
+      [(i 'epia1101') `(i 'seaa1001') %episode]
+      [(i 'epia1102') `(i 'seaa1001') %episode]
+      [(i 'epia2201') `(i 'seaa2002') %episode]
+      [(i 'epib1301') `(i 'seab1003') %episode]
+      [(i 'movie001') ~ %movie]
+      [(i 'movie002') ~ %movie]
+      [(i 'movie003') ~ %movie]
+      [(i 'movie004') ~ %movie]
+      [(i 'orphan01') `(i 'nothere1') %episode]
+  ==
+++  g-items
+  |=  [sd=@ x=@t]
+  ^-  (list item:sur)
+  %+  turn  (g-shape x)
+  |=  [id=@t par=(unit @t) kind=kind:sur]
+  =/  k  (mug id)
+  =/  i  (mk id (pick sd k g-ratings))
+  %=  i
+    parent  par
+    kind    kind
+    lid     ?:(=(%movie kind) 'movies' 'tv')
+    labels  (pick sd (add k 1) g-labels)
+    height  (pick sd (add k 2) `(list @ud)`~[720 1.080 2.160])
+  ==
+++  g-refs
+  ^-  (list ref:sur)
+  =/  f  |=([s=ship x=@t] (turn (g-shape x) |=([id=@t *] [s id])))
+  (weld (f fed 'f') (f pel 'p'))
+++  g-ref  |=([sd=@ k=@] (pick sd k g-refs))
+++  g-fids  ^-  (list @t)  ~[fold-a fold-b fold-c]
+++  g-rt
+  |=  [sd=@ k=@]
+  ^-  @t
+  =/  r=ref:sur  (g-ref sd k)
+  (rap 3 (scot %p ship.r) ':' iid.r ~)
+++  g-id
+  |=  [sd=@ k=@]
+  ^-  @t
+  =/  r=ref:sur  (g-ref sd k)
+  iid.r
+++  g-fid   |=([sd=@ k=@] (pick sd k g-fids))
+++  g-fset
+  |=  [sd=@ k=@]
+  ^-  (set fid:sur)
+  %-  silt
+  %+  skim  g-fids
+  |=(f=@t =(0 (pk sd (add k (mug f)) 3)))
+++  g-lim
+  |=  [sd=@ k=@]
+  ^-  limits:sur
+  =/  l=limits:sur  no-limits:pol
+  %=  l
+    libs     ?:  (lth (pk sd k 10) 6)  ~
+             `(sy ~[[fed 'movies'] [pel 'tv'] [fed 'tv']])
+    items    (silt (turn `(list @)`~[0 1] |=(n=@ ?:(=(0 (pk sd (add k n) 3)) (g-ref sd (add k n)) (g-ref sd (add k 9))))))
+    age      (pick sd (add k 2) `(list (unit @ud))`~[~ `0 `8 `13 `17])
+    unrated  =(0 (pk sd (add k 3) 2))
+    allow    ?:((lth (pk sd (add k 4) 10) 8) ~ (sy ~['kids']))
+    block    (pick sd (add k 5) `(list (set @t))`~[~ ~ (sy ~['adult']) (sy ~['scary']) (sy ~['adult' 'scary'])])
+    height   ?:(=(0 (pk sd (add k 6) 6)) `720 ~)
+    folders  (g-fset sd (add k 7))
+  ==
+++  g-pids  ^-  (list @t)  ~['kida' 'kidb' 'kidc']
+++  g-group
+  |=  [sd=@ k=@ other=ship]
+  ^-  group:sur
+  :*  'Fam'
+      (silt (skim g-pids |=(p=@t =(0 (pk sd (add k (mug p)) 2)))))
+      ?:(=(0 (pk sd (add k 1) 2)) (sy ~[other]) ~)
+      ?:(=(0 (pk sd (add k 2) 3)) (sy ~[[fed 'movies']]) ~)
+      (g-fset sd (add k 3))
+      (pick sd (add k 4) `(list (unit @ud))`~[~ `8 `13])
+      =(0 (pk sd (add k 5) 2))
+      (pick sd (add k 6) `(list (set @t))`~[~ (sy ~['adult']) (sy ~['scary'])])
+  ==
+++  try-go
+  |=  [w=world who=ship a=action:sur]
+  ^-  world
+  =/  r  (mule |.((go w who t0 a)))
+  ?:(?=(%| -.r) w +.p.r)
+++  try-all
+  |=  [w=world who=ship as=(list action:sur)]
+  ^-  world
+  ?~  as  w
+  $(as t.as, w (try-go w who i.as))
+++  gen-world
+  |=  sd=@
+  ^-  world
+  =/  w  (mk-base %.y)
+  =.  w  (try-go w pel [%library 'movies' ['Movies' %movie]])
+  =.  w  (try-go w fed [%library 'tv' ['TV' %show]])
+  =.  w  (try-go w pel [%library 'tv' ['TV' %show]])
+  =.  w  (try-go w fed [%items (g-items sd 'f') ~])
+  =.  w  (try-go w pel [%items (g-items sd 'p') ~])
+  =.  w  (try-go w fed [%share pel no-limits:pol %.n])
+  =.  w  (try-go w pel [%share fed no-limits:pol %.n])
+  =.  w  (try-go w fed [%accept pel])
+  =/  pre
+    |=  [w=world who=ship other=ship k=@]
+    ^-  world
+    =.  w  (try-go w who [%folder fold-a 'A' ~])
+    =.  w  (try-go w who [%folder fold-b 'B' `fold-a])
+    =.  w  (try-go w who [%folder fold-c 'C' ~])
+    =.  w
+      %^  try-all  w  who
+      (turn g-pids |=(p=@t [%profile p ['Kid' '#112233' %.n (g-lim sd (add k (mug p)))]]))
+    =.  w  (try-go w who [%group 'groupgroupgr' (g-group sd (add k 50) other)])
+    =/  file
+      |=  [w=world f=@t n=@]
+      ^-  world
+      %^  try-all  w  who
+      %+  turn  (scag n `(list @)`~[0 1 2 3 4 5 6 7])
+      |=(j=@ [%folder-items f ~[(g-ref sd (add k (add (mul j 7) (mug f))))] ~])
+    =.  w  (file w fold-a 5)
+    =.  w  (file w fold-b 6)
+    (file w fold-c 3)
+  =.  w  (pre w fed pel 100)
+  (pre w pel fed 300)
+::  the same list of actions as the gateway writes it
+::
+++  lim-t
+  |=  l=limits:sur
+  ^-  @t
+  =/  strs  strs-t
+  =/  rfs  |=(r=ref:sur (rap 3 (scot %p ship.r) ':' iid.r ~))
+  =/  num  |=(u=(unit @ud) ^-(@t ?~(u 'null' (crip (a-co:co u.u)))))
+  =/  yes  |=(f=? ^-(@t ?:(f 'true' 'false')))
+  %+  rap  3
+  :~  '{"libs":'
+      ?~  libs.l  'null'
+      (strs (turn ~(tap in u.libs.l) |=(r=lref:sur (rap 3 (scot %p ship.r) ':' lid.r ~))))
+      ',"items":'  (strs (turn ~(tap in items.l) rfs))
+      ',"age":'  (num age.l)
+      ',"unrated":'  (yes unrated.l)
+      ',"allow":'  (strs ~(tap in allow.l))
+      ',"block":'  (strs ~(tap in block.l))
+      ',"downloads":'  (yes downloads.l)
+      ',"height":'  (num height.l)
+      ',"streams":null,"until":null,"folders":'  (strs ~(tap in folders.l))
+      '}'
+  ==
+++  strs-t
+  |=  c=(list @t)
+  ^-  @t
+  =/  q  (turn c |=(t=@t (rap 3 '"' t '"' ~)))
+  =/  b=(list @t)
+    %+  roll  q
+    |=  [t=@t b=(list @t)]
+    ?~(b ~[t] (weld b ~[',' t]))
+  (rap 3 '[' (rap 3 b) ']' ~)
+::  one action for a ship, as json text. k picks which and what
+::
+++  g-act
+  |=  [sd=@ k=@ who=ship other=ship kind=@ud]
+  ^-  @t
+  =/  rs
+    |=  [n=@ud m=@ud]
+    ^-  @t
+    %-  strs-t
+    (turn (scag n `(list @)`~[0 1 2]) |=(j=@ (g-rt sd (add (add k (mul j 31)) m))))
+  =/  mine
+    |=  m=@
+    ^-  @t
+    id:(snag (pk sd (add k m) 14) (g-shape ?:(=(who fed) 'f' 'p')))
+  ?+  kind  ''
+      %0
+    (rap 3 '{"folder-items":{"fid":"' (g-fid sd k) '","add":' (rs +((pk sd (add k 1) 3)) 1) ',"del":' (rs (pk sd (add k 2) 3) 2) '}}' ~)
+  ::
+      %1
+    (rap 3 '{"edit":{"iid":"' (mine 3) '","edit":{"rating":"' (pick sd (add k 4) `(list @t)`~['G' 'PG' 'PG-13' 'R']) '"}}}' ~)
+  ::
+      %2
+    (rap 3 '{"edit":{"iid":"' (mine 5) '","edit":{"labels":' (strs-t ~(tap in (pick sd (add k 6) g-labels))) '}}}' ~)
+  ::
+      %3
+    (rap 3 '{"tag":{"iids":["' (mine 7) '","' (mine 8) '"],"add":' (strs-t ~(tap in (pick sd (add k 9) g-labels))) ',"del":' (strs-t ~(tap in (pick sd (add k 10) g-labels))) '}}' ~)
+  ::
+      %4
+    (rap 3 '{"profile":{"pid":"' (pick sd (add k 11) g-pids) '","profile":{"name":"Kid","color":"#112233","owner":false,"limits":' (lim-t (g-lim sd (add k 12))) '}}}' ~)
+  ::
+      %5
+    =/  g  (g-group sd (add k 13) other)
+    %+  rap  3
+    :~  '{"group":{"gid":"groupgroupgr","group":{"name":"Fam","pids":'  (strs-t ~(tap in pids.g))
+        ',"ships":'  (strs-t (turn ~(tap in ships.g) |=(s=ship (scot %p s))))
+        ',"libs":'  (strs-t (turn ~(tap in libs.g) |=(r=lref:sur (rap 3 (scot %p ship.r) ':' lid.r ~))))
+        ',"folders":'  (strs-t ~(tap in folders.g))
+        ',"age":'  ?~(age.g 'null' (crip (a-co:co u.age.g)))
+        ',"unrated":'  ?:(unrated.g 'true' 'false')
+        ',"block":'  (strs-t ~(tap in block.g))  '}}}'
+    ==
+  ::
+      %6
+    (rap 3 '{"folder":{"fid":"' (g-fid sd (add k 14)) '","name":"F","parent":' (pick sd (add k 15) `(list @t)`~['null' '"outerouterou"' '"innerinnerin"' '"thirdthirdth"']) '}}' ~)
+  ::
+      %7
+    (rap 3 '{"share":{"ship":"' (scot %p other) '","limits":' (lim-t (g-lim sd (add k 16))) ',"comet":false}}' ~)
+  ::
+      %8
+    (rap 3 '{"drop-folder":{"fid":"' (g-fid sd (add k 17)) '"}}' ~)
+  ::
+      %9
+    (rap 3 '{"drop-library":{"lid":"' (pick sd (add k 18) `(list @t)`~['tv' 'movies']) '"}}' ~)
+  ::
+      %10
+    (rap 3 '{"unshare":{"ship":"' (scot %p other) '"}}' ~)
+  ==
+::  a list of actions: style 0 is filings with edits and tags among them,
+::  1 is edits and tags, 2 is anything
+::
+++  g-list
+  |=  [sd=@ k=@ who=ship other=ship style=@ud]
+  ^-  @t
+  =/  n  +((pk sd k 3))
+  =/  kinds=(list @ud)
+    ?:  =(0 style)  ~[0 1 0 3 0 2]
+    ?:  =(1 style)  ~[1 2 3]
+    ~[0 1 2 3 4 5 6 7 8 9 10 0 4 5]
+  =/  one
+    |=  j=@
+    (g-act sd (add (mul k 977) (mul j 13)) who other (pick sd (add k j) kinds))
+  =/  parts  (skip (turn (scag n `(list @)`~[0 1 2 3]) one) |=(t=@t =('' t)))
+  =/  b=(list @t)
+    %+  roll  parts
+    |=  [t=@t b=(list @t)]
+    ?~(b ~[t] (weld b ~[',' t]))
+  (rap 3 '[' (rap 3 b) ']' ~)
+::  one list against the full judge: the failure, and what it said
+::
+++  acts-of
+  |=  txt=@t
+  ^-  (list action:sur)
+  =/  j  (de:json:html txt)
+  ?>  ?=([~ %a *] j)
+  (turn p.u.j action:dejs:js)
+++  cmp
+  |=  [w=world who=ship tag=@t txt=@t]
+  ^-  [t=tang kind=?(%none %some %friend %refused %bad)]
+  =/  d  (mule |.((acts-of txt)))
+  ?:  ?=(%| -.d)  [~[leaf+"bad list {(trip tag)} {(trip txt)}"] %bad]
+  =/  want  (old-would w who p.d)
+  =/  got  (jsn w who (would-path txt))
+  =/  wt  (trip (en:json:html want))
+  =/  other  ?:(=(who fed) "~pel:" "~fed:")
+  :-  ?:  =(want got)  ~
+      :~  leaf+"differs: {(trip tag)}"  leaf+(trip txt)
+          leaf+"old judge: {wt}"  leaf+"new: {(trip (en:json:html got))}"
+      ==
+  ?:  !=(~ (find "error" wt))  %refused
+  ?:  !=(~ (find other wt))  %friend
+  ?:  =(wt "\{\"profiles\":\{},\"ships\":\{}}")  %none
+  %some
+++  judge-seeds
+  |=  seeds=(list @)
+  ^-  [t=tang n=@ud some=@ud friend=@ud refused=@ud]
+  =|  acc=[t=tang n=@ud some=@ud friend=@ud refused=@ud]
+  |-  ^-  [t=tang n=@ud some=@ud friend=@ud refused=@ud]
+  ?~  seeds  acc
+  =/  sd  i.seeds
+  =/  w  (gen-world sd)
+  =/  cases=(list [who=ship k=@])
+    %-  zing
+    %+  turn  `(list ship)`~[fed pel]
+    |=  who=ship
+    (turn `(list @)`~[0 1 2 3 4 5] |=(k=@ [who k]))
+  =.  acc
+    |-  ^-  [t=tang n=@ud some=@ud friend=@ud refused=@ud]
+    ?~  cases  acc
+    =/  who  who.i.cases
+    =/  k  k.i.cases
+    =/  other  ?:(=(who fed) pel fed)
+    =/  style  (pick sd k `(list @ud)`~[0 0 1 2 0 2])
+    =/  r  (cmp w who (rap 3 'seed ' (scot %ud sd) ' ' (scot %p who) ' list ' (scot %ud k) ~) (g-list sd (add k (mul 8 (mug who))) who other style))
+    %=  $
+      cases       t.cases
+      t.acc       (weld t.acc t.r)
+      n.acc       +(n.acc)
+      some.acc    ?:(=(%some kind.r) +(some.acc) some.acc)
+      friend.acc  ?:(=(%friend kind.r) +(friend.acc) friend.acc)
+      refused.acc  ?:(?=(?(%refused %bad) kind.r) +(refused.acc) refused.acc)
+    ==
+  $(seeds t.seeds)
+++  judged
+  |=  seeds=(list @)
+  ^-  tang
+  =/  r  (judge-seeds seeds)
+  =/  bad=tang
+    ;:  weld
+      t.r
+      (ok %enough-lists (gth n.r 10))
+      (ok %some-answers (gth (add some.r friend.r) 3))
+      (ok %friends-named (gth friend.r 1))
+      (ok %not-all-refused (lth (mul refused.r 3) (mul n.r 2)))
+    ==
+  ?:  =(~ bad)  ~
+  %+  weld  bad
+  ^-  tang
+  ~[leaf+"lists={(a-co:co n.r)} some={(a-co:co some.r)} friend={(a-co:co friend.r)} refused={(a-co:co refused.r)}"]
+++  test-would-is-the-full-judge-a  (judged `(list @)`~[1 2 3])
+++  test-would-is-the-full-judge-b  (judged `(list @)`~[4 5 6])
+++  test-would-is-the-full-judge-c  (judged `(list @)`~[7 8 9])
 --
