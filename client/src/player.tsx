@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { load, save } from './store'
 import { api, ApiError, Card, Detail, fmtTime, img, Lists, playable, useApi } from './api'
 import { capabilities } from './caps'
 import { focusEl, isBack, isTv, mediaKey } from './focus'
@@ -232,8 +233,8 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   useEffect(() => {
     const el = video.current!
     ;(window as any).__player = el
-    const saved = Number(localStorage.getItem(VOL))
-    if (localStorage.getItem(VOL) !== null) el.volume = Math.min(1, Math.max(0, saved))
+    const saved = Number(load(VOL))
+    if (load(VOL) !== null) el.volume = Math.min(1, Math.max(0, saved))
     sync()
     const mm = m.current
     mm.ticker = window.setInterval(() => { report(el.paused ? 'paused' : 'playing') }, 30000)
@@ -419,7 +420,7 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
       <video ref={video} aria-label={card?.title} playsInline preload="auto"
         onClick={e => (shown ? (e as unknown as PointerEvent).pointerType === 'touch' ? (clearTimeout(m.current.hide), setShown(false)) : toggle() : poke())}
         onPlay={() => { sync(); setCount(null) }} onSeeking={() => { sync(); setCount(null) }} onPause={() => { sync(); if (!video.current!.ended && m.current.sid) report('paused') }}
-        onTimeUpdate={sync} onProgress={sync} onDurationChange={sync} onRateChange={() => { if (!rm.on) setRate(video.current!.playbackRate) }} onVolumeChange={() => { sync(); localStorage.setItem(VOL, String(video.current!.volume)) }}
+        onTimeUpdate={sync} onProgress={sync} onDurationChange={sync} onRateChange={() => { if (!rm.on) setRate(video.current!.playbackRate) }} onVolumeChange={() => { sync(); save(VOL, String(video.current!.volume)) }}
         onWaiting={() => setUi(u => ({ ...u, busy: true }))}
         onPlaying={() => { m.current.held = false; setUi(u => ({ ...u, busy: false })) }}
         onCanPlay={() => setUi(u => ({ ...u, busy: false }))}

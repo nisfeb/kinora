@@ -880,3 +880,15 @@ test.describe('[U6] an empty Home', () => {
     await expect(page.locator('main')).toContainText('Ask the owner')
   })
 })
+
+test('a browser that blocks its storage still shows the app', async ({ page }) => {
+  await page.addInitScript(() => {
+    for (const k of ['localStorage', 'sessionStorage']) Object.defineProperty(window, k, { get() { throw new DOMException('blocked', 'SecurityError') } })
+  })
+  await owner(page)
+  await page.goto('/#/')
+  await expect(page.locator('.hero h1')).toBeVisible()
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await page.getByRole('menuitem', { name: /TV layout/ }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-tv', '')
+})

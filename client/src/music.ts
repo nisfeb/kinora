@@ -5,6 +5,7 @@
 // session, and only then opens the next, because each open stream takes a slot on
 // a friend's ship. A press of next while it works only moves the target.
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { load, save } from './store'
 import { api, ApiError, Card, Detail, img } from './api'
 import { capabilities } from './caps'
 import { isTv, mediaKey } from './focus'
@@ -73,7 +74,7 @@ function audio() {
   if (el) return el
   const a = (el = document.createElement('audio'))
   a.preload = 'auto'
-  const v = localStorage.getItem(VOL)
+  const v = load(VOL)
   if (v !== null) a.volume = Math.min(1, Math.max(0, Number(v) || 0))
   set({ vol: a.volume })
   document.body.append(a)
@@ -84,7 +85,7 @@ function audio() {
   on('canplay', () => { if (live) set({ busy: false }) })
   on('timeupdate', () => { if (live) { tick(a.currentTime, isFinite(a.duration) ? a.duration : (cur()?.duration ?? 0) / 1000); pos() } })
   on('durationchange', () => { if (live) tick(a.currentTime, isFinite(a.duration) ? a.duration : 0) })
-  on('volumechange', () => { localStorage.setItem(VOL, String(a.volume)); set({ vol: a.volume, muted: a.muted }) })
+  on('volumechange', () => { save(VOL, String(a.volume)); set({ vol: a.volume, muted: a.muted }) })
   on('ended', () => { if (!live) return; live = false; endedSid = sid; endedMs = Math.round(a.duration * 1000); step(1, true) })
   on('error', () => {
     if (!live) return

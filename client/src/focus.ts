@@ -1,4 +1,5 @@
 import { useEffect } from 'preact/hooks'
+import { load, save } from './store'
 
 // Layout: the TV layout has large type and always-visible focus. It is chosen
 // by a setting (localStorage) or by a coarse check of the device.
@@ -6,7 +7,7 @@ export type Layout = 'auto' | 'tv' | 'normal'
 const KEY = 'kinora.layout'
 const q = new URLSearchParams(location.search)
 export const getLayout = (): Layout => {
-  const v = q.get('layout') || localStorage.getItem(KEY)
+  const v = q.get('layout') || load(KEY)
   return v === 'tv' || v === 'normal' ? v : 'auto'
 }
 export const tvAgent = () => /Tizen|Web0S|WebOS|SMART-TV|AppleTV|CrKey|AFTT|Android TV|BRAVIA/i.test(navigator.userAgent)
@@ -16,7 +17,7 @@ export const isTv = () => {
   return tvAgent() ||
     (innerWidth >= 1200 && matchMedia('(pointer: coarse) and (hover: none)').matches)
 }
-export const setLayout = (l: Layout) => { localStorage.setItem(KEY, l); applyLayout() }
+export const setLayout = (l: Layout) => { save(KEY, l); applyLayout() }
 export const applyLayout = () => { document.documentElement.toggleAttribute('data-tv', isTv()) }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex="0"]'

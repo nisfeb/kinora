@@ -1,4 +1,5 @@
 import { useEffect } from 'preact/hooks'
+import { load, save } from './store'
 import { Card, epLine, fmtRun, img, isMusic, Row, useApi } from './api'
 import { useRestore } from './focus'
 import { href } from './route'
@@ -33,9 +34,9 @@ export function Home({ rooms, owner }: { rooms: RoomItem[]; owner?: boolean }) {
   const invited = friends?.filter(f => f.state === 'invited').map(f => f.ship)
   // The loading page draws a hero only if the last Home had one, so that the rows do not jump when the answer comes.
   const hero = data?.rows.flatMap(r => r.items).find(c => c.art.backdrop && !isMusic(c))
-  useEffect(() => { if (data) sessionStorage.setItem('kinora.hero', hero ? '1' : '0') }, [data, !!hero])
+  useEffect(() => { if (data) save('kinora.hero', hero ? '1' : '0') }, [data, !!hero])
   if (error && !data) return <section class="gate"><h1>Could not load</h1><p class="lede">{error.message}</p><button class="btn primary" onClick={reload}><Icon n="retry" />Try again</button></section>
-  if (!data) return <>{sessionStorage.getItem('kinora.hero') !== '0' && <div class="hero sk-hero sk" />}<SkStrip wide /><SkStrip /><SkStrip /></>
+  if (!data) return <>{load('kinora.hero') !== '0' && <div class="hero sk-hero sk" />}<SkStrip wide /><SkStrip /><SkStrip /></>
   const rows = data.rows.filter(r => r.items.length)
   if (!rows.length) return (
     <section class="gate"><h1>Nothing to watch yet</h1>
