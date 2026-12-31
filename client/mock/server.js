@@ -14,7 +14,7 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { makeAdmin } from './admin.js'
 import { makeRooms } from './rooms.js'
@@ -132,6 +132,10 @@ const folders = [
   { fid: 'cozysub000001', name: 'Cozy Sub', parent: 'cozyfolder001', items: ['~fed:moons'], to: ['kid', 'guest'] },
   { fid: 'privatefolder', name: 'Private', parent: null, items: ['~fed:lantern'], to: [] },
 ]
+// What a TMDB lookup would add, for a few titles only: a picture for each actor. Other titles have none.
+const FACED = ['lantern', 'vesper', 'harbor']
+const faceTag = name => createHash('sha256').update('photo|' + name).digest('hex').slice(0, 12)
+const facesOf = c => (FACED.includes(c.id) ? Object.fromEntries(c.people.filter(p => p.job === 'actor').map(p => [p.name, '/api/person/photo/' + faceTag(p.name)])) : null)
 const byRef = ref => [...items.values()].find(i => i.ref === ref)
 const eps = sid => [...items.values()].filter(i => i.parent === sid)
 const lastEpisodes = () => [...items.values()].filter(i => i.kind === 'episode')
@@ -418,6 +422,8 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
           const n = list.find(e => !watch.get(e.ref)?.done) || list[0]
           d.next = n ? C(n) : null
         } else if (c.kind === 'episode') { const sib = siblings(c); d.next = sib[sib.indexOf(c) + 1] ? C(sib[sib.indexOf(c) + 1]) : null } else d.next = null
+        const faces = facesOf(c)
+        if (faces && Object.keys(faces).length) d.faces = faces
         d.related = c.kind === 'movie' ? shown(pid).filter(i => i.kind === 'movie' && i !== c && i.genres.some(g => c.genres.includes(g))).slice(0, 8).map(C) : []
         return send(res, 200, d)
       }
@@ -432,7 +438,15 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
       }
       if (p === '/api/person') {
         const name = q.get('name') || ''
-        return send(res, 200, { name, items: shown(pid).filter(i => i.kind !== 'track' && i.people.some(x => x.name === name)).map(C) })
+        const its = shown(pid).filter(i => i.kind !== 'track' && i.people.some(x => x.name === name))
+        const known = its.some(i => facesOf(i)?.[name])
+        return send(res, 200, { name, items: its.map(C), bio: known ? `${name} has worked in film for many years. This text stands in for what TMDB says.` : null, born: known ? '1971-04-09' : null, died: null, place: known ? 'Port Hollis' : null, photo: known ? '/api/person/photo/' + faceTag(name) : null })
+      }
+      const fm = /^\/api\/person\/photo\/([0-9a-f]{12})$/.exec(p)
+      if (fm) {
+        const hit = shown(pid).some(i => Object.values(facesOf(i) ?? {}).some(u => u.endsWith(fm[1])))
+        if (!hit) return fail(res, 404, 'missing', 'That item is not here.')
+        return send(res, 200, svgArt('square', fm[1]), 'image/svg+xml', { 'Cache-Control': 'private, max-age=3600' })
       }
       const am = /^\/api\/art\/(~[a-z-]+:\w+)\/(\w+)\/\w+$/.exec(p)
       if (am) {
