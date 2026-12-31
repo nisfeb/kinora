@@ -89,13 +89,16 @@ test('the new fields, clearing and going back', async () => {
   assert.deepEqual(await put({ people, studio: 'Fjord', tagline: '', aired: '1999-02-03' }), { people, studio: 'Fjord', tagline: '', aired: '1999-02-03' });
   assert.deepEqual(await put({ people: [], aired: '' }), { people: [], aired: '' }, 'empty is a value that clears');
   assert.deepEqual(await put({ studio: null, people: null, aired: null }), { studio: null, people: null, aired: null }, 'null goes back to the scan');
-  assert.deepEqual(await put({ clear: ['rating'] }), { clear: ['rating'] });
-  assert.deepEqual(await put({ clear: [] }), { clear: [] });
-  assert.deepEqual(await put({ clear: null }), { clear: [] });
-  assert.deepEqual(await put({ clear: ['year'], year: null }), { clear: ['year'], year: null });
+  // per field: a form that names only the year must not touch the rating
+  assert.deepEqual(await put({ clear: { year: true } }), { clear: { year: true } }, 'stale clear: only the named field');
+  assert.deepEqual(await put({ clear: { rating: false } }), { clear: { rating: false } });
+  assert.deepEqual(await put({ clear: ['rating'] }), { clear: { year: false, rating: true } }, 'a list names both fields');
+  assert.deepEqual(await put({ clear: null }), { clear: { year: false, rating: false } });
+  assert.deepEqual(await put({ clear: { year: true }, year: null }), { clear: { year: true }, year: null });
   assert.deepEqual(Object.keys(await put({ tags: ['x'], art: { poster: 'a' }, title: 'T' })).sort(), ['sort', 'title'], 'tags and art have pokes of their own');
   const n = ctx.pokes.length;
-  for (const body of [{ clear: ['year'], year: 1999 }, { clear: ['rating'], rating: 'R' }, { clear: ['title'] }, { clear: 'year' }, { aired: '1999' }, { aired: '1999-2-3' },
+  for (const body of [{ clear: ['year'], year: 1999 }, { clear: { rating: true }, rating: 'R' }, { clear: ['title'] }, { clear: 'year' }, { clear: {} }, { clear: { title: true } }, { clear: { year: 1 } },
+    { aired: ['1999-01-01'] }, { aired: ['', ''] }, { title: 'a\0b' }, { title: 'a\ud800' }, { labels: ['  '] }, { labels: ['x', '\n'] }, { genres: ['\0'] }, { people: [{ name: 'a\ud800', role: '', job: 'actor' }] }, { aired: '1999' }, { aired: '1999-2-3' },
     { people: [{ name: '', role: '', job: 'actor' }] }, { people: [{ name: 'A', role: '', job: 'boss' }] }, { people: [{ name: 'A', role: 'x'.repeat(301), job: 'actor' }] },
     { people: Array(101).fill({ name: 'A', role: '', job: 'actor' }) }, { people: 'x' }, { people: [null] }, { studio: 'x'.repeat(301) }, { tagline: 5 }]) {
     assert.equal((await call(routes, 'PUT', '/api/admin/items/m0000001', { body })).status, 400, JSON.stringify(body).slice(0, 50));
@@ -107,7 +110,7 @@ test('a tag is added or removed, and the labels of the edit are never in the pok
   const { ctx, routes } = setup({ items: [item('m0000001'), item('m0000002'), item('m0000003', { ship: '~pel' })] });
   const tag = (body) => call(routes, 'POST', '/api/admin/tags', { body });
   const r = await tag({ refs: ['~fed:m0000001', '~fed:m0000002', '~fed:m0000001'], add: ['Heist', 'Heist'], del: ['Old'] });
-  assert.deepEqual(r.body, { changed: ['~fed:m0000001', '~fed:m0000002'], unchanged: [], error: null });
+  assert.deepEqual(r.body, { changed: ['~fed:m0000001', '~fed:m0000002'], unchanged: [], unknown: [], missing: [], error: null });
   assert.deepEqual(ctx.pokes, [{ tag: { iids: ['m0000001', 'm0000002'], add: ['Heist'], del: ['Old'] } }]);
   assert.deepEqual((await tag({ refs: ['~fed:m0000001'], add: ['x'] })).body.changed, ['~fed:m0000001'], 'del may be left out');
   assert.equal(Object.keys(ctx.pokes.at(-1).tag).includes('labels'), false);
@@ -117,7 +120,7 @@ test('a tag request that is not valid changes nothing', async () => {
   const { ctx, routes } = setup({ items: [item('m0000001'), item('m0000003', { ship: '~pel' })] });
   const tag = (body) => call(routes, 'POST', '/api/admin/tags', { body });
   const good = '~fed:m0000001';
-  for (const [body, status] of [[{ refs: [good, '~fed:m0000009'], add: ['a'] }, 404], [{ refs: [good, '~pel:m0000003'], add: ['a'] }, 404], [{ refs: [good, 5], add: ['a'] }, 400],
+  for (const [body, status] of [[{ refs: [good, '~pel:m0000003'], add: ['a'] }, 404], [{ refs: [good, 5], add: ['a'] }, 400],
     [{ refs: [], add: ['a'] }, 400], [{ refs: [good] }, 400], [{ refs: [good], add: [] }, 400], [{ refs: [good], add: [''] }, 400], [{ refs: [good], add: ['x'.repeat(101)] }, 400],
     [{ refs: [good], add: Array.from({ length: 51 }, (_, i) => 't' + i) }, 400], [{ refs: [good], del: 'a' }, 400], [{ add: ['a'] }, 400], [null, 400]]) {
     assert.equal((await tag(body)).status, status, JSON.stringify(body)?.slice(0, 60));
@@ -125,20 +128,59 @@ test('a tag request that is not valid changes nothing', async () => {
   assert.deepEqual(ctx.pokes, []);
 });
 
-test('a failure in the middle of many titles says what was and was not changed', async () => {
-  const items = Array.from({ length: 450 }, (_, i) => item('m' + String(i).padStart(7, '0')));
-  const { ctx, routes } = setup({ items });
-  const refs = items.map((i) => '~fed:' + i.id);
-  let n = 0;
+const many = (n) => {
+  const items = Array.from({ length: n }, (_, i) => item('m' + String(i).padStart(7, '0')));
+  return { items, refs: items.map((i) => '~fed:' + i.id), ...setup({ items }) };
+};
+const tagAll = (routes, refs) => call(routes, 'POST', '/api/admin/tags', { body: { refs, add: ['Heist'] } });
+
+test('one title that the agent refuses is found by halving and the others are tagged', async () => {
+  const { ctx, routes, refs } = many(450);
   const real = ctx.ship.poke;
-  ctx.ship.poke = async (a) => { if (++n === 2) throw new Error('nack'); return real(a); };
-  const r = await call(routes, 'POST', '/api/admin/tags', { body: { refs, add: ['Heist'] } });
+  ctx.ship.poke = async (a) => { if (a.tag.iids.includes('m0000300')) throw new Error('nack'); return real(a); };
+  const r = await tagAll(routes, refs);
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body.changed, refs.slice(0, 200));
-  assert.deepEqual(r.body.unchanged, refs.slice(200));
+  assert.deepEqual(r.body.unchanged, [refs[300]]);
+  assert.equal(r.body.changed.length, 449);
+  assert.ok(!r.body.changed.includes(refs[300]));
   assert.match(r.body.error, /did not accept/);
-  assert.equal(ctx.pokes.length, 1, 'the third poke was not tried');
-  assert.equal(ctx.pokes[0].tag.iids.length, 200);
+  assert.deepEqual([r.body.unknown, r.body.missing], [[], []]);
+});
+
+test('an unknown outcome is not a refusal: nothing is halved, nothing more is tried, and the titles say so', async () => {
+  const { ctx, routes, refs } = many(450);
+  const real = ctx.ship.poke;
+  let n = 0;
+  ctx.ship.poke = async (a) => { if (++n === 2) throw Object.assign(new Error('gone'), { code: 'unknown' }); return real(a); };
+  const r = await tagAll(routes, refs);
+  assert.deepEqual(r.body.changed, refs.slice(0, 200));
+  assert.deepEqual(r.body.unknown, refs.slice(200, 400));
+  assert.deepEqual(r.body.unchanged, refs.slice(400));
+  assert.match(r.body.error, /may have applied/);
+  assert.equal(n, 2, 'no poke after the unknown one');
+});
+
+test('a title that has gone is reported, and the rest is tagged', async () => {
+  const { ctx, routes } = setup({ items: [item('m0000001'), item('m0000002')] });
+  const r = await tagAll(routes, ['~fed:m0000001', '~fed:m0000009', '~fed:m0000002']);
+  assert.deepEqual(r.body, { changed: ['~fed:m0000001', '~fed:m0000002'], unchanged: [], unknown: [], missing: ['~fed:m0000009'], error: null });
+  assert.deepEqual(ctx.pokes[0].tag.iids, ['m0000001', 'm0000002']);
+  const none = await tagAll(routes, ['~fed:m0000009']);
+  assert.deepEqual([none.body.changed, none.body.missing, ctx.pokes.length], [[], ['~fed:m0000009'], 1]);
+});
+
+test('every route is for the owner, and a ship that is away is a 503 and not a refusal', async () => {
+  const { ctx, routes } = setup();
+  assert.deepEqual(routes.map(([, p, need]) => [p.startsWith('/api/admin/'), need]), routes.map(() => [true, 'owner']));
+  ctx.ship.up = false;
+  ctx.ship.scry = async () => { throw Object.assign(new Error('x'), { name: 'Unavailable' }); };
+  for (const [m, u, body] of [['GET', '/api/admin/items/m0000001'], ['PUT', '/api/admin/items/m0000001', { title: 'x' }]]) {
+    const r = await call(routes, m, u, { body });
+    assert.equal(r.status, 503, m);
+  }
+  const t = await tagAll(routes, ['~fed:m0000001']);
+  assert.deepEqual([t.status, t.body.unchanged], [200, ['~fed:m0000001']]);
+  assert.match(t.body.error, /not running/);
 });
 
 test('the ship being down changes nothing of a tag request, and says so', async () => {

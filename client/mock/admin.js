@@ -204,9 +204,15 @@ export function makeAdmin(S) {
       const e = parseEdit(b, it) // the gateway's own checks
       const cur = edits.get(m[1]) ?? { ...NOEDIT }
       if (!scan0.has(m[1])) scan0.set(m[1], clone(it))
-      for (const [k, v] of Object.entries(e)) cur[k] = v
-      if (cur.year !== null && !('clear' in e)) cur.clear = cur.clear.filter(c => c !== 'year')
-      if (cur.rating !== null && !('clear' in e)) cur.clear = cur.clear.filter(c => c !== 'rating')
+      // clear is per field: only the fields that the request names change
+      const { clear: say, ...rest } = e
+      for (const [k, v] of Object.entries(rest)) cur[k] = v
+      const clear = new Set(cur.clear)
+      for (const f of ['year', 'rating']) {
+        if (say && f in say) say[f] ? clear.add(f) : clear.delete(f)
+        else if (cur[f] !== null && f in rest) clear.delete(f)
+      }
+      cur.clear = [...clear]
       for (const c of cur.clear) cur[c] = null
       edits.set(m[1], cur)
       show(m[1])

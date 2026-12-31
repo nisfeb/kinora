@@ -129,14 +129,15 @@ function Form({ d, got, onClose }: { d: Detail; got: Loaded; onClose: () => void
 
   const body = () => {
     const b: Record<string, unknown> = {}
-    const clear = new Set(ed.clear)
+    // clear is per field, so a form that was opened earlier does not undo what another one cleared
+    const clear: Record<string, boolean> = {}
     for (const f of FIELDS) {
-      if (reset.has(f.k)) { b[f.k] = null; clear.delete(f.k) } else if (changed(f)) {
+      if (reset.has(f.k)) { b[f.k] = null; if (f.k === 'year' || f.k === 'rating') clear[f.k] = false } else if (changed(f)) {
         const v = f.value(draft[f.k])
-        if ((f.k === 'year' || f.k === 'rating')) { if (v === null) clear.add(f.k); else { b[f.k] = v; clear.delete(f.k) } } else b[f.k] = v
+        if (f.k === 'year' || f.k === 'rating') { clear[f.k] = v === null; if (v !== null) b[f.k] = v } else b[f.k] = v
       }
     }
-    if (clear.size !== ed.clear.length || ed.clear.some(c => !clear.has(c))) b.clear = [...clear]
+    if (Object.keys(clear).length) b.clear = clear
     return b
   }
   const clearsRating = !reset.has('rating') && draft.rating.trim() === '' && init.rating.trim() !== ''

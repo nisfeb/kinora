@@ -7,25 +7,38 @@ const IID = /^[a-z0-9]{8,32}$/;
 const JOBS = ['actor', 'director', 'writer', 'artist'];
 const bad = (m) => fail(400, 'bad-request', m);
 
+// Text the agent can keep: whole characters, no NUL.
+const clean = (s) => typeof s === 'string' && s.isWellFormed() && !s.includes('\0');
 const str = (v, what, min, max) => {
-  if (typeof v !== 'string' || v.trim().length < min || v.length > max) throw bad(`${what} is not valid.`);
+  if (!clean(v) || v.trim().length < min || v.length > max) throw bad(`${what} is not valid.`);
   return v.trim();
 };
 const list = (v, what, max, ok) => {
   if (!Array.isArray(v) || v.length > max || !v.every(ok)) throw bad(`${what} is not valid.`);
   return [...new Set(v)];
 };
-const strs = (v, what, n, m) => list(v, what, n, (s) => typeof s === 'string' && s.length > 0 && s.length <= m);
+const strs = (v, what, n, m) => list(v, what, n, (s) => clean(s) && s.trim().length > 0 && s.length <= m);
 const year = (v) => {
   if (!Number.isInteger(v) || v < 1800 || v > 2200) throw bad('year is not valid.');
   return v;
 };
 const person = (p) => {
   const o = p && typeof p === 'object' && !Array.isArray(p) ? p : {};
-  if (typeof o.name !== 'string' || !o.name.trim() || o.name.length > 300 || typeof o.role !== 'string' || o.role.length > 300 || !JOBS.includes(o.job)) {
+  if (!clean(o.name) || !o.name.trim() || o.name.length > 300 || !clean(o.role) || o.role.length > 300 || !JOBS.includes(o.job)) {
     throw bad('people is not valid.');
   }
   return { name: o.name.trim(), role: o.role, job: o.job };
+};
+
+// clear says it per field: {year: true} clears the year and leaves the rating as it is stored.
+// A list, or null, is the older form and names both fields.
+const clearOf = (v) => {
+  if (v === null || Array.isArray(v)) {
+    const l = v === null ? [] : list(v, 'clear', 2, (s) => s === 'year' || s === 'rating');
+    return { year: l.includes('year'), rating: l.includes('rating') };
+  }
+  if (typeof v !== 'object' || !Object.keys(v).length || !Object.entries(v).every(([k, x]) => (k === 'year' || k === 'rating') && typeof x === 'boolean')) throw bad('clear is not valid.');
+  return v;
 };
 
 // The keys of the request become the keys of the edit. A null year or rating needs no clear.
@@ -44,10 +57,10 @@ export function parseEdit(b, it) {
     people: has('people') ? (Array.isArray(b.people) && b.people.length <= 100 ? b.people.map(person) : (() => { throw bad('people is not valid.'); })()) : null,
     studio: has('studio') ? str(b.studio, 'studio', 0, 300) : null,
     tagline: has('tagline') ? str(b.tagline, 'tagline', 0, 300) : null,
-    aired: has('aired') ? (/^(\d{4}-\d{2}-\d{2})?$/.test(b.aired) ? b.aired : (() => { throw bad('aired is not valid.'); })()) : null,
-    clear: b.clear === undefined ? undefined : b.clear === null ? [] : list(b.clear, 'clear', 2, (s) => s === 'year' || s === 'rating'),
+    aired: has('aired') ? (typeof b.aired === 'string' && /^(\d{4}-\d{2}-\d{2})?$/.test(b.aired) ? b.aired : (() => { throw bad('aired is not valid.'); })()) : null,
+    clear: b.clear === undefined ? undefined : clearOf(b.clear),
   };
-  for (const k of ['year', 'rating']) if (edit.clear?.includes(k) && edit[k] !== null) throw bad(`${k} cannot be set and cleared together.`);
+  for (const k of ['year', 'rating']) if (edit.clear?.[k] && edit[k] !== null) throw bad(`${k} cannot be set and cleared together.`);
   // The agent keeps what is left out here, and null undoes the edit of a field.
   for (const k of Object.keys(edit)) if (b[k] === undefined && !(k === 'sort' && b.title !== undefined)) delete edit[k];
   // A new title moves the item, unless its place was chosen by hand: "00002 old" becomes "00002 new".
@@ -81,27 +94,46 @@ export function edit(ctx) {
     return { ok: true };
   };
 
-  // Many titles in pokes of 200. A poke is all or nothing, so a failure says exactly which titles
-  // are done and which are not, and the answer is 200 with `unchanged` and `error`.
+  // Many titles in pokes of 200. A poke is all or nothing, so the answer says exactly which titles
+  // are done (`changed`), which are not (`unchanged`), which may or may not be (`unknown`) and which
+  // have gone (`missing`). A refused poke is halved to find the title that it refuses, so one bad title
+  // does not block the others. The answer is 200 and `error` says why it stopped.
   const tags = async ({ body }) => {
     const b = obj(body);
     const refs = list(b.refs, 'refs', 5000, (s) => typeof s === 'string');
     const add = b.add === undefined ? [] : strs(b.add, 'add', 50, 100);
     const del = b.del === undefined ? [] : strs(b.del, 'del', 50, 100);
     if (!refs.length || !(add.length || del.length)) throw bad('Name the titles and the tags.');
+    for (const r of refs) if (!r.startsWith(`${self()}:`) || !IID.test(r.slice(self().length + 1))) throw fail(404, 'missing', 'One of the titles is not ours.');
     const byRef = (await ix()).byRef;
-    for (const r of refs) if (!r.startsWith(`${self()}:`) || !IID.test(r.slice(self().length + 1)) || !byRef.has(r)) throw fail(404, 'missing', 'One of the titles is not here, or is not ours.');
-    const changed = [];
-    for (let i = 0; i < refs.length; i += CHUNK) {
-      const part = refs.slice(i, i + CHUNK);
+    const missing = refs.filter((r) => !byRef.has(r));
+    const out = { changed: [], unchanged: [], unknown: [], missing, error: null };
+    const todo = refs.filter((r) => byRef.has(r));
+    const file = async (part) => {
       try {
         await poke(ctx, { tag: { iids: part.map((r) => r.slice(self().length + 1)), add, del } });
+        out.changed.push(...part);
       } catch (e) {
-        return { changed, unchanged: refs.slice(i), error: e.message };
+        if (e.error === 'unknown') { out.unknown.push(...part); out.error = e.message; return false; }
+        if (e.error === 'refused' && part.length > 1) {
+          const h = part.length >> 1;
+          return (await file(part.slice(0, h))) && (await file(part.slice(h)));
+        }
+        out.unchanged.push(...part);
+        out.error ??= e.message;
+        return e.error === 'refused'; // one title is refused, the others go on
       }
-      changed.push(...part);
+      return true;
+    };
+    for (let i = 0; i < todo.length; i += CHUNK) {
+      if (!(await file(todo.slice(i, i + CHUNK)))) {
+        // after an unknown outcome or a ship that is gone nothing more is tried
+        const seen = new Set([...out.changed, ...out.unchanged, ...out.unknown]);
+        out.unchanged.push(...todo.filter((r) => !seen.has(r)));
+        break;
+      }
     }
-    return { changed, unchanged: [], error: null };
+    return out;
   };
 
   const r = (m, p, f) => [m, `/api/admin${p}`, 'owner', guard(f)];
