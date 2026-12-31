@@ -139,7 +139,7 @@ export function FoldersPage({ fid, q, owner }: { fid?: string; q: URLSearchParam
   const manage = owner && q.get('manage') === '1'
   const where = (m: boolean) => href('folders', ...(fid ? [fid] : [])) + (m ? '?manage=1' : '')
   return (
-    <section class="page library folders">
+    <section class="page library fpage">
       <div class="libtop" ref={bar}>
         <p class="crumbs" aria-label="Where this folder is">
           {fid ? <a href={href('folders')}>Folders</a> : 'Folders'}

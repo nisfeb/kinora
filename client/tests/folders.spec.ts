@@ -68,7 +68,7 @@ test('a folder with folders inside says that they move up', async ({ page }) => 
   await page.getByRole('button', { name: 'Delete', exact: true }).click()
   const ask = page.getByRole('alertdialog')
   await expect(ask).toContainText('Its 1 folder moves up to the top level.')
-  await expect(ask).toContainText('Juniper, Guest are given this folder and lose that grant.')
+  await expect(ask).toContainText('Juniper and Guest are given this folder and lose that grant.')
   await ask.getByRole('button', { name: 'Delete folder' }).click()
   await expect(page).toHaveURL(/#\/folders$/)
   expect((await named(page, 'Cozy'))).toBeUndefined()

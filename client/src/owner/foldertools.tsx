@@ -116,7 +116,7 @@ export function DeleteFolder({ list, folder, onClose, done }: { list: Folder[]; 
   const text = [
     `The ${folder.count} title${folder.count === 1 ? '' : 's'} in it stay in their libraries. Only the folder goes.`,
     kids ? `Its ${kids} folder${kids === 1 ? '' : 's'} move${kids === 1 ? 's' : ''} up to ${up ? up.name : 'the top level'}.` : 'It has no folders inside.',
-    who.length ? `${who.join(', ')} ${who.length === 1 && !who[0].startsWith('the group') ? 'is' : 'are'} given this folder and lose that grant.` : world ? 'Nobody is given this folder directly.' : 'People who are given it lose that grant.',
+    who.length ? `${who.length > 1 ? who.slice(0, -1).join(', ') + ' and ' + who[who.length - 1] : who[0]} ${who.length === 1 ? 'is' : 'are'} given this folder and lose that grant.` : world ? 'Nobody is given this folder directly.' : 'People who are given it lose that grant.',
     'Nobody gains access to anything.',
   ].join(' ')
   return (
