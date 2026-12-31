@@ -298,8 +298,9 @@ export function remove(e: E) {
 }
 export function toggle() {
   if (!s.q.length) return
-  if (el && live) { if (el.paused) el.play().catch(refused); else el.pause() }
-  else if (!want) request() // nothing is loaded: start the current track
+  if (el && live && (hls || el.src)) { if (el.paused) el.play().catch(refused); else el.pause() }
+  else if (want) { want.play = !s.playing; set({ playing: want.play }) } // the track is still being opened, and does this when it is there
+  else request() // nothing is loaded: start the current track
 }
 const refused = (e: Error) => { if (e.name === 'NotAllowedError') toast('Press play to start the music.') }
 export const next = () => { if (s.q.length) step(1, false) }
@@ -338,7 +339,7 @@ function handlers() {
   const ms = media()
   if (!ms) return
   const h: Record<string, MediaSessionActionHandler> = {
-    play: () => { if (el?.paused) toggle() }, pause: () => { if (el && !el.paused) toggle() }, previoustrack: prev, nexttrack: next,
+    play: () => { if (!s.playing) toggle() }, pause: () => { if (s.playing) toggle() }, previoustrack: prev, nexttrack: next,
     seekto: d => seek(d.seekTime ?? 0), stop: () => { void stop() },
   }
   try { for (const a of ACTIONS) ms.setActionHandler(a, h[a]) } catch { /* an older browser lacks some of these */ }
