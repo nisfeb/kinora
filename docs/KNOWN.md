@@ -15,6 +15,8 @@
 - The scan reads at most 2,000 entries of one folder, in no set order. A flat folder with more is cut, the scan says so, and the folder picker shows `more`. Split such a library into folders. Names that are not text are left out, and the scan says how many.
 - Titles follow the usual Plex layout. Scene names with dots give a title and a year. A file called `movie.mkv` takes the name of its folder, and files that end in `-sample` or `-trailer` are not films. The gateway reads more kinds of names.
 - A friend's film that needs conversion does not play, and neither does one from a friend who uses the gateway.
+- A film in a container other than MP4 or WebM, such as MKV, is converted in full on the CPU of the ship, even when its picture and sound would play as they are. The media driver cannot copy streams yet. Only the gateway does that.
+- A ship that goes from the gateway to this mode, or back, starts over. The films get new ids, so history, lists and edits of the old ones are lost. A library of the other mode stays in the list with its titles, and those do not play. Remove it by hand.
 - After a restart of Vere an open player must be opened again.
 - An open page does not hear about changes. It asks again when you come back to its tab.
 - Each list reads the whole catalog again. That is untested with large collections, and so is what a long evening adds to the event log.

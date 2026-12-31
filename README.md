@@ -67,8 +67,10 @@ The limits that matter most:
 - It plays films only. Shows and music need the gateway.
 - Only the owner of the ship can use it. There are no profiles for a household.
 - There is no artwork and there are no subtitles.
+- A film in a container other than MP4 or WebM, such as MKV, is converted in full on the CPU of the ship. The gateway copies the streams instead.
 - A friend's film plays only if your browser can play the file as it is.
 - You and your friend must both run without the gateway, or both with it.
+- A ship that switches between the two starts over: history, lists and edits are lost, and the old libraries must be removed by hand.
 
 The whole comparison:
 
