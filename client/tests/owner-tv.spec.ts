@@ -40,6 +40,12 @@ test('the owner area opens from the menu and its sections are reached by arrows'
   await page.keyboard.press('ArrowLeft')
   await expect.poll(async () => (await name(page)).id).toBe('Settings')
   await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft')
+
+  // the section links sit above the page, so the way is: up to the header, left over Search and the library tabs, and down onto a link
+  await expect.poll(async () => (await name(page)).id).toBe('Add a library') // the page takes the focus a moment after it opens
+  await page.keyboard.press('ArrowUp')
+  for (const want of ['Search', 'Films ~pel', 'Shows']) { await page.keyboard.press('ArrowLeft'); await expect.poll(async () => (await name(page)).id).toBe(want) }
+  await page.keyboard.press('ArrowDown')
   await expect.poll(async () => (await name(page)).id).toBe('Devices')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible()
