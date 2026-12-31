@@ -520,8 +520,10 @@ test.describe('look', () => {
     await page.locator('input[type=search]').focus()
     await page.keyboard.press('Shift+Tab')
     await page.keyboard.press('Tab')
-    const ring = await page.locator('input[type=search]').evaluate(e => getComputedStyle(e).outlineStyle)
-    expect(ring).not.toBe('none')
+    // one ring, around the whole box
+    const ring = (s: string) => page.locator(s).evaluate(e => getComputedStyle(e).outlineStyle)
+    expect(await ring('.searchbox')).toBe('solid')
+    expect(await ring('.searchbox input')).toBe('none')
   })
 
   test('reduced motion stops the avatar zoom and the switch slide', async ({ page }) => {
