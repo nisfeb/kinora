@@ -149,5 +149,7 @@ test('on a TV the controls, the title and the cues stay inside the safe margin o
   expect((await box('.topbar .ttl')).t).toBeGreaterThanOrEqual(h * 0.05)
   expect((await box('.topbar .btn')).l).toBeGreaterThanOrEqual(w * 0.05 - 1)
   expect((await box('.controls .buttons')).b).toBeLessThanOrEqual(h * 0.95)
-  expect((await box('.playshell video')).b).toBeLessThanOrEqual(h * 0.95 + 1)
+  // the picture fills the screen, only the cues move in
+  expect((await box('.playshell video')).b).toBe(h)
+  expect(await page.locator('.playshell video').first().evaluate(e => getComputedStyle(e, '::-webkit-media-text-track-container').transform)).toBe('matrix(0.9, 0, 0, 0.9, 0, 0)')
 })
