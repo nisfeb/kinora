@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import * as fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Scanner } from './scan.js';
@@ -36,6 +37,7 @@ function setup(t) {
     parent: (rel) => eff(s.at(rel)[0]).parent,
     scanner: new Scanner({
       db, soon: 20, keyframes: async () => [0],
+      fs: { ...fsp, readdir: async (p, o) => { if (s.dead === p) throw Object.assign(new Error('x'), { code: 'EIO' }); return fsp.readdir(p, o); } },
       probe: async () => ({ container: 'mkv', duration: 90000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 640, height: 480 }, audio: [], subs: [], chapters: [] }),
       have: () => (iid) => eff(iid), edits: async () => (s.noEdits ? null : Object.fromEntries(edits)),
       push: async (a) => {
@@ -400,4 +402,76 @@ test('an old edit with a rating does not take over a rating that the nfo of the 
   await twice(s);
   assert.deepEqual(s.moves, []);
   assert.equal(s.eff(s.at('Rated Redux (2001).mkv')[0]).rating, 'R');
+});
+
+test('a film renamed in the scan that brings episodes of its old name keeps its edit, and the episodes do not take it', async (t) => {
+  const s = setup(t);
+  s.put('Lodgers (2008).mkv');
+  s.put('Other (2001).mkv');
+  await twice(s);
+  const f = s.at('Lodgers (2008).mkv')[0];
+  s.edits.set(f, { labels: ['adult'], tags: ['mine'] });
+  s.move('Lodgers (2008).mkv', 'Lodgers Redux (2009).mkv');
+  for (const n of [1, 2]) s.put(`Lodgers (2008) - S01E0${n}.mkv`);
+  await twice(s);
+  const [now] = s.at('Lodgers Redux (2009).mkv');
+  assert.deepEqual(s.edits.get(now)?.tags, ['mine'], 'the film keeps its edit');
+  for (const n of [1, 2]) for (const i of s.at(`Lodgers (2008) - S01E0${n}.mkv`)) assert.ok(!s.edits.get(i)?.tags, 'an episode has the edit of the film');
+  assert.deepEqual(s.shown('Lodgers Redux (2009).mkv'), []);
+});
+
+test('a move row waits for its file in a folder that cannot be read, and the edit goes with it when the folder is back', async (t) => {
+  const s = setup(t);
+  s.put('Alpha (2001).mkv');
+  s.put('Other (2002).mkv');
+  await twice(s);
+  const a = s.at('Alpha (2001).mkv')[0];
+  s.edits.set(a, { labels: ['adult'], tags: ['mine'] });
+  s.moves.length = 0;
+  s.move('Alpha (2001).mkv', 'Z/Beta (2002).mkv');
+  s.down = () => { throw new Error('the ship does not answer'); };
+  await s.scanner.scan('l'); // the row waits
+  s.down = null;
+  s.dead = join(s.dir, 'Z');
+  await s.scanner.scan('l'); // the folder cannot be read
+  s.dead = null;
+  await twice(s);
+  assert.deepEqual(s.moves.map((m) => m.from), [a]);
+  assert.deepEqual(s.edits.get(s.at('Z/Beta (2002).mkv')[0])?.tags, ['mine']);
+});
+
+test('a scan that waits for the edits is scanned again by itself, and a library with no ready move rows is not held', async (t) => {
+  const s = setup(t);
+  for (const n of [1, 2, 3]) s.put(ep('Lodgers (2008)', n));
+  s.put('Other (2001).mkv');
+  await twice(s);
+  s.hide(s.eff(s.parent(ep('Lodgers (2008)', 1))).parent);
+  for (const n of [1, 2, 3]) s.move(ep('Lodgers (2008)', n), ep('Lodger Tales (2008)', n));
+  s.noEdits = true;
+  s.put('New (2003).mkv');
+  assert.ok((await s.scanner.scan('l')).errors.length, 'it waits');
+  s.noEdits = false;
+  await new Promise((r) => setTimeout(r, 400));
+  assert.ok(s.at('New (2003).mkv').length, 'the film is sent by the retry');
+  assert.equal(s.moves.length, 3, 'and the three moves');
+  // no move row: the edits are not read, and a scan goes on as usual
+  s.noEdits = true;
+  s.put('Newer (2004).mkv');
+  assert.deepEqual((await s.scanner.scan('l')).errors, []);
+  assert.ok(s.raw.size && [...s.raw.values()].some((i) => i.title === 'Newer'));
+});
+
+test('a new title with a rating that was not sure, "NR / PG", takes the PG of the old edit, and no other', async (t) => {
+  // [edit of the owner, rating of the nfo of the new name, is the move told]
+  for (const [edit, nfo, told] of [[{ rating: 'PG' }, 'NR / PG', true], [{ rating: 'PG' }, 'NR / R', false], [{ clear: ['rating'] }, 'NR / PG', false]]) {
+    const s = setup(t);
+    s.put('Rated (2001).mkv');
+    s.put('Other (2003).mkv');
+    await twice(s);
+    s.edits.set(s.at('Rated (2001).mkv')[0], edit);
+    s.move('Rated (2001).mkv', 'Rated Redux (2001).mkv');
+    writeFileSync(join(s.dir, 'Rated Redux (2001).nfo'), `<movie><title>x</title><mpaa>${nfo}</mpaa></movie>`);
+    await twice(s);
+    assert.equal(s.moves.length, told ? 1 : 0, JSON.stringify([edit, nfo]));
+  }
 });

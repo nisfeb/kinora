@@ -880,7 +880,8 @@ export class Scanner extends EventEmitter {
     }
     // a move whose new file is gone has nothing to wait for
     for (const r of db.prepare('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`)) {
-      if (!here.has(JSON.parse(r.value).path)) db.prepare('DELETE FROM settings WHERE key = ?').run(r.key);
+      const p = JSON.parse(r.value).path;
+      if (!here.has(p) && !under(p, failed)) db.prepare('DELETE FROM settings WHERE key = ?').run(r.key);
     }
     if (gone.length) {
       this.#tx(() => {
@@ -1005,11 +1006,15 @@ export class Scanner extends EventEmitter {
     const rowsOf = db.prepare('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`);
     const eds = rowsOf.length ? await this.#edits() : null;
     const tame = (from, n) => {
-      if (!eds) throw new Error('waits for the ship, to keep the history of what moved');
+      if (!eds) {
+        this.#series.set(lid, { again: true }); // scanned again when the ship is there
+        this.#later(true);
+        throw new Error('waits for the ship, to keep the history of what moved');
+      }
       const e = eds[from];
       if (!e) return true;
       const rated = e.rating || e.clear?.includes('rating');
-      return (!e.labels || (n.labels ?? []).every((l) => e.labels.includes(l))) && (!rated || !n.rating || n.rating === e.rating);
+      return (!e.labels || (n.labels ?? []).every((l) => e.labels.includes(l))) && (!rated || !n.rating || n.rating === e.rating || (!!e.rating && n.rating === nr(e.rating))); // "NR / PG" is a match that was not sure, and the PG is the owner's
     };
     const moving = rowsOf.map((r) => {
       const mv = JSON.parse(r.value);
