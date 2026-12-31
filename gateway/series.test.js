@@ -612,8 +612,6 @@ test('a copy that was a film keeps its id beside an episode that was always one'
   assert.deepEqual(s.items.get(b).labels, ['gore']);
 });
 
-// ponytail: a series that began with both seasons gets new ids when the earlier one goes. Its year is then another one,
-// and nothing tells it from another series of that name.
 test('the ids of a series stay when an earlier season comes with another year and goes again', async (t) => {
   const s = setup(t), first = 'Lodgers/Lodgers 1984/Lodgers S01E01.avi', all = () => ['show', 'season', 'episode'].map((k) => s.of(k).filter((i) => k !== 'season' || i.index === 2).filter((i) => k !== 'episode' || s.items.get(i.parent).index === 2).map((i) => i.id));
   s.put('Lodgers/Lodgers 1985/Lodgers S02E01.avi');
@@ -655,6 +653,99 @@ test('a new episode that sorts before the one with the id of their film has the 
   assert.equal(s.ep(2).id, id);
   assert.deepEqual([s.ep(1).labels, s.ep(3).labels, s.of('show')[0].labels], [['gore'], ['gore'], ['gore']]);
   assert.deepEqual(gone(s), []);
+});
+
+test('a series that began with two seasons of a year each keeps its ids when the earlier one goes', async (t) => {
+  const s = setup(t), first = 'Lodgers/Lodgers 1984/Lodgers S01E01.avi';
+  s.put(first);
+  s.put('Lodgers/Lodgers 1985/Lodgers S02E01.avi');
+  await twice(s);
+  const later = s.of('season').find((i) => i.index === 2), was = [s.of('show')[0].id, later.id, s.of('episode').find((e) => e.parent === later.id).id];
+  s.remove(first);
+  await twice(s);
+  assert.deepEqual([...s.of('show'), ...s.of('season'), ...s.of('episode')].map((i) => i.id), was);
+  assert.equal(s.of('show')[0].year, 1985);
+});
+
+// ---------- a title that keeps its file never changes its id because another one went ----------
+const lodger = (n, more = '') => `Lodgers (2008) - S01E0${n}${more}.mkv`;
+test('no episode takes the id, history and edits of another one that went or was renamed', async (t) => {
+  for (const how of ['gone', 'renamed']) for (const keys of ['known', 'forgotten']) {
+    const s = setup(t), id = film('lodgers', 2008), said = `${how} ${keys}`;
+    s.sent(id); // all three were copies of it
+    s.edit(id, { rating: 'R', labels: ['gore'] });
+    for (const n of [1, 2, 3]) s.put(lodger(n));
+    await twice(s);
+    assert.deepEqual(at(s, lodger(1)), [id]);
+    const was = [2, 3].map((n) => at(s, lodger(n)));
+    if (keys === 'forgotten') s.db.exec('UPDATE pushed SET key = NULL');
+    s.remove(lodger(1));
+    if (how === 'renamed') s.put(lodger(7));
+    await twice(s);
+    assert.deepEqual([2, 3].map((n) => at(s, lodger(n))), was, said);
+    assert.ok(!gone(s).includes(was[0][0]) && !gone(s).includes(was[1][0]), said);
+    // what hid them as copies of that film still does
+    for (const i of s.of('episode')) assert.deepEqual([i.rating, i.labels], ['R', ['gore']], `${said} ${i.index}`);
+  }
+});
+
+test('an episode that is renamed while the one with the id of their film goes keeps its own id', async (t) => {
+  const s = setup(t);
+  s.sent(film('lodgers', 2008));
+  for (const n of [1, 2]) s.put(lodger(n));
+  await twice(s);
+  const was = at(s, lodger(2));
+  s.remove(lodger(1));
+  s.remove(lodger(2));
+  s.put(lodger(2, ' - The Cellar'));
+  await twice(s);
+  assert.deepEqual(at(s, lodger(2, ' - The Cellar')), was);
+});
+
+test('a file with two episodes keeps the label that hides it when another file with the id of their film goes', async (t) => {
+  for (const copy of [false, true]) {
+    const s = setup(t), id = film('hollow crown', 2008), crown = (e, dir = '') => `${dir}Hollow Crown (2008) - ${e}.mkv`;
+    s.sent(id);
+    s.put(crown('S01E05-E06'));
+    await twice(s);
+    assert.deepEqual(at(s, crown('S01E05-E06')), [id]);
+    s.put(crown('S01E02-E03'));
+    if (copy) s.put(crown('S01E02-E03', 'Hollow Crown (2008)/'));
+    await twice(s);
+    const was = at(s, crown('S01E02-E03'));
+    assert.ok(was.length && !was.includes(id));
+    for (const i of was) s.edit(i, { rating: 'PG', labels: ['adult'] });
+    s.remove(crown('S01E05-E06'));
+    await twice(s);
+    assert.deepEqual(at(s, crown('S01E02-E03')), was);
+    for (const e of s.of('episode')) assert.deepEqual([e.rating, e.labels], ['PG', ['adult']]);
+    assert.equal(sees(s, { block: ['adult'] }).size, 0);
+  }
+});
+
+test('the limits of a film that went hold for what was a copy of it, and the owner can lift them until then', async (t) => {
+  const s = setup(t), id = film('lodgers', 2008), said = (n) => [s.ep(n).rating, s.ep(n).labels];
+  s.sent(id);
+  s.edit(id, { labels: ['gore'] });
+  for (const n of [1, 2, 3]) s.put(lodger(n));
+  await twice(s);
+  s.edit(id, { labels: ['a'] });
+  await twice(s);
+  assert.deepEqual(said(2), [null, ['a']]);
+  s.remove(lodger(1));
+  await twice(s);
+  assert.deepEqual(said(2), [null, ['a']]);
+  // a disk that was away: the item goes and comes back
+  s.remove(lodger(3));
+  await twice(s);
+  s.put(lodger(3));
+  await twice(s);
+  assert.deepEqual(said(3), [null, ['a']]);
+  // a film that comes later under that id lifts nothing
+  s.edit(id, null);
+  s.put('B/Lodgers (2008).mkv');
+  await twice(s);
+  assert.deepEqual([said(2), said(3)], Array(2).fill([null, ['a']]));
 });
 
 test('an episode that stays a film has the rating and labels of its own NFO, and of no other', async (t) => {

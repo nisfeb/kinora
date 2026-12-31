@@ -98,19 +98,30 @@ function episodeKeys(p, base, names) {
   };
 }
 
+// the key of an episode without the year of its show, which changes when an earlier season comes or goes
+const ANY_YEAR = /^(e\|.*\|)(\d*)(\|\d+\|e[\d-]+)$/;
+const anyYear = (key) => key.replace(ANY_YEAR, '$1$3');
+
 // Turns the files of a film library that are episodes into those, with their keys.
 // An episode that was sent as a film keeps that id, and with it the marks, the lists and the owner's edits: the key of
 // the film is an older key of the episode. The id then goes by the key of the episode, also when the file is renamed.
-function seriesKeys(lid, known, named) {
+// had: the ids that each file had at the last scan. A file that has one as this episode keeps it, whatever else went.
+function seriesKeys(lid, known, named, had) {
   const { idOf } = holder(lid, known);
   const sent = (keys) => keys.map(idOf).find((x) => known.has(x));
-  const keysOf = (e) => {
-    const k = episodeKeys(e, '', [e, e.own]);
-    // a file with several episodes that is one item has a key of its own
-    return { ...k, whole: e.eps.length > 1 ? k.epKeys[0].map((x) => `${x}-${e.eps.at(-1)}`) : k.epKeys[0] };
+  const keysOf = (f, e) => {
+    const made = (names) => {
+      const k = episodeKeys(e, '', names);
+      // a file with several episodes that is one item has a key of its own
+      return { ...k, whole: e.eps.length > 1 ? k.epKeys[0].map((x) => `${x}-${e.eps.at(-1)}`) : k.epKeys[0] };
+    };
+    const k = made([e, e.own]), all = [k.whole, ...k.epKeys].flat().map(anyYear);
+    // the year that the show had when this file was sent
+    const then = (had.get(f.id) ?? []).map((x) => known.get(x)).filter((x) => x && all.includes(anyYear(x))).map((x) => ({ show: x.split('|')[1], year: ANY_YEAR.exec(x)[2] || null }));
+    return then.length ? made([e, e.own, ...then]) : k;
   };
-  const series = episodesIn(named, (e) => {
-    const k = keysOf(e);
+  const series = episodesIn(named, (e, f) => {
+    const k = keysOf(f, e);
     return !!(sent(k.epKeys[0]) ?? sent(k.whole));
   });
   if (!series.size) return;
@@ -118,13 +129,16 @@ function seriesKeys(lid, known, named) {
   const claimed = new Map();
   for (const [key, id] of idsOf(lid, known, named.filter((f) => !series.has(f)).map((f) => f.p.keys))) claimed.set(key, key).set(id, key);
   const took = new Map(); // key of an episode: the id that it keeps from its film
-  const eps = [...series].map(([f, e]) => ({ f, e, k: keysOf(e), film: f.p.keys, was: sent(f.p.keys) }));
+  const eps = [...series].map(([f, e]) => ({ f, e, k: keysOf(f, e), film: f.p.keys, was: sent(f.p.keys) }));
   // an id stays with the episode that has it, so a file that sorts before that one is a version of it (see like)
   for (const { k } of eps) if (sent(k.whole)) claimed.set(sent(k.whole), k.whole[0]);
   // those that were sent as films first, so that a new copy does not take the place of one
   for (const { f, e, k, film, was } of eps.sort((a, b) => !a.was - !b.was)) {
     const key = k.whole[0];
-    const free = [was, film[0]].every((x) => (claimed.get(x) ?? key) === key);
+    const own = [k.whole, ...k.epKeys].map(sent);
+    const mine = own.some((x) => x && had.get(f.id)?.includes(x)) && !(was && own.includes(was));
+    const other = known.get(was)?.startsWith('e|') && ![k.whole, ...k.epKeys].flat().map(anyYear).includes(anyYear(known.get(was)));
+    const free = !mine && !other && [was, film[0]].every((x) => (claimed.get(x) ?? key) === key);
     let epKeys = k.epKeys, like = null;
     if (free && was && (took.get(key) ?? sent(k.whole) ?? was) === was) {
       took.set(key, was);
@@ -434,6 +448,9 @@ export class Scanner extends EventEmitter {
     this.#probes = probes;
     this.#limit = limit;
     this.#soon = soon;
+    // Each holds a thread of the pool that all file work of the gateway shares. A scan has two calls out at a time, so
+    // one more root that dies still leaves a thread.
+    this.#most = Math.max(1, (Number(process.env.UV_THREADPOOL_SIZE) || 4) - 2);
   }
 
   status() {
@@ -448,9 +465,6 @@ export class Scanner extends EventEmitter {
     if (!p) {
       // joined only until it starts: what it reads is read at its start
       p = this.#chain.then(() => (this.#pending.delete(key), this.#all(lid)));
-    // Each holds a thread of the pool that all file work of the gateway shares. A scan has two calls out at a time, so
-    // one more root that dies still leaves a thread.
-    this.#most = Math.max(1, (Number(process.env.UV_THREADPOOL_SIZE) || 4) - 2);
       this.#pending.set(key, p);
       this.#chain = p.catch(() => {}); // one failure must not end every later scan
     }
@@ -749,7 +763,7 @@ export class Scanner extends EventEmitter {
       down ||= get === null;
       return (get && get(iid)) || null;
     };
-    const { items, art, links, wants, ids: byKey } = await this.#build(lid, lib.kind, roots, rows, dirs, since, known, now);
+    const { items, art, links, wants, likes = {}, ids: byKey } = await this.#build(lid, lib.kind, roots, rows, dirs, since, known, now);
     const keys = new Map([...byKey].map(([key, id]) => [id, key]));
     this.#still(lid);
     // What lies in a folder that could not be read stays as it was, and so do its season and
@@ -786,6 +800,9 @@ export class Scanner extends EventEmitter {
       const sk = db.prepare('UPDATE pushed SET key = ? WHERE iid = ?');
       for (const [iid, key] of keys) if (known.has(iid) && known.get(iid) !== key) sk.run(key, iid);
       const ids = new Set(items.map((i) => i.id));
+      // kept as long as the date is, since the item may come back
+      const lim = Object.entries(likes).filter(([iid, l]) => l.length && (ids.has(iid) || dates.has(iid)));
+      if (lib.kind === 'movie') db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`like.${lid}`, JSON.stringify(Object.fromEntries(lim)));
       const went = db.prepare('UPDATE added SET gone = ? WHERE iid = ? AND gone IS NULL');
       for (const iid of prev.keys()) if (!ids.has(iid)) went.run(Date.now(), iid);
     });
@@ -796,6 +813,11 @@ export class Scanner extends EventEmitter {
       if (have === false && db.prepare('SELECT 1 FROM libraries WHERE lid = ?').get(lid)) await this.#push({ library: { lid, library: { name: lib.name, kind: lib.kind } } });
       for (const chunk of chunks(set)) {
         this.#still(lid);
+        // The agent may take it and the answer be lost. Then the next scan sends it again, or deletes it.
+        this.#tx(() => {
+          const s = db.prepare("INSERT INTO pushed (iid, lid, hash, key) VALUES (?, ?, '', ?) ON CONFLICT(iid) DO UPDATE SET hash = ''");
+          chunk.forEach((i) => s.run(i.id, lid, keys.get(i.id) ?? null));
+        });
         await this.#push({ set: chunk, del: [] });
         this.#still(lid);
         this.#tx(() => {
@@ -813,11 +835,6 @@ export class Scanner extends EventEmitter {
       if (series) this.#series.get(lid).again = true;
       return wants;
     }
-        // The agent may take it and the answer be lost. Then the next scan sends it again, or deletes it.
-        this.#tx(() => {
-          const s = db.prepare("INSERT INTO pushed (iid, lid, hash, key) VALUES (?, ?, '', ?) ON CONFLICT(iid) DO UPDATE SET hash = ''");
-          chunk.forEach((i) => s.run(i.id, lid, keys.get(i.id) ?? null));
-        });
     if (turn < 3 && wait.length && (await this.#seen(lid, before))) return this.#send(lid, lib, roots, rows, dirs, failed, turn + 1);
     return wants;
   }
@@ -873,7 +890,9 @@ export class Scanner extends EventEmitter {
     }
     if (kind === 'movie') {
       for (const f of named) add(films, f.dir, f.p.keys[0]);
-      seriesKeys(lid, known, named);
+      const had = new Map();
+      for (const l of this.#db.prepare('SELECT file, iid FROM file_items JOIN files ON id = file WHERE lid = ?').all(lid)) (had.get(l.file) ?? had.set(l.file, []).get(l.file)).push(l.iid);
+      seriesKeys(lid, known, named, had);
     }
     for (const { p } of named) lists.push(p.keys, ...(p.type === 'movie' ? [] : [p.seasonKeys, ...p.epKeys]));
     const ids = idsOf(lid, known, lists);
@@ -904,6 +923,17 @@ export class Scanner extends EventEmitter {
     const list = [...recs.values()].sort((a, b) => RANK[a.kind] - RANK[b.kind]);
     const art = [];
     const wants = [];
+    // Episode: the limits of the films that it was a copy of. They hold when such a film is gone, and nothing changes them
+    // then: a film that comes later with that id is another one. The owner can still edit the episode.
+    const likes = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`like.${lid}`)?.value ?? '{}');
+    const likeOf = (r) => {
+      const got = new Map((likes[r.iid] ?? []).map((l) => (known.has(l.from) ? [l.from, l] : [`${l.rating} ${l.labels}`, { ...l, from: null }])));
+      for (const { p } of r.files) if (p.like && p.like !== r.iid && !got.has(p.like)) got.set(p.like, { from: p.like, rating: null, labels: [] });
+      return (likes[r.iid] = [...got.values()].map((l) => {
+        const i = l.from && now(l.from);
+        return i ? { from: l.from, rating: i.rating ?? null, labels: i.labels ?? [] } : l;
+      }));
+    };
     // what TMDB said about a film or show before, and a note to ask when it said nothing yet
     const look = (r, nfo) => {
       const q = { kind: r.kind, title: nfo?.title || r.names.title, year: nfo?.year ?? r.names.year, seasons: r.seasons };
@@ -947,6 +977,9 @@ export class Scanner extends EventEmitter {
           const own = f.dir !== f.root && (films.get(f.dir).size === 1 || (nk(d.title) === nk(r.names.title) && (d.year ?? r.names.year) === r.names.year));
           const all = f.dir !== f.root ? await nfoAt(f.dir, 'movie.nfo', 'movie') : null;
           nfos.push((await nfoAt(f.dir, `${f.base}.nfo`, 'movie')) ?? (own || !all ? all : { rating: all.rating && `NR / ${all.rating}`, labels: all.labels }));
+          // an episode that stays a film, with an NFO that some program wrote for an episode
+          const ep = await nfoAt(f.dir, `${f.base}.nfo`, 'episode');
+          if (ep) nfos.push({ rating: ep.rating, labels: ep.labels });
           r.art.poster ??= sidecar(f.dir, [`${f.base}-poster`, f.base, ...(own ? ['poster', 'folder', 'cover'] : [])]);
           r.art.backdrop ??= sidecar(f.dir, [`${f.base}-fanart`, `${f.base}-backdrop`, ...(own ? ['fanart', 'backdrop', 'background'] : [])]);
         } else {
@@ -956,9 +989,6 @@ export class Scanner extends EventEmitter {
             const own = await nfoAt(f.dir, `${f.base}.nfo`, 'movie');
             const all = own || f.dir === f.root ? null : await nfoAt(f.dir, 'movie.nfo', 'movie');
             nfos.push(own ?? (all && { rating: all.rating && `NR / ${all.rating}`, labels: all.labels }));
-            // it was a version of this film, so what the owner put on that one held for it too
-            const like = f.p.like && f.p.like !== r.iid && now(f.p.like);
-            if (like) nfos.push({ rating: like.rating, labels: like.labels ?? [] });
           }
           r.art.thumb ??= sidecar(f.dir, [`${f.base}-thumb`, f.base]);
         }
@@ -967,6 +997,7 @@ export class Scanner extends EventEmitter {
         r.height = Math.max(r.height ?? 0, Number(f.info.video?.height) || 0);
         r.added = Math.min(r.added, Math.max(0, f.seen ?? f.mtime));
       }
+      if (kind === 'movie' && r.kind === 'episode') nfos.push(...likeOf(r));
       r.added = since(r.iid, r.added);
       const nfo = strictest(nfos);
       const f0 = r.files[0];
@@ -982,9 +1013,6 @@ export class Scanner extends EventEmitter {
       const lim = kind === 'movie' ? now(r.iid) ?? { rating: '?' } : nfo; // with the owner's edits, for a series among films
       for (let a = r.up; a; a = a.up) {
         a.added = Math.max(a.added, r.added);
-          // an episode that stays a film, with an NFO that some program wrote for an episode
-          const ep = await nfoAt(f.dir, `${f.base}.nfo`, 'episode');
-          if (ep) nfos.push({ rating: ep.rating, labels: ep.labels });
         // its frame may be the show's poster, so it must not be of one that is stricter than the show
         if (!lim?.rating && !lim?.labels?.length) a.first ??= r.art.thumb;
       }
@@ -1008,7 +1036,7 @@ export class Scanner extends EventEmitter {
         items.push(finish(r));
       } else items.push(finish(r, ...r.meta));
     }
-    return { items, art, links, wants, ids };
+    return { items, art, links, wants, likes, ids };
   }
 }
 
