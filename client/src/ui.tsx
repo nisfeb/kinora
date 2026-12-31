@@ -55,13 +55,16 @@ export function Art({ c, kind, w }: { c: Card; kind: 'poster' | 'backdrop' | 'th
   const url = kind === 'wide' ? c.art.thumb || c.art.backdrop : c.art[kind] || (kind === 'poster' ? c.art.thumb : undefined) // an episode has only a still
   const [bad, setBad] = useState(false)
   useEffect(() => setBad(false), [url])
+  // A picture that left the page would go on loading, and hold one of the browser's six connections.
+  const pic = useRef<HTMLImageElement>(null)
+  useEffect(() => () => { if (pic.current && !pic.current.complete) pic.current.removeAttribute('src') }, [])
   if (!url || bad) return (
     <div class="tc" style={{ '--h': hue(c.title) }} aria-hidden="true">
       <span class="tc-t">{c.title}</span>
       {c.year && <span class="tc-y">{c.year}</span>}
     </div>
   )
-  return <img src={img(url, w)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setBad(true)} />
+  return <img ref={pic} src={img(url, w)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setBad(true)} />
 }
 
 export function CardView({ c, wide }: { c: Card; wide?: boolean }) {
