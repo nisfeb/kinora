@@ -108,7 +108,7 @@ async function handle(ctx, table, extra, req, res) {
   if (hit.need === 'owner' && !who.owner) throw new HttpError(403, 'forbidden', 'Only the owner can do that.');
 
   const body = read ? undefined : beacon ? {} : await readBody(req);
-  const out = await hit.handler({ req, res, params, query: Object.fromEntries(url.searchParams), body, who });
+  const out = await hit.handler({ req, res, params, query: url.searchParams, body, who });
   if (res.headersSent || res.writableEnded) return;
   json(res, 200, out ?? {});
 }

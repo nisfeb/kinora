@@ -127,8 +127,10 @@ export function folders(ctx) {
         // The earlier pokes went in. Say which titles, so the owner can see it. A send of the same lists again is safe, an add or a take out of a title already done changes nothing.
         const x = await ix().catch(() => null);
         const say = (list) => { const t = list.map((o) => x?.byRef.get(o[1])?.it.title ?? o[1]); return (t.length > 5 ? [...t.slice(0, 5), `${t.length - 5} more`] : t).join(', '); };
-        const done = ops.slice(0, i), left = ops.slice(i);
-        throw fail(e.status ?? 409, 'partial', `Only part of this was done. Done: ${say(done)}. Not done: ${say(left)}. Send it again to finish, that is safe.`);
+        // a poke of unknown outcome may or may not have gone in, so its titles are neither done nor left
+        const unsure = e.error === 'unknown' ? part : [];
+        const done = ops.slice(0, i), left = ops.slice(i + unsure.length);
+        throw fail(e.status ?? 409, 'partial', `Only part of this was done. ${done.length} of ${ops.length} went in. Done: ${say(done)}.${unsure.length ? ` Not known, the ship may have applied them: ${say(unsure)}.` : ''}${left.length ? ` Not done: ${say(left)}.` : ''} Send it again to finish, that is safe.`);
       }
     }
     return { ok: true };

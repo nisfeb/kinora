@@ -166,3 +166,23 @@ test('when a later poke fails, the answer says which titles went in and which di
   ctx.ship.poke = async () => { throw new Error('nack'); };
   assert.equal((await call(routes, 'POST', `/api/folders/${F('a')}/items`, { body: { add } })).error, 'refused');
 });
+
+test('a poke of unknown outcome is not called refused, and the answer counts what went in', async () => {
+  const stored = { [F('a')]: { name: 'A', parent: null, items: [] } };
+  const { ctx, routes } = setup({ stored });
+  const first = ctx.ship.poke;
+  const unknown = () => Object.assign(new Error('timeout'), { code: 'unknown' });
+  ctx.ship.poke = async (a) => { if (ctx.pokes.length >= 1) throw unknown(); return first(a); };
+  const add = films.slice(0, 450).map((f) => `~fed:${f.id}`);
+  const r = await call(routes, 'POST', `/api/folders/${F('a')}/items`, { body: { add } });
+  assert.equal(r.error, 'partial');
+  assert.match(r.message, /200 of 450 went in\./);
+  assert.match(r.message, /Not known, the ship may have applied them: Film 200, /);
+  assert.match(r.message, /Not done: Film 400, /);
+  // the first poke of all is unknown: the plain answer says the change may be in
+  ctx.pokes.length = 0;
+  ctx.ship.poke = async () => { throw unknown(); };
+  const p = await call(routes, 'POST', `/api/folders/${F('a')}/items`, { body: { add } });
+  assert.equal(p.error, 'unknown');
+  assert.match(p.message, /may have applied/);
+});

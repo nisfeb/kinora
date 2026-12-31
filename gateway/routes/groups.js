@@ -27,7 +27,7 @@ export function groups(ctx) {
   const shape = (b, base, have) => {
     const o = { ...base };
     if ('name' in b) o.name = name(b.name);
-    if ('pids' in b) o.pids = list(b.pids, 'pids', MAX.members, (p) => PID.test(p), (p) => !have.profiles[p] || have.profiles[p].owner);
+    if ('pids' in b) o.pids = list(b.pids, 'pids', MAX.members, (p) => PID.test(p), (p) => !Object.hasOwn(have.profiles, p) || have.profiles[p].owner);
     if ('ships' in b) o.ships = list(b.ships, 'ships', MAX.members, (s) => SHIP.test(s), (s) => !Object.hasOwn(have.shares, s));
     if ('libs' in b) o.libs = list(b.libs, 'libs', 200, (l) => LREF.test(l), (l) => !have.libs.has(l));
     if ('folders' in b) o.folders = list(b.folders, 'folders', MAX.folders, (f) => FID.test(f), (f) => !Object.hasOwn(have.folders, f));
