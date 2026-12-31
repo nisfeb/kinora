@@ -233,6 +233,27 @@ export class Tmdb {
     return { changed, error };
   }
 
+  // The pictures that TMDB has for a title, for the owner's picker: {posters, backdrops}, each
+  // [{path, w, h, lang}], best first. Asked for when the picker opens and kept for a day.
+  // null when the lookup is off. Throws a safe text when TMDB cannot be asked.
+  async images(kind, id, lang = 'en', sig) {
+    if (!this.on || !Number.isInteger(id) || id < 1 || (kind !== 'movie' && kind !== 'show')) return null;
+    const l = /^[a-z]{2}$/.test(lang) ? lang : 'en';
+    const key = `images|${kind}|${id}|${l}`;
+    const r = this.#row(key);
+    if (r?.data && this.#now() - r.at < DAY) return r.data;
+    let d;
+    try {
+      d = await this.#get(`/${kind === 'movie' ? 'movie' : 'tv'}/${id}/images`, { include_image_language: `${l},null` }, sig);
+    } catch (e) {
+      if (r?.data) return r.data; // the older list is still good
+      throw e;
+    }
+    const some = (a) => list(a).filter((i) => pic(i.file_path)).sort((a, b) => (b.vote_average ?? 0) - (a.vote_average ?? 0)).slice(0, 30)
+      .map((i) => ({ path: i.file_path, w: Number.isInteger(i.width) ? i.width : 0, h: Number.isInteger(i.height) ? i.height : 0, lang: typeof i.iso_639_1 === 'string' ? i.iso_639_1.slice(0, 5) : null }));
+    return this.#put(key, { posters: some(d?.posters), backdrops: some(d?.backdrops) });
+  }
+
   // The bytes of a picture named by art(). Throws when there is none.
   async image(path) {
     const m = /^tmdb:(w\d{3,4})(\/.+)$/.exec(path);

@@ -126,6 +126,12 @@ const kids = new Set(['G', 'PG', 'TV-Y', 'TV-PG'])
 const isM = c => c.kind === 'artist' || c.kind === 'album' || c.kind === 'track'
 // Music is rare with a rating. With none it is unrated, so a profile with an age limit does not get it.
 const childSafe = c => (isM(c) ? !!c.rating && kids.has(c.rating) : !c.rating || kids.has(c.rating))
+// Folders for the filters. `to` lists the profiles that are granted one, the owner sees all.
+const folders = [
+  { fid: 'cozyfolder001', name: 'Cozy', parent: null, items: ['~fed:salt'], to: ['kid', 'guest'] },
+  { fid: 'cozysub000001', name: 'Cozy Sub', parent: 'cozyfolder001', items: ['~fed:moons'], to: ['kid', 'guest'] },
+  { fid: 'privatefolder', name: 'Private', parent: null, items: ['~fed:lantern'], to: [] },
+]
 const byRef = ref => [...items.values()].find(i => i.ref === ref)
 const eps = sid => [...items.values()].filter(i => i.parent === sid)
 const lastEpisodes = () => [...items.values()].filter(i => i.kind === 'episode')
@@ -372,7 +378,17 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
         const genres = facet(i => i.genres).sort(), collections = facet(i => i.collections).sort()
         const years = facet(i => (i.year ? [i.year] : [])).sort((a, b) => b - a)
         if (q.get('genre')) list = list.filter(i => i.genres.includes(q.get('genre')))
-        if (q.get('label')) list = list.filter(i => i.labels.includes(q.get('label')))
+        for (const l of q.getAll('label')) list = list.filter(i => i.labels.includes(l))
+        if (q.has('folder')) {
+          // as the gateway: a folder the profile may not see is a missing one, and only visible titles are in it
+          const granted = pid === 'owner' ? folders : folders.filter(f => f.to.includes(pid))
+          const mine = granted.filter(f => f.items.some(r => ok(byRef(r))) || folders.some(g => g.parent === f.fid && granted.includes(g)))
+          const ids = new Set(mine.some(f => f.fid === q.get('folder')) ? [q.get('folder')] : [])
+          if (!ids.size) return fail(res, 404, 'missing', 'That item is not here.')
+          if (q.get('deep') === '1') for (let grew = true; grew;) { grew = false; for (const f of mine) if (!ids.has(f.fid) && ids.has(f.parent)) grew = !!ids.add(f.fid) }
+          const inside = new Set(mine.filter(f => ids.has(f.fid)).flatMap(f => f.items))
+          list = list.filter(i => inside.has(i.ref))
+        }
         if (q.get('collection')) list = list.filter(i => i.collections.includes(q.get('collection')))
         if (year !== null) list = list.filter(i => i.year === year)
         if (q.get('unwatched') === '1') list = list.filter(i => (i.kind === 'show' ? card(i).unwatched > 0 : !watch.get(i.ref)?.done))
@@ -383,7 +399,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
           if (x === null || y === null) return x === y ? byTitle(a, b) : x === null ? 1 : -1
           return (x < y ? -1 : x > y ? 1 : 0) * sign || byTitle(a, b)
         })
-        return send(res, 200, { total: list.length, items: list.slice(off, off + lim).map(C), genres, years, collections })
+        return send(res, 200, { total: list.length, items: list.slice(off, off + lim).map(C), genres, years, collections, labels: [...new Set(shown(pid).flatMap(i => i.labels))].sort() })
       }
       const im = /^\/api\/items\/(~[a-z-]+:\w+)$/.exec(p)
       if (im) {

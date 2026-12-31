@@ -276,11 +276,20 @@ export function browse(ctx) {
     const kinds = q.kind ? [q.kind] : q.lib ? ['movie', 'show', 'artist'] : ['movie', 'show'];
     let list = [...x.byRef.values()].filter((n) => kinds.includes(n.kind) && vis.has(n.ref));
     if (q.lib) list = list.filter((n) => `${n.ship}:${n.it.lib}` === q.lib);
+    if (q.folder !== undefined) {
+      // Only a folder that this profile may see, and only its titles that it may see. A hidden folder is a missing one.
+      const rows = await ctx.mirror.folders(who.pid);
+      if (!rows.some((f) => f.fid === q.folder)) throw missing();
+      const ids = new Set([q.folder]);
+      if (q.deep === '1') for (let grew = true; grew;) { grew = false; for (const f of rows) if (!ids.has(f.fid) && ids.has(f.parent)) grew = !!ids.add(f.fid); }
+      const inside = new Set(rows.filter((f) => ids.has(f.fid)).flatMap((f) => [...f.refs]));
+      list = list.filter((n) => inside.has(n.ref));
+    }
     const facet = (f) => [...new Set(list.flatMap((n) => f(n.it) ?? []))];
-    const genres = facet((i) => i.genres).sort(), collections = facet((i) => i.collections).sort();
+    const genres = facet((i) => i.genres).sort(), collections = facet((i) => i.collections).sort(), labels = facet((i) => i.labels).sort();
     const years = facet((i) => (i.year ? [i.year] : [])).sort((a, b) => b - a);
     if (q.genre) list = list.filter((n) => n.it.genres?.includes(q.genre));
-    if (q.label) list = list.filter((n) => n.it.labels?.includes(q.label));
+    for (const l of query?.getAll ? query.getAll('label').slice(0, 20) : [].concat(q.label ?? [])) list = list.filter((n) => n.it.labels?.includes(l));
     if (q.collection) list = list.filter((n) => n.it.collections?.includes(q.collection));
     if (year !== null) list = list.filter((n) => n.it.year === year);
     if (q.unwatched === '1') list = list.filter((n) => (n.kind === 'show' ? c(n).unwatched > 0 : !st.watch.get(n.ref)?.done));
@@ -290,7 +299,7 @@ export function browse(ctx) {
       if (x === null || y === null) return x === y ? cmpTitle(a, b) : x === null ? 1 : -1; // unknown last, either way
       return (x < y ? -1 : x > y ? 1 : 0) * sign || cmpTitle(a, b); // ties run A to Z, either way
     });
-    return { total: list.length, items: list.slice(offset, offset + limit).map(c), genres, years, collections };
+    return { total: list.length, items: list.slice(offset, offset + limit).map(c), genres, years, collections, labels };
   };
 
   const detail = async ({ who, params }) => {
