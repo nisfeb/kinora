@@ -1272,3 +1272,11 @@ test('F44 a folder of many films is scanned in linear time', { timeout: 60000 },
   assert.ok(Date.now() - at < 4000, `took ${Date.now() - at} ms`);
 });
 
+test('G10 a title of joiners only falls back to the path', async (t) => {
+  const s = music({ 'a/b/01.flac': { title: '\u200d', artist: 'A', album: 'B', track: '1' } });
+  t.after(s.done);
+  s.put('a/b/01.flac');
+  await s.scanner.scan('l');
+  assert.equal(s.of('track')[0].title, '01');
+});
+
