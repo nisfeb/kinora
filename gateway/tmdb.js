@@ -12,6 +12,7 @@ const OLD = 150 * DAY; // still used when TMDB cannot be reached, not after this
 const MISS = 7 * DAY;
 const MAX_JSON = 8 << 20;
 const MAX_IMG = 25 << 20;
+const SLOTS = 4; // requests in flight, so that TMDB's limit of about 40 a second is far away
 const PIC = /^\/[A-Za-z0-9_-]{1,80}\.jpg$/;
 
 const clean = (v, n = 300) => (typeof v === 'string' ? v.replace(/[\p{Cc}\p{Zl}\p{Zp}]|(?![\u200c\u200d])\p{Cf}/gu, ' ').trim().slice(0, n).toWellFormed() : '');
@@ -34,14 +35,29 @@ function people(cast, crew) {
   return [...actors, ...out.slice(0, 20)];
 }
 
+// Who is in a title, with TMDB's id and picture. Not part of `people`, which crosses ships.
+function faces(cast, crew) {
+  const out = [];
+  const add = (c) => {
+    const name = clean(c.name);
+    if (name && Number.isInteger(c.id) && !out.some((f) => f.id === c.id)) out.push({ name, id: c.id, photo: pic(c.profile_path) });
+  };
+  list(cast).sort((a, b) => (a.order ?? 1e9) - (b.order ?? 1e9)).slice(0, 20).forEach(add);
+  list(crew).filter((c) => c.job === 'Director').slice(0, 5).forEach(add);
+  return out;
+}
+const ids = (r) => list(r?.results).map((x) => x.id).filter((i) => Number.isInteger(i)).slice(0, 20);
+
 const shared = (d) => ({
+  v: 2, faces: faces(d.credits?.cast, d.credits?.crew), recs: ids(d.recommendations),
   id: d.id, summary: clean(d.overview, 4000), tagline: clean(d.tagline),
   genres: list(d.genres).map((g) => clean(g.name, 100)).filter(Boolean).slice(0, 20),
   poster: pic(d.poster_path), backdrop: pic(d.backdrop_path),
 });
 const film = (d) => ({
   ...shared(d), title: clean(d.title), year: yearOf(d.release_date), aired: day(d.release_date),
-  studio: clean(list(d.production_companies)[0]?.name), people: people(d.credits?.cast, d.credits?.crew),
+  studio: clean(list(d.production_companies)[0]?.name),
+  coll: Number.isInteger(d.belongs_to_collection?.id) ? d.belongs_to_collection.id : null, people: people(d.credits?.cast, d.credits?.crew),
 });
 const series = (d) => ({
   ...shared(d), title: clean(d.name), year: yearOf(d.first_air_date), aired: day(d.first_air_date),
@@ -77,6 +93,10 @@ export class Tmdb {
   #img;
   #now;
   #down = 0;
+  #quiet = 0; // on-demand questions wait until then after one failed
+  #busy = 0;
+  #queue = [];
+  #flight = new Map();
   #bad = 0; // failures in a row: one bad title must not keep the others from being asked
 
   constructor({ db, key = '', api = 'https://api.themoviedb.org/3', img = 'https://image.tmdb.org/t/p', now = Date.now }) {
@@ -148,6 +168,18 @@ export class Tmdb {
     }
   }
 
+  async #slot(f) {
+    if (this.#busy >= SLOTS) await new Promise((r) => this.#queue.push(r));
+    else this.#busy++;
+    try {
+      return await f();
+    } finally {
+      const next = this.#queue.shift();
+      if (next) next(); // the slot passes on
+      else this.#busy--;
+    }
+  }
+
   async #ask(path, query, sig) {
     const url = new URL(this.#api + path);
     for (const [k, v] of Object.entries(query)) if (v) url.searchParams.set(k, v);
@@ -158,7 +190,7 @@ export class Tmdb {
     for (let i = 0; ; i++) {
       let r;
       try {
-        r = await this.#fetch(url, headers, MAX_JSON, sig);
+        r = await this.#slot(() => this.#fetch(url, headers, MAX_JSON, sig));
       } catch {
         throw stop('TMDB did not answer, it is asked again at the next scan');
       }
@@ -180,7 +212,7 @@ export class Tmdb {
   async #title({ kind, title, year }, sig) {
     const key = this.#name(kind, title, year);
     const r = this.#row(key);
-    if (r && this.#now() - r.at < (r.data ? FRESH : MISS)) return [r.data, false];
+    if (r && this.#now() - r.at < (r.data ? FRESH : MISS) && (!r.data || r.data.v === 2)) return [r.data, false];
     const at = kind === 'movie' ? '/movie' : '/tv';
     let hit;
     // the year in a file name can be one off, so the second search goes without it
@@ -188,7 +220,7 @@ export class Tmdb {
       const found = await this.#get(`/search${at}`, { query: title, [kind === 'movie' ? 'year' : 'first_air_date_year']: y }, sig);
       if ((hit = match(found?.results, kind, title, year))) break;
     }
-    const d = hit && (await this.#get(`${at}/${hit.id}`, { append_to_response: 'credits' }, sig));
+    const d = hit && (await this.#get(`${at}/${hit.id}`, { append_to_response: 'credits,recommendations' }, sig));
     return [this.#put(key, d ? { ...(kind === 'movie' ? film : series)(d), id: hit.id } : null), Boolean(d || r?.data)];
   }
 
@@ -254,15 +286,51 @@ export class Tmdb {
     return this.#put(key, { posters: some(d?.posters), backdrops: some(d?.backdrops) });
   }
 
+  // What TMDB knows of a title that the owner chose by its id. Only from what was kept, never asked for.
+  byId(kind, id) {
+    if (!this.on || !Number.isInteger(id) || (kind !== 'movie' && kind !== 'show')) return null;
+    for (const r of this.#db.prepare('SELECT at, data FROM tmdb WHERE key LIKE ? ESCAPE ?').all(`${kind}|%`, '\\')) {
+      const data = JSON.parse(r.data ?? 'null');
+      if (data?.id === id && this.#now() - r.at < OLD) return { ...data, at: r.at };
+    }
+    return null;
+  }
+
+  // A person's page: {bio, born, died, place, photo}, all empty when unknown, or null. It asks once
+  // for a person, keeps the answer like the rest, and never fails the page: a question that goes wrong gives
+  // what was kept, or nothing, and TMDB is left alone for a minute.
+  async person(id) {
+    if (!this.on || !Number.isInteger(id) || id < 1) return null;
+    const key = `person|${id}`;
+    const r = this.#row(key);
+    if (r && this.#now() - r.at < (r.data ? FRESH : MISS)) return r.data;
+    if (this.#now() < this.#quiet) return r?.data ?? null;
+    if (!this.#flight.has(key)) {
+      const p = this.#get(`/person/${id}`, {}, AbortSignal.timeout(4000)).then((d) => this.#put(key, d && {
+        id, bio: clean(d.biography, 6000), born: day(d.birthday), died: day(d.deathday), place: clean(d.place_of_birth), photo: pic(d.profile_path),
+      }), () => {
+        this.#quiet = this.#now() + 60_000;
+        return r?.data ?? null;
+      }).finally(() => this.#flight.delete(key));
+      this.#flight.set(key, p);
+    }
+    return this.#flight.get(key);
+  }
+
+  // The tag in an address for a person's picture. It says nothing about who it is.
+  tag(path) {
+    return createHash('sha256').update(`photo|${path}`).digest('hex').slice(0, 12);
+  }
+
   // The bytes of a picture named by art(). Throws when there is none.
   async image(path) {
-    const m = /^tmdb:(w\d{3,4})(\/.+)$/.exec(path);
+    const m = /^tmdb:([wh]\d{2,4})(\/.+)$/.exec(path);
     if (!this.on || !m || !PIC.test(m[2])) throw new Error('no such picture');
     // a page of posters must not wait fifteen seconds for each one
     if (this.#now() < this.#down) throw new Error('TMDB does not answer');
     let r;
     try {
-      r = await this.#fetch(`${this.#img}/${m[1]}${m[2]}`, { 'user-agent': 'kinora' }, MAX_IMG);
+      r = await this.#slot(() => this.#fetch(`${this.#img}/${m[1]}${m[2]}`, { 'user-agent': 'kinora' }, MAX_IMG));
     } catch (e) {
       this.#down = this.#now() + 60_000;
       throw e;

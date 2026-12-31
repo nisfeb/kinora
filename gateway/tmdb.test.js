@@ -269,3 +269,67 @@ test('a failed images request says so without the key, and the older list is use
   s.status = () => 500;
   assert.equal((await s.tmdb.images('movie', 7)).posters.length, 2);
 });
+
+test('a person is asked for once, with the id only, and a failure gives nothing and is not repeated at once', async (t) => {
+  const s = await setup(t);
+  s.answers['/3/person/31'] = () => ({ id: 31, name: 'One', biography: 'Born\u0000 young.', birthday: '1950-01-02', deathday: null, place_of_birth: 'Pier', profile_path: '/ph.jpg' });
+  const [a, b] = await Promise.all([s.tmdb.person(31), s.tmdb.person(31)]);
+  assert.deepEqual(a, { id: 31, bio: 'Born  young.', born: '1950-01-02', died: '', place: 'Pier', photo: '/ph.jpg' });
+  assert.deepEqual(b, a);
+  assert.deepEqual(s.asked, ['/3/person/31']);
+  assert.equal(new URL(s.heads[0].url, 'http://x').search.replace(KEY, 'KEY'), '?api_key=KEY');
+  assert.equal(await s.tmdb.person(32), null, 'an id that TMDB does not know');
+  const n = s.asked.length;
+  assert.equal(await s.tmdb.person(32), null);
+  assert.equal(s.asked.length, n, 'a missing person is not asked for again');
+  s.status = () => 500;
+  assert.equal(await s.tmdb.person(33), null);
+  assert.equal(await s.tmdb.person(34), null);
+  assert.equal(s.asked.filter((x) => /\/person\/3[34]/.test(x)).length, 1, 'TMDB is left alone for a minute');
+  assert.equal(await s.tmdb.person(0), null);
+  s.on(false);
+  assert.equal(await s.tmdb.person(31), null);
+});
+
+test('ids of cast, a collection and recommendations are kept, and old rows are asked for again', async (t) => {
+  const s = await setup(t);
+  s.answers['/3/movie/7'] = ((f) => (q) => (s.appended = q.get('append_to_response'), {
+    ...f(q), belongs_to_collection: { id: 99, name: 'Lights' },
+    credits: { cast: [{ id: 31, name: 'One', character: 'Keeper', order: 0, profile_path: '/ph.jpg' }, { name: 'No Id', order: 1 }], crew: [{ id: 32, name: 'Dee', job: 'Director', profile_path: null }] },
+    recommendations: { results: [{ id: 5 }, { id: 'x' }, { id: 6 }] } }))(s.answers['/3/movie/7']);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  assert.equal(s.appended, 'credits,recommendations');
+  const d = s.tmdb.title('movie', 'Harbor Lights', 2001);
+  assert.deepEqual([d.coll, d.recs, d.faces], [99, [5, 6], [{ name: 'One', id: 31, photo: '/ph.jpg' }, { name: 'Dee', id: 32, photo: null }]]);
+  assert.deepEqual(s.tmdb.byId('movie', 7).id, 7);
+  assert.equal(s.tmdb.byId('movie', 8), null);
+  const key = 'movie|harbor lights|2001';
+  const old = JSON.parse(s.db.prepare('SELECT data FROM tmdb WHERE key = ?').get(key).data);
+  delete old.v;
+  s.db.prepare('UPDATE tmdb SET data = ? WHERE key = ?').run(JSON.stringify(old), key);
+  s.asked.length = 0;
+  await s.scan();
+  assert.ok(s.asked.includes('/3/movie/7'), 'a row from before the ids is asked for again');
+});
+
+test('the key is not in the database, and no request carries more than the title, the year and ids', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  await s.scan();
+  for (const r of s.db.prepare('SELECT key, data FROM tmdb').all()) assert.ok(!r.key.includes(KEY) && !r.data.includes(KEY));
+  for (const h of s.heads) {
+    const keys = [...new URL(h.url, 'http://x').searchParams.keys()].sort();
+    assert.ok(keys.every((k) => ['api_key', 'query', 'year', 'first_air_date_year', 'append_to_response', 'include_image_language'].includes(k)), keys.join());
+  }
+});
+
+test('a picture comes only from the picture host and only by a plain path', async (t) => {
+  const s = await setup(t);
+  await assert.rejects(s.tmdb.image('tmdb:w780/../p7.jpg'));
+  await assert.rejects(s.tmdb.image('tmdb:w780//evil.example/p7.jpg'));
+  await assert.rejects(s.tmdb.image('tmdb:w780/p7.png'));
+  assert.deepEqual(s.asked, []);
+  s.answers['/t/p/h632/ph.jpg'] = () => JPG;
+  assert.deepEqual(await s.tmdb.image('tmdb:h632/ph.jpg'), JPG);
+});
