@@ -191,3 +191,60 @@ test('a person who gains in two parts and in more than 20 titles is counted in f
   assert.equal(r.body.profiles.kid.lose.count, 300, 'what is lost is added up too');
   assert.equal(r.body.profiles.kid.lose.titles.length, 20);
 });
+
+test('twenty changes are asked and twenty-one are refused, and nothing is asked for them', async () => {
+  const { routes, seen } = setup();
+  const one = { share: { ship: '~pel', limits: { age: 6 } } };
+  assert.equal((await would(routes, Array(20).fill(one))).status, 200);
+  assert.equal(seen.length, 1);
+  assert.equal((await would(routes, Array(21).fill(one))).status, 400);
+  assert.equal(seen.length, 1);
+});
+
+test('a long filing that also takes titles out is too big, and is not asked in parts', async () => {
+  const { routes, seen, ref } = setup(300);
+  const add = Array.from({ length: 300 }, (_, i) => ref(i));
+  const r = await would(routes, [{ 'folder-items': { fid: F('a'), add, del: [ref(0)] } }]);
+  assert.equal(r.status, 400);
+  assert.equal(r.error, 'too-big');
+  assert.equal(seen.length, 0);
+});
+
+test('a list that depends on itself is asked as it is left: a folder made, filled, given to a group, and the group dropped', async () => {
+  const { routes, seen, ref } = setup();
+  const make = { folder: { fid: F('b'), name: 'New', parent: null } };
+  const fill = { 'folder-items': { fid: F('b'), add: [ref(0)], del: [] } };
+  const give = { group: { gid: G('a'), group: { folders: [F('b')] } } };
+  const drop = { 'drop-group': { gid: G('a') } };
+  assert.equal((await would(routes, [make, fill, give, drop])).status, 200);
+  assert.deepEqual(seen[0].map((x) => Object.keys(x)[0]), ['folder', 'folder-items', 'group', 'drop-group']);
+  const before = seen.length;
+  // each step needs the one before it
+  for (const bad of [[fill, make], [make, give, drop, give, drop], [make, drop, drop], [make, fill, { 'drop-folder': { fid: F('b') } }, fill], [make, { 'drop-folder': { fid: F('b') } }, give]]) {
+    assert.ok([400, 404].includes((await would(routes, bad)).status), JSON.stringify(bad.map((x) => Object.keys(x)[0])));
+  }
+  assert.equal(seen.length, before, 'none of these is asked');
+  // a share and a profile are tracked the same way
+  const share = { share: { ship: '~new-ship', limits: { age: 6 } } };
+  assert.equal((await would(routes, [share, { unshare: { ship: '~new-ship' } }])).status, 200);
+  assert.equal((await would(routes, [share, { unshare: { ship: '~new-ship' } }, { unshare: { ship: '~new-ship' } }])).status, 404);
+  assert.equal((await would(routes, [{ unshare: { ship: '~pel' } }, { unshare: { ship: '~pel' } }])).status, 404);
+});
+
+test('a group, a profile and the titles of a folder are tracked through the list too', async () => {
+  const { routes, seen } = setup();
+  // a group made in the list can be dropped in it
+  assert.equal((await would(routes, [{ group: { gid: G('z'), group: { name: 'New' } } }, { 'drop-group': { gid: G('z') } }])).status, 200);
+  // a profile keeps what an earlier change of the list gave it
+  await would(routes, [{ profile: { pid: 'kid', profile: { limits: { age: 6 } } } }, { profile: { pid: 'kid', profile: { limits: { block: ['gore'] } } } }]);
+  const second = seen.at(-1)[1].profile.profile.limits;
+  assert.deepEqual([second.age, second.block], [6, ['gore']]);
+});
+
+test('a folder that the list fills up is full for the next filing of the list', async () => {
+  const { routes, seen, ref } = setup(5001);
+  const fill = { 'folder-items': { fid: F('a'), add: Array.from({ length: 5000 }, (_, i) => ref(i)), del: [] } };
+  const r = await would(routes, [fill, { 'folder-items': { fid: F('a'), add: [ref(5000)], del: [] } }]);
+  assert.equal(r.status, 409);
+  assert.equal(seen.length, 0);
+});

@@ -238,6 +238,21 @@ test('the part that opens fewer titles is saved first', async () => {
   assert.deepEqual(await asks((a) => (a.length === 1 && a[0].tag ? 1 : 0)), ['edit', 'tags']);
 });
 
+test('a friend who gains is shown, and counts for which part goes first', async () => {
+  const { ctx, routes } = setup();
+  const side = (count) => ({ gain: { count, refs: count ? ['~fed:m0000001'] : [] }, lose: { count: 0, refs: [] } });
+  const asks = async (gainOf) => {
+    ctx.ship.scry = async (p) => { const a = asked(p); return { profiles: {}, ships: { '~pel': side(gainOf(a)) } }; };
+    return would(routes, { iid: 'm0000001', edit: { rating: 'PG' }, tags: { refs: ['~fed:m0000001'], del: ['adult'] } });
+  };
+  const r = await asks((a) => (a.length === 1 && a[0].edit ? 1 : 0));
+  assert.deepEqual(r.body.order, ['tags', 'edit'], 'only a friend gains from the edit, so the tags go first');
+  assert.equal((await asks((a) => (a.length === 1 && a[0].tag ? 1 : 0))).body.order[0], 'edit');
+  const both = await asks((a) => (a.length === 2 ? 1 : 0));
+  assert.deepEqual(both.body.ships['~pel'].gain.titles, [{ ref: '~fed:m0000001', title: 'Mine' }], 'the friend is named in the answer');
+  assert.deepEqual(both.body.profiles, {});
+});
+
 test('tags that cannot affect each other are asked in parts, and a family is never split', async () => {
   const items = [
     ...Array.from({ length: 380 }, (_, i) => item('m' + String(i).padStart(7, '0'), { title: 'T' + i })),
