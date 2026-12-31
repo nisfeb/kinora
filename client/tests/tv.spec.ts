@@ -268,3 +268,23 @@ test('an arrow pressed right after OK moves in the menu that opens', async ({ pa
   await expect(page.getByRole('menu', { name: 'Quality' })).toBeVisible()
   await expect(page.getByRole('menu', { name: 'Quality' }).locator(':focus')).toHaveCount(1)
 })
+
+test('the focus stays on the menu whose choice opens the stream again', async ({ page }) => {
+  await tvMode(page)
+  await owner(page)
+  await page.goto('/#/play/' + encodeURIComponent('~fed:vesper') + '?at=0')
+  const time = () => page.evaluate(() => (window as any).__player?.currentTime ?? -1)
+  await expect.poll(time).toBeGreaterThan(0.5)
+  await page.keyboard.press('ArrowUp')
+  const quality = page.getByRole('button', { name: 'Quality', exact: true })
+  await page.waitForTimeout(150)
+  await quality.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('ArrowDown')
+  const opened = page.waitForResponse(r => r.url().endsWith('/api/play') && r.request().method() === 'POST')
+  await page.keyboard.press('Enter')
+  await opened
+  await expect(quality).toBeFocused()
+  await expect(page.locator('.controls')).not.toHaveAttribute('inert')
+  await expect(quality).toBeFocused()
+})

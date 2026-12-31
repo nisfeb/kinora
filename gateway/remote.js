@@ -154,7 +154,9 @@ export function remote(ctx) {
       try {
         const l = await lot();
         if (!l) throw wireError('silent', 'no lot came');
-        await ctx.wire.pull(s.ship, l, file, { first: tune.first[Math.min(pulls++, tune.first.length - 1)], signal });
+        const p = ctx.wire.pull(s.ship, l, file, { first: tune.first[Math.min(pulls++, tune.first.length - 1)], signal });
+        s.pulls.add(p);
+        try { await p; } finally { s.pulls.delete(p); }
         return file;
       } catch (e) {
         if (signal.aborted) throw signal.reason;
@@ -233,7 +235,7 @@ export function remote(ctx) {
     const { at, ...want } = w;
     // our own profile may allow less than the share does
     if (maxHeight) want.height = Math.min(want.height ?? maxHeight, maxHeight);
-    const s = { sid: randomBytes(16).toString('hex'), ship, iid, pid, what, want, at: at ?? 0, ac: new AbortController(), gone: null, opening: null, lots: new Map(), asking: new Map(), files: new Map(), done: new Set(), sizes: new Map(), here: 0, once: new Map() };
+    const s = { sid: randomBytes(16).toString('hex'), ship, iid, pid, what, want, at: at ?? 0, ac: new AbortController(), gone: null, opening: null, lots: new Map(), asking: new Map(), files: new Map(), done: new Set(), sizes: new Map(), here: 0, once: new Map(), pulls: new Set() };
     let b;
     try {
       b = await ask(ship, pid, op(s, s.at));
@@ -303,8 +305,9 @@ export function remote(ctx) {
         clearInterval(keep);
         const told = shut(s);
         end(s, 'closed'); // or an ask under way would open it again
-        // a pull that ends right now may still put its file in: then the folder is not empty yet
-        rm(s.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+        // a pull that ends right now may still put its file in, and then the folder does not go. So once more after the last
+        const clear = () => rm(s.dir, { recursive: true, force: true }).catch(() => {});
+        clear().then(() => Promise.allSettled(s.pulls)).then(clear);
         return told; // done when the host has freed the slot
       },
     };

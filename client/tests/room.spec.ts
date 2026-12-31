@@ -209,6 +209,7 @@ pageTest.describe('watching together', () => {
   })
 
   pageTest('a late answer is made up for: age counts, and a gap of a second is closed by speed', async ({ page, mock }) => {
+    pageTest.setTimeout(60000)
     await page.request.post(mock.url + '/mock/config', { data: { roomAge: 6000 } })
     const id = await invite(page, mock, { open: true })
     await as(page, mock, id, { ship: '~pel', dev: 'starter', act: 'play' })
@@ -218,10 +219,12 @@ pageTest.describe('watching together', () => {
     await page.request.post(mock.url + '/mock/config', { data: { roomAge: 0 } })
     await as(page, mock, id, {})
     await pageExpect.poll(() => rate(page), { timeout: 8000 }).toBe(1)
-    // 0.8 s behind: faster, until it is right, and then back to normal
-    await page.evaluate(() => { (window as any).__player.currentTime -= 0.8 })
+    // 0.5 s behind: faster, until it is right, and then back to normal. At 5% that takes 9 s.
+    // The room moves and not the video, since a jump of the video can also make the room wait for it.
+    await page.request.post(mock.url + '/mock/config', { data: { roomAge: 500 } })
+    await as(page, mock, id, {})
     await pageExpect.poll(() => rate(page), { timeout: 5000 }).toBeCloseTo(1.05, 2)
-    await pageExpect.poll(() => rate(page), { timeout: 15000 }).toBe(1)
+    await pageExpect.poll(() => rate(page), { timeout: 25000 }).toBe(1)
     pageExpect(await mine(page, mock, id)).toEqual([])
   })
 

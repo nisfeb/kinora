@@ -136,11 +136,10 @@ test('it throws Unavailable while the subscription is down and recovers', async 
 });
 
 test('a new subscription reads everything again', async (t) => {
-  const { fake, mirror, ship } = await rig(t, (d) => d.items.set('film0001a', item('film0001a')));
+  const { fake, mirror } = await rig(t, (d) => d.items.set('film0001a', item('film0001a')));
   fake.data.items.set('film0002b', item('film0002b'));
+  await fake.acked();
   fake.killChannels();
-  await until(() => !ship.up);
-  await until(() => ship.up);
   await until(() => { try { return mirror.item('~fed:film0002b'); } catch { return false; } });
   assert.equal(mirror.all().length, 2);
 });

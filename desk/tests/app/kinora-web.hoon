@@ -620,6 +620,21 @@
   ;<  a=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/admin/libraries' '')
   ;<  ~  bind:m  (ex-equal !>((codes a)) !>(`(list @ud)`~[503]))
   (ex-equal !>((bodies a)) !>(`(list @t)`~))
+::  nor can a stranger answer a request of the owner's in the agent's name
+::
+++  test-poke-spy
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  start
+  ;<  own=bowl:gall  bind:m  get-bowl
+  ;<  *  bind:m  (do-watch /http-response/id)
+  ;<  *  bind:m  (http & 'GET' '/apps/kinora/api/admin/folders' '')
+  ;<  ~  bind:m  (set-src ~pel)
+  ;<  a=(list card)  bind:m  (http | 'GET' '/apps/kinora/api/home' '')
+  ;<  b=(list card)  bind:m  (http | 'GET' '/none' '')
+  ;<  ~  bind:m  (ex-cards a ~)
+  (ex-cards b ~)
 ::  what another ship left behind goes when the next one comes, and nobody
 ::  can watch one path many times
 ::
