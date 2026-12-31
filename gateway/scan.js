@@ -999,23 +999,30 @@ export class Scanner extends EventEmitter {
     const hash = new Map(items.map((i) => [i.id, digest(i)]));
     const set = items.filter((i) => !kept.has(i.id) && (prev.get(i.id) !== hash.get(i.id) || (have !== null && !(have && have(i.id)))));
     // A move that cannot be told yet (its new file was not read) keeps the old title for a day, or its history is gone
-    // The agent gives the new item the edit of the old one, and that replaces the limits of the new item. So it is only told
-    // when the new item has no limit that the old one did not have. Else it starts with what hid the file, and has no history.
+    // The agent gives the new item the edit of the old one. An edit with labels or a rating replaces the limits of the new item
+    // (tags only add), so the move is told only when that takes none away. When the edits are not known the scan waits.
+    const rowsOf = db.prepare('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`);
+    const eds = rowsOf.length ? await this.#edits() : null;
     const tame = (from, n) => {
-      const o = have && have(from);
-      return !o || ((n.labels ?? []).every((l) => (o.labels ?? []).includes(l)) && (!n.rating || n.rating === o.rating));
+      if (!eds) throw new Error('waits for the edits, to keep the history of what moved');
+      const e = eds[from];
+      if (!e) return true;
+      const rated = e.rating || e.clear?.includes('rating');
+      return (!e.labels || (n.labels ?? []).every((l) => e.labels.includes(l))) && (!rated || !n.rating || n.rating === e.rating);
     };
-    const moving = db.prepare('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`).map((r) => {
+    const moving = rowsOf.map((r) => {
       const mv = JSON.parse(r.value);
       const at = rows.find((x) => x.path === mv.path);
       const to = at && links.filter((l) => l[0] === at.id).map((l) => l[1]);
       const kind = known.get(mv.from)?.startsWith('m|') ? 'movie' : known.get(mv.from)?.startsWith('e|') ? 'episode' : null;
       const live = kind && prev.has(mv.from) && !hash.has(mv.from);
       const now = at && fp(at.info);
+      const wait = () => (Date.now() - (mv.at ?? 0) < 86_400_000 ? 'hold' : 'void');
+      const item = to?.length === 1 && !prev.has(to[0]) && items.find((i) => i.id === to[0] && i.kind === kind);
       // a row of an earlier build has no size, time or info: void. A file that is not read yet waits. Another film is no move.
-      const act = !live || !mv.fp || mv.size == null || mv.many ? 'void' : !now ? (Date.now() - (mv.at ?? 0) < 86_400_000 ? 'hold' : 'void')
+      const act = !live || !mv.fp || mv.size == null || mv.many ? 'void' : !now ? wait()
         : mv.size !== at.size || mv.mtime !== at.mtime || !alike(mv.fp, now) ? 'void'
-        : to.length === 1 && !prev.has(to[0]) && items.some((i) => i.id === to[0] && i.kind === kind && tame(mv.from, i)) ? 'send' : 'void';
+        : item && tame(mv.from, item) ? 'send' : 'void';
       return { key: r.key, mv, act, to: to?.[0] };
     });
     const held = new Set(moving.filter((m) => m.act === 'hold').map((m) => m.mv.from));

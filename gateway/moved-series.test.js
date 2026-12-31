@@ -37,7 +37,7 @@ function setup(t) {
     scanner: new Scanner({
       db, soon: 20, keyframes: async () => [0],
       probe: async () => ({ container: 'mkv', duration: 90000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 640, height: 480 }, audio: [], subs: [], chapters: [] }),
-      have: () => (iid) => eff(iid), edits: async () => Object.fromEntries(edits),
+      have: () => (iid) => eff(iid), edits: async () => (s.noEdits ? null : Object.fromEntries(edits)),
       push: async (a) => {
         if (s.down?.(a)) throw new Error('the ship does not answer');
         if (a.moved) {
@@ -260,4 +260,100 @@ test('a move is not told for a title that still has its file, or when the old fi
   s.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(`moved.l.${other}`, JSON.stringify({ from: other, path: join(s.dir, 'Newcomer (2003).mkv'), size: st.size, mtime: st.mtimeMs, many: false, tries: 0, at: Date.now() }));
   await twice(s);
   assert.deepEqual(s.moves, [], 'the row has no fp');
+});
+
+// who sees a title, and what the agent took over by a move
+
+test('an episode of a hidden show or season that is renamed with it gets its edit and history by a move, and stays hidden', async (t) => {
+  for (const level of ['show', 'season']) {
+    const s = setup(t);
+    s.put('Other (2001).mkv');
+    for (const n of [1, 2, 3]) s.put(ep('Lodgers (2008)', n));
+    await twice(s);
+    const up = s.parent(ep('Lodgers (2008)', 2));
+    s.hide(level === 'show' ? s.eff(up).parent : up);
+    const edited = s.at(ep('Lodgers (2008)', 2))[0];
+    s.edits.set(edited, { tags: ['mine'] });
+    s.moves.length = 0;
+    for (const n of [1, 2, 3]) s.move(ep('Lodgers (2008)', n), ep('Lodger Tales (2008)', n));
+    await twice(s);
+    assert.ok(s.moves.some((m) => m.from === edited), `${level}: the edited episode is told as a move`);
+    assert.deepEqual(s.edits.get(s.at(ep('Lodger Tales (2008)', 2))[0])?.tags, ['mine'], `${level}: its edit follows`);
+    for (const n of [1, 2, 3]) assert.deepEqual(s.shown(ep('Lodger Tales (2008)', n)), [], `${level}: episode ${n} is shown`);
+  }
+});
+
+test('a nfo with a rating only does not stop a move, and a nfo with a tag does when the owner had hidden the title', async (t) => {
+  const s = setup(t);
+  s.put('Plain (2001).mkv');
+  s.put('Hidden (2002).mkv');
+  s.put('Other (2003).mkv');
+  await twice(s);
+  const plain = s.at('Plain (2001).mkv')[0], hid = s.at('Hidden (2002).mkv')[0];
+  s.edits.set(plain, { tags: ['mine'] });
+  s.hide(hid);
+  s.move('Plain (2001).mkv', 'Plain Redux (2001).mkv');
+  s.move('Hidden (2002).mkv', 'Hidden Redux (2002).mkv');
+  writeFileSync(join(s.dir, 'Plain Redux (2001).nfo'), '<movie><title>x</title><mpaa>R</mpaa></movie>');
+  writeFileSync(join(s.dir, 'Hidden Redux (2002).nfo'), '<movie><title>x</title><tag>gore</tag></movie>');
+  await twice(s);
+  assert.ok(s.moves.some((m) => m.from === plain), 'rating only: told');
+  assert.ok(!s.moves.some((m) => m.from === hid), 'the owner had hidden it and the nfo has a tag: not told');
+  assert.deepEqual([...s.eff(s.at('Hidden Redux (2002).mkv')[0]).labels].sort(), ['adult', 'gore']);
+});
+
+test('a rating the owner cleared is no reason to hold a move for an unrated new title, but is for one with a rating of its own', async (t) => {
+  const s = setup(t);
+  s.put('One (2001).mkv');
+  s.put('Two (2002).mkv');
+  s.put('Other (2003).mkv');
+  await twice(s);
+  const one = s.at('One (2001).mkv')[0], two = s.at('Two (2002).mkv')[0];
+  s.edits.set(one, { clear: ['rating'] });
+  s.edits.set(two, { clear: ['rating'] });
+  s.move('One (2001).mkv', 'One Redux (2001).mkv');
+  s.move('Two (2002).mkv', 'Two Redux (2002).mkv');
+  writeFileSync(join(s.dir, 'Two Redux (2002).nfo'), '<movie><title>x</title><mpaa>R</mpaa></movie>');
+  await twice(s);
+  assert.ok(s.moves.some((m) => m.from === one), 'no rating of its own: told');
+  assert.ok(!s.moves.some((m) => m.from === two), 'a rating of its own: not told');
+  assert.equal(s.eff(s.at('Two Redux (2002).mkv')[0]).rating, 'R');
+});
+
+test('edits that cannot be read hold a move, then it is told', async (t) => {
+  const s = setup(t);
+  s.put('One (2001).mkv');
+  s.put('Other (2003).mkv');
+  await twice(s);
+  const one = s.at('One (2001).mkv')[0];
+  s.edits.set(one, { tags: ['mine'] });
+  s.move('One (2001).mkv', 'One Redux (2001).mkv');
+  s.noEdits = true;
+  assert.ok((await s.scanner.scan('l')).errors.length, 'the scan says that it waits');
+  assert.deepEqual(s.moves, []);
+  assert.ok(s.raw.has(one), 'the old title waits');
+  s.noEdits = false;
+  await twice(s);
+  assert.equal(s.moves.length, 1);
+  assert.ok(!s.raw.has(one));
+});
+
+test('an episode loose in the root that is renamed and moved into a season folder keeps its edit, history and limits', async (t) => {
+  const s = setup(t);
+  s.put('Other (2001).mkv');
+  s.put('Lodgers (2008) - S01E01.mkv');
+  s.put('Lodgers (2008) - S01E02.mkv');
+  await twice(s);
+  const first = s.at('Lodgers (2008) - S01E01.mkv')[0];
+  s.hide(s.eff(first).parent);
+  s.edits.set(first, { ...s.edits.get(first), tags: ['mine'] });
+  s.moves.length = 0;
+  s.move('Lodgers (2008) - S01E01.mkv', 'Lodgers (2008)/Season 1/Lodgers (2008) - S01E01 - Pilot.mkv');
+  s.move('Lodgers (2008) - S01E02.mkv', 'Lodgers (2008)/Season 1/Lodgers (2008) - S01E02.mkv');
+  await twice(s);
+  const now = 'Lodgers (2008)/Season 1/Lodgers (2008) - S01E01 - Pilot.mkv';
+  assert.deepEqual(s.at(now), [first], 'the episode keeps its id, so its edit and history stay with it');
+  assert.deepEqual(s.edits.get(first)?.tags, ['mine']);
+  assert.ok(s.eff(first).art?.thumb, 'and its picture');
+  assert.deepEqual(s.shown(now), [], 'hidden still');
 });
