@@ -147,7 +147,7 @@ function lostKeys(lid, known, files, gone) {
 // the film is an older key of the episode. The id then goes by the key of the episode, also when the file is renamed.
 // had: the ids that each file had at the last scan. A file that has one as this episode keeps it, whatever else went.
 // here: what the agent has now, as known also has the episodes that went (kept).
-function seriesKeys(lid, known, named, had, here, kept) {
+async function seriesKeys(lid, known, named, had, here, kept, rest) {
   const { idOf } = holder(lid, known);
   const sent = (keys) => keys.map(idOf).find((x) => known.has(x));
   const made = new Map();
@@ -175,24 +175,28 @@ function seriesKeys(lid, known, named, had, here, kept) {
     return id && (known.get(id) ?? true);
   });
   if (!series.size) return;
+  await rest();
   // what no other item may use: the keys and ids of the films, then those of the episodes that were films
   const claimed = new Map();
   for (const [key, id] of idsOf(lid, known, named.filter((f) => !series.has(f)).map((f) => f.p.keys))) claimed.set(key, key).set(id, key);
   const took = new Map(); // key of an episode: the id that it keeps from its film
   // The film that it was. Its name changes when other files come beside it or go, and is then maybe that of another film.
-  const eps = [...series].map(([f, e]) => {
+  const eps = [];
+  for (const [f, e] of series) {
+    await rest();
     const k = keysOf(f, e), own = [k.whole, ...k.epKeys].map(sent);
     // a film of its name that is there, or went just now, may be another one. The episode only starts with what hides that.
     const film = (x) => known.get(idOf(x)) === x && !kept[idOf(x)];
     const was = had.get(f.id)?.find((x) => known.has(x) && !own.includes(x)) ?? sent(f.p.keys.filter((x) => !film(x))), key = known.get(was);
-    return { f, e, k, film: key?.startsWith('m|') ? [key] : f.p.keys, was, maybe: was ? null : sent(f.p.keys.filter(film)) };
-  });
+    eps.push({ f, e, k, film: key?.startsWith('m|') ? [key] : f.p.keys, was, maybe: was ? null : sent(f.p.keys.filter(film)) });
+  }
   // an id stays with the episode that has it, so a file that sorts before that one is a version of it (see like)
   for (const { k } of eps) if (sent(k.whole)) claimed.set(sent(k.whole), k.whole[0]);
   // those that were sent as films first, so that a new copy does not take the place of one, and of these first the files
   // that have the id, so that another one does not get it by its name
   const rank = ({ f, was }) => (!was ? 2 : had.get(f.id)?.includes(was) ? 0 : 1);
   for (const { f, e, k, film, was, maybe } of eps.sort((a, b) => rank(a) - rank(b))) {
+    await rest();
     const key = k.whole[0];
     const own = [k.whole, ...k.epKeys].map(sent);
     const mine = own.some((x) => x && had.get(f.id)?.includes(x)) && !(was && own.includes(was));
@@ -526,12 +530,15 @@ export class Scanner extends EventEmitter {
   #hung = new Set(); // { root } of each call that its disk has not answered yet
   #most; // of those at once
   #stat = Promise.resolve();
+  #slice; // ms that a scan holds the gateway before it rests
+  #pause;
+  #since = 0; // when it did last
 
   // probe and keyframes default to gateway/media. push({set, del, library}) sends to the agent.
   // have(lid) says what the agent has: null when that is not known, false for no such library,
   // else a get(iid), which gives the item with the owner's edits. That is never sent back: an edit would become permanent.
   // edits() gives what the owner changed, { iid: { rating, labels, tags, clear } }, or null when that is not known.
-  constructor({ db, push, have = () => null, edits = async () => null, probe, keyframes, probes = 4, limit = SLOW, soon = 2000, fs = fsp, tmdb }) {
+  constructor({ db, push, have = () => null, edits = async () => null, probe, keyframes, probes = 4, limit = SLOW, soon = 2000, fs = fsp, tmdb, slice = 10, pause = () => new Promise(setImmediate) }) {
     super();
     this.#db = db;
     this.#push = push;
@@ -544,6 +551,8 @@ export class Scanner extends EventEmitter {
     this.#probes = probes;
     this.#limit = limit;
     this.#soon = soon;
+    this.#slice = slice;
+    this.#pause = pause;
     // Each holds a thread of the pool that all file work of the gateway shares. A scan has two calls out at a time, so
     // one more root that dies still leaves a thread.
     this.#most = Math.max(1, (Number(process.env.UV_THREADPOOL_SIZE) || 4) - 2);
@@ -701,6 +710,16 @@ export class Scanner extends EventEmitter {
     if (!this.#exists(lid)) throw new Error('the library was removed');
   }
 
+  // Lets the pages and the video go first when the scan has worked for a while. The gateway may stop meanwhile. The owner
+  // may also remove the library, so ask #still before a write. Scans and TMDB parts are in one queue, so the rows that
+  // the scanner writes stay as they were. What the ship says does not, so there is no rest from where that is read on.
+  #rest = async () => {
+    if (performance.now() - this.#since < this.#slice) return;
+    await this.#pause();
+    this.#since = performance.now();
+    if (this.#ctl.signal.aborted) throw new Error('stopped');
+  };
+
   async #lib(lid) {
     const db = this.#db;
     const sig = this.#ctl.signal;
@@ -788,6 +807,7 @@ export class Scanner extends EventEmitter {
     for (const f of files) (bases.get(dirname(f.abs)) ?? bases.set(dirname(f.abs), []).get(dirname(f.abs))).push(basename(f.abs, extname(f.abs)));
     const subs = new Map([...bases].map(([d, names]) => [d, subsIn(names, dirs.get(d))]));
     for (const f of files) {
+      await this.#rest();
       const base = basename(f.abs, extname(f.abs));
       f.subs = JSON.stringify(subsFor(base, subs.get(dirname(f.abs)).get(fold(base))));
       const o = old.get(f.abs);
@@ -846,6 +866,7 @@ export class Scanner extends EventEmitter {
     }
     if (sig.aborted) throw new Error('stopped');
 
+    await this.#rest();
     // 3. Forget files that are gone, except under a folder that we could not read.
     const gone = [...old.keys()].filter((p) => !here.has(p) && !under(p, failed));
     // The agent may have taken an item from an older gateway that lost the answer, and then forgot that it sent it.
@@ -861,6 +882,7 @@ export class Scanner extends EventEmitter {
       const keys = lostKeys(lid, known, had, new Set(gone));
       this.#tx(() => keys.forEach((key, iid) => db.prepare('UPDATE pushed SET key = ? WHERE iid = ?').run(key, iid)));
     }
+    await this.#rest();
     // A file that went and one that came in, alike in size and time and alone in that, is a title that moved: each keeps its
     // history, whether it is one film or a folder of them. In doubt it is not told. Each move has a row of its own, kept
     // until the agent has it. Films and episodes follow, a show or season does not (it has no files of its own).
@@ -872,6 +894,7 @@ export class Scanner extends EventEmitter {
       for (const r of db.prepare('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`)) (waiting.get(JSON.parse(r.value).path) ?? waiting.set(JSON.parse(r.value).path, []).get(JSON.parse(r.value).path)).push(r);
       // The file that came may have been read at an earlier scan, while the old one lay in a folder that could not be read.
       for (const [k, [n, ...more]] of group(files.filter((f) => !old.has(f.abs) || (went.has(sig(f)) && !db.prepare('SELECT 1 FROM file_items WHERE file IN (SELECT id FROM files WHERE path = ? AND lid = ?)').get(f.abs, lid))))) {
+        await this.#rest();
         // a stopped scan can have left the new name of the file as a file that is no item yet: it is the same file
         const all = went.get(k), o = all?.filter((r) => db.prepare('SELECT 1 FROM file_items WHERE file IN (SELECT id FROM files WHERE path = ? AND lid = ?)').get(r.path, lid));
         if (more.length || !all || (all.length > 1 && o.length !== 1)) continue;
@@ -891,6 +914,7 @@ export class Scanner extends EventEmitter {
         for (const { iid } of from) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(keyOf(iid), JSON.stringify({ from: iid, path: n.abs, size: n.size, mtime: n.mtime, fp: was, many: from.length > 1, tries: 0, at: Date.now() }));
       }
     }
+    await this.#rest();
     // a move whose new file is gone has nothing to wait for
     for (const r of db.prepare('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`)) {
       const p = JSON.parse(r.value).path;
@@ -911,7 +935,9 @@ export class Scanner extends EventEmitter {
     db.prepare('DELETE FROM settings WHERE key = ?').run(mark);
 
     // 4. Make items, and send the ones that changed.
+    await this.#rest();
     const rows = this.#rows(lid);
+    await this.#rest();
     const wants = await this.#send(lid, lib, roots, rows, dirs, failed);
     if (!this.#tmdb || lib.kind === 'music') return;
     // 5. Films are there at once. What TMDB knows about them comes after, in parts that are sent as they come, so that a
@@ -1172,6 +1198,7 @@ export class Scanner extends EventEmitter {
 
   async #build(lid, kind, roots, rows, dirs, since, known, now, fresh) {
     if (kind === 'music') return buildMusic(lid, roots, rows, dirs, since, known);
+    const rest = this.#rest;
     const recs = new Map();
     // the titles that moved and are not told yet: iid of the old one, and the file that went
     const get = (iid, init) => {
@@ -1185,6 +1212,7 @@ export class Scanner extends EventEmitter {
     const add = (map, dir, v) => (map.get(dir) ?? map.set(dir, new Set()).get(dir)).add(v);
     const files = [];
     for (const row of rows) {
+      await rest();
       const root = roots.find((r) => row.path.startsWith(r + sep));
       let info;
       try {
@@ -1198,12 +1226,14 @@ export class Scanner extends EventEmitter {
       files.push(f);
     }
     if (kind === 'movie') for (const { path, dir } of files) add(titles, dir, fileTitle(path.split(sep).join('/')));
-    for (const f of files) f.p = parseName(f.path.slice(f.root.length + 1).split(sep).join('/'), kind, titles.get(f.dir)?.size > 1);
+    for (const f of files) await rest(), f.p = parseName(f.path.slice(f.root.length + 1).split(sep).join('/'), kind, titles.get(f.dir)?.size > 1);
     const named = files.filter((f) => f.p);
     const as = kind === 'movie' ? sameFilms(named) : sameShows(named);
+    await rest();
     // The keys of each item of a file: the one it has now, and those that it had with its own name or in older versions.
     const lists = [];
     for (const f of named) {
+      await rest();
       const one = as.get(kind === 'movie' ? filmKey(f.p) : showKey(f.p));
       const p = f.p = { ...f.p, own: f.p };
       if (one) Object.assign(p, { [kind === 'movie' ? 'title' : 'show']: one.plain ?? one.title, year: one.year });
@@ -1222,14 +1252,16 @@ export class Scanner extends EventEmitter {
       for (const f of named) add(films, f.dir, f.p.keys[0]);
       eps = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`was.${lid}`)?.value ?? '{}');
       ever = new Map([...Object.entries(eps), ...known]); // an episode that comes back has its id again, and the limits on it
-      seriesKeys(lid, ever, named, had, known, eps);
+      await seriesKeys(lid, ever, named, had, known, eps, rest);
       bar = barOf(eps, named.filter((f) => f.p.type === 'movie'));
     }
     for (const { p } of named) lists.push(p.keys, ...(p.type === 'movie' ? [] : [p.seasonKeys, ...p.epKeys]));
     const of = new Map(); // the files of each key
     for (const f of named) for (const [k] of f.p.type === 'movie' ? [f.p.keys] : [f.p.keys, f.p.seasonKeys, ...f.p.epKeys]) (of.get(k) ?? of.set(k, []).get(k)).push(f);
+    await rest();
     const ids = idsOf(lid, ever, lists, (key, id) => bar(key, id) || (makeId(lid, key) !== id && !of.get(key).some((f) => stood(f, id, !/^[sn]/.test(key)))));
     for (const f of named) {
+      await rest();
       const p = f.p;
       let leafs;
       if (p.type === 'movie') leafs = [get(ids.get(p.keys[0]), { kind: 'movie', names: { title: p.title, year: p.year } })];
