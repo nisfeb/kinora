@@ -311,6 +311,10 @@ html[data-tv] .controls { padding-bottom: 2.5rem; }
   .playshell:has(.skipbtn) .roomnote, body:has(.skipbtn) .toast { bottom: 12.5rem; }
   .up-art { display: none; }
 }
+@media (max-width: 700px) and (pointer: coarse) {
+  .buttons { gap: .25rem; }
+  .btn.round, .buttons .menuwrap .trigger { width: 2.75rem; min-height: 2.75rem; }
+}
 html[data-tv] .slider.vol { width: 8rem; }
 
 /* motion, only when it is welcome */

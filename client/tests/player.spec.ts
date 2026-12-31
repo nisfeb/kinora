@@ -401,3 +401,16 @@ test('another version of the film starts with its own audio and subtitles', asyn
   await expect.poll(() => bodies.length).toBe(2)
   expect(bodies[1]).toMatchObject({ version: 1, audio: null, sub: null })
 })
+
+test('the round buttons of the player are 44 px and apart, also on 320 px', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a touch screen')
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await expect.poll(() => time(page)).toBeGreaterThan(0.5)
+  await page.mouse.move(50, 50)
+  const boxes = await page.locator('.buttons > .btn, .buttons .trigger').evaluateAll(l => l.map(e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, w: r.width, h: r.height } }).filter(b => b.w > 0))
+  expect(boxes.length).toBeGreaterThan(6)
+  for (const b of boxes) { expect(b.w).toBeGreaterThanOrEqual(43.5); expect(b.h).toBeGreaterThanOrEqual(43.5); expect(b.l).toBeGreaterThanOrEqual(0); expect(b.r).toBeLessThanOrEqual(320) }
+  // two on one line are not touching
+  for (const a of boxes) for (const b of boxes) if (a !== b && Math.abs(a.t - b.t) < 4 && b.l > a.l) expect(b.l - a.r).toBeGreaterThanOrEqual(4)
+})
