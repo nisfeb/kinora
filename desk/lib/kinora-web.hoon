@@ -140,7 +140,7 @@
   =|  [head=tape got=(unit [head=tape year=@ud])]
   |-  ^-  (unit [head=tape year=@ud])
   ?~  w  got
-  =?  got  &(?=(^ head) ?=(^ t.w) =(4 (lent i.w)) ?=(^ (rust i.w (stun [4 4] nud))) ?|(=("19" (scag 2 i.w)) =("20" (scag 2 i.w))))
+  =?  got  &(?=(^ head) ?=(^ t.w) ?=(^ (rust i.w (stun [4 4] nud))) ?|(=("19" (scag 2 i.w)) =("20" (scag 2 i.w))))
     `[head (scan i.w dem)]
   $(w t.w, head ?~(head i.w :(weld head " " i.w)))
 ::  the title of a file by its path. A name like "movie.mkv" says nothing, so the folder's name is used
@@ -151,7 +151,7 @@
   =/  r  (title-of (base path))
   ?.  (~(has in generic) (low title.r))  r
   =/  dir=@t  (base (parent path))
-  ?:  |(=('' dir) =('/' dir))  r
+  ?:  =('' dir)  r
   (title-of (cat 3 dir '.x'))
 ++  generic  `(set @t)`(silt ~['movie' 'film' 'video' 'main' 'feature'])
 ::  a sample or a trailer is no film
