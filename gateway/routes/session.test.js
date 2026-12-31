@@ -203,8 +203,9 @@ test('at most 64 event streams are open in all', async (t) => {
   t.after(() => ac.abort());
   // all at once: a stream does not live on if the profile list changes
   const cookies = await Promise.all(Array.from({ length: 11 }, (_, d) => call('/api/login', { method: 'POST', body: { code: fake.code, name: 'o' + d } }).then((r) => r.cookie)));
+  const kept = []; // a response that nothing holds is collected, and its stream closes
   const codes = await Promise.all(cookies.flatMap((cookie) => Array.from({ length: 6 }, () =>
-    fetch(`${base}/api/events`, { headers: { cookie }, signal: ac.signal }).then((r) => { if (r.status !== 200) r.body?.cancel(); return r.status; }))));
+    fetch(`${base}/api/events`, { headers: { cookie }, signal: ac.signal }).then((r) => { if (r.status !== 200) r.body?.cancel(); kept.push(r); return r.status; }))));
   assert.equal(codes.filter((c) => c === 200).length, 64);
   assert.equal(codes.filter((c) => c === 429).length, 2);
 });
