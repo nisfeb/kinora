@@ -552,10 +552,11 @@ export class Scanner extends EventEmitter {
     const get = this.#have(lid), s = this.#series.get(lid);
     if (!get) return false;
     if (s) return s.again || [...s.seen].some(([iid, k]) => limitsKey(get(iid)) !== k);
-    // not scanned since the gateway started: what the agent has now is what later edits are compared with
+    // Not scanned since the gateway started. The owner may have hidden an episode just before it ended, or while it was
+    // away, so one with episodes is scanned.
     const eps = this.#db.prepare('SELECT iid FROM pushed WHERE lid = ?').all(lid).filter((r) => get(r.iid)?.kind === 'episode');
-    this.#series.set(lid, { seen: new Map(eps.map((r) => [r.iid, limitsKey(get(r.iid))])) });
-    return false;
+    this.#series.set(lid, { seen: new Map(), again: eps.length > 0 });
+    return eps.length > 0;
   }
 
   async #redo(lid) {
@@ -903,8 +904,12 @@ export class Scanner extends EventEmitter {
       down ||= get === null;
       return (get && get(iid)) || null;
     };
-    // An item that never came to the ship is as new as one just made, since nobody saw it.
-    const fresh = (iid) => !known.has(iid) || (this.#have(lid) === null ? !prev.get(iid) : !now(iid));
+    // An item that never came to the ship is as new as one just made, since nobody saw it. So is one without its parent.
+    const fresh = (iid) => {
+      if (!known.has(iid) || this.#have(lid) === null) return !prev.get(iid);
+      const i = now(iid);
+      return !i || (i.parent != null && !now(i.parent));
+    };
     const { items, art, links, wants, likes = {}, eps = {}, gone, ids: byKey, blind } = await this.#build(lid, lib.kind, roots, rows, dirs, since, known, now, fresh);
     down ||= blind; // what the owner set is not known, so all episodes stay as they are
     const keys = new Map([...byKey].map(([key, id]) => [id, key]));
@@ -1154,7 +1159,7 @@ export class Scanner extends EventEmitter {
       }
     }
     for (const { p } of named) if (p.maybe) for (const [key] of p.epKeys) {
-      if (fresh(ids.get(key))) (likes[ids.get(key)] ??= []).push({ from: p.maybe, rating: null, labels: [] });
+      if (!known.has(ids.get(key))) (likes[ids.get(key)] ??= []).push({ from: p.maybe, rating: null, labels: [] });
     }
     // A file that was hidden stays hidden, whatever the reason that its item is a new one: another name, another kind, a
     // copy, or a folder that is away. A new item has all that hid its files before, and a new show what hid their shows.
@@ -1196,7 +1201,7 @@ export class Scanner extends EventEmitter {
         const was = before.get(o.k ?? sameFile(o.size, o.mtime, o.info)), k = looseTitle(x.show);
         if (was) (names.get(k) ?? names.set(k, []).get(k)).push([x, was]);
       }
-      for (const r of leafs) if (fresh(r.iid)) for (const e of r.files.map((f) => says.get(f)).filter(Boolean)) for (const [x, was] of names.get(looseTitle(e.show)) ?? []) {
+      for (const r of leafs) if (!known.has(r.iid)) for (const e of r.files.map((f) => says.get(f)).filter(Boolean)) for (const [x, was] of names.get(looseTitle(e.show)) ?? []) {
         if (e.year && x.year && Math.abs(e.year - x.year) > 1) continue;
         const season = x.season === e.season, one = season && x.eps.some((n) => e.eps.includes(n));
         for (const [iid, line] of was) if (iid !== r.iid) for (const l of line()) {

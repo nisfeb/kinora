@@ -152,7 +152,7 @@ async function sequence(seed, t) {
     // What the owner hid stays hidden when its file is renamed, moved or regrouped, unless it joins a title that anyone saw.
     for (const [rel, ids] of now) if (hidden.has(uid.get(rel)) && !unsure.has(uid.get(rel))) for (const i of ids) check(!view.has(i) || seen.has(i) || !sees(i, { block: 'adult' }), `${rel} was hidden and ${i} is seen`, true);
     // An unrated title that is not surely the old one has no rating from it: a child must not see it.
-    for (const [rel, ids] of now) if (unsure.has(uid.get(rel)) && !hidden.has(uid.get(rel))) for (const i of ids) { const x = titles.get(was.get(rel)); if ([...now.values()].flat().filter((j) => j === i).length === 1 && x && !x.edited && !x.nfo.rating && !x.nfo.labels.length && view.has(i)) check(!view.get(i).rating, `${rel} has no rating and is not surely a title that had ${view.get(i).rating}`, true); }
+    for (const [rel, ids] of now) if (unsure.has(uid.get(rel)) && !hidden.has(uid.get(rel))) for (const i of ids) { const x = titles.get(was.get(rel)); if ([...now.values()].flat().filter((j) => j === i).length === 1 && x && !ever.has(i) && !x.edited && !x.nfo.rating && !x.nfo.labels.length && view.has(i)) check(!view.get(i).rating, `${rel} has no rating and is not surely a title that had ${view.get(i).rating}`, true); }
     for (const i of view.keys()) if (sees(i, { block: 'adult' })) seen.add(i);
     before = now;
   };
@@ -162,12 +162,15 @@ async function sequence(seed, t) {
   const scan = async (first) => {
     for (const [r, x] of files) was.set(r, x);
     reached.scans++;
+    const stops = reached.aborted;
     const st = await scanner.scan('l');
     say(`scan ${st.errors}`);
+    const done = !st.errors.length && reached.aborted === stops;
     if (process.env.LOG) console.log(db.prepare('SELECT f.path, i.iid, p.key FROM file_items i JOIN files f ON f.id = i.file LEFT JOIN pushed p ON p.iid = i.iid').all().map((r) => `    ${r.path.slice(root.length + 1)}: ${r.iid} ${r.key} ${JSON.stringify(view.get(r.iid)?.labels)}`).join('\n'));
-    if (!st.errors.length && agent.up && agent.answer === 'yes') for (const x of later) { titles.get(x).edited = true; later.delete(x); }
+    if (done && agent.up && agent.answer === 'yes') for (const x of later) { titles.get(x).edited = true; later.delete(x); }
     look(first);
-    if (!st.errors.length) for (const rel of before.keys()) unsure.delete(uid.get(rel)); // known by its new time from here on
+    // known by its new time from here on
+    for (const r of db.prepare('SELECT path, mtime FROM files').all()) if (existsSync(r.path) && Math.floor(statSync(r.path).mtimeMs) === r.mtime && before.has(r.path.slice(root.length + 1))) unsure.delete(uid.get(r.path.slice(root.length + 1)));
   };
 
   // ---- the library, and for most of the film ones what the scanner sent that knew no series
