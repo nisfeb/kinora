@@ -670,6 +670,35 @@
     (ok %only-a1 =(~['a1'] iids.o))
     (ok %answered =((ups l2 pel) ~[[%answer 'q1' &+'{}']]))
   ==
+::  G21: the second look holds for art too, and a batch of hidden ones is refused
+::
+++  test-art-second-look
+  =/  w  base
+  =^  l  w  (go w pel t0 [%ask 'q1' %owner fed [%art ~['a1'] '{}']])
+  =^  l  w  (go w fed t0 [%edit 'a1' to-r])
+  =^  l2  w  (go w fed t0 [%serve 'q1' pel &+'{}'])
+  (ok %refused =((ups l2 pel) ~[[%answer 'q1' |+%missing]]))
+::  the host drops hidden ids itself, whatever the viewer sent
+::
+++  test-art-host-keeps-only-shown
+  =/  w  base
+  =/  p=peer:sur  [%0 %ask 'q1' [%art ~['a1' 'b1'] '{}']]
+  =/  r  (run w fed pel t0 (do-poke %kinora-peer !>(p)))
+  ?~  r  ~[leaf+"crashed"]
+  =/  sv  (ups-c -.u.r)
+  ?>  ?=([[%serve *] ~] sv)
+  =/  o  op.i.sv
+  ?>  ?=(%art -.o)
+  (ok %only-a1 =(~['a1'] iids.o))
+++  test-art-of-hidden-only
+  =/  w  base
+  =/  p=peer:sur  [%0 %ask 'q1' [%art ~['b1'] '{}']]
+  =/  r  (run w fed pel t0 (do-poke %kinora-peer !>(p)))
+  ?~  r  ~[leaf+"crashed"]
+  ;:  weld
+    (ok %no-serve =(~ (ups-c -.u.r)))
+    (ok %refused =((peers -.u.r) ~[[pel [%0 %answer 'q1' |+%missing]]]))
+  ==
 ++  test-wrong-ship-answers
   =/  w  base
   =^  l  w  (go w pel t0 ask1)
