@@ -31,8 +31,9 @@ async function sequence(seed, t) {
   const files = new Map(), titles = new Map(); // path: title. title: { nfo, edited }
   const names = (title) => {
     const [n, code] = title.split('|');
-    if (!code.startsWith('S')) return [`${n} (${code}).mkv`, `${n} (${code})/${n} (${code}) - 1080p.mkv`, `${n} (${code})/${n} (${code}).mp4`];
-    return [`${n} (2008) - ${code}.mkv`, `${n} (2008)/${n} (2008) - ${code}.mkv`, `${n} (2008)/${n} ${code}.mkv`, `${n} (2008)/${n} (2008) - ${code} - Pilot.mkv`, `${n}/Season 1/${n} - ${code}.mkv`];
+    // in a folder of their own, since a single episode beside the film of its name is an extra of that one
+    if (!code.startsWith('S')) return [`Films/${n} (${code}).mkv`, `Films/${n} (${code})/${n} (${code}) - 1080p.mkv`, `Films/${n} (${code})/${n} (${code}).mp4`];
+    return [`${n} (2008) - ${code}.mkv`, `${n} (2008)/${n} (2008) - ${code}.mkv`, `${n} (2008)/${n} ${code}.mkv`, `${n} (2008)/${n} (2008) - ${code} - Pilot.mkv`, `${n} (2008)/Season 1/${n} - ${code}.mkv`];
   };
   const nfo = (rel) => rel.replace(/\.\w+$/, '.nfo');
   const add = (title) => {
@@ -96,6 +97,7 @@ async function sequence(seed, t) {
     const now = links(), at = new Map(), had = new Map();
     for (const [rel, ids] of before) for (const i of ids) (had.get(was.get(rel)) ?? had.set(was.get(rel), new Set()).get(was.get(rel))).add(i);
     for (const [rel, ids] of now) for (const i of ids) (at.get(i) ?? at.set(i, new Set()).get(i)).add(was.get(rel));
+    const ever = new Map([...bound]); // before this scan
     for (const [i, set] of at) {
       check(set.size === 1, `${i} is ${[...set]}`);
       const [is] = set;
@@ -111,7 +113,7 @@ async function sequence(seed, t) {
     // After the first scan the name of an episode decides, however its file is called. Until then its file name did.
     if (!first) for (const [rel, ids] of now) {
       const h = had.get(was.get(rel));
-      if (h && !before.has(rel) && ![...now].some(([r, x]) => r !== rel && was.get(r) === was.get(rel) && x.some((i) => h.has(i)))) check(ids.some((i) => h.has(i)), `${was.get(rel)} had ${[...h]} and has ${ids}`);
+      if (h && !before.has(rel) && ![...now].some(([r, x]) => r !== rel && was.get(r) === was.get(rel) && x.some((i) => h.has(i)))) check(ids.some((i) => h.has(i) || ever.get(i)?.has(was.get(rel))), `${was.get(rel)} had ${[...h]} and has ${ids}`);
     }
     for (const [i, [is]] of at) {
       const x = titles.get(is), item = view.get(i);
@@ -153,14 +155,19 @@ async function sequence(seed, t) {
     before = links();
     if (chance(0.6)) edit();
   }
-  // The owner puts the strictest limits on an item, and so on every title that it is.
+  // The owner puts the strictest limits on an item, and so on every title that it is. A file of two episodes has two items,
+  // and hiding one of those says nothing of the other, so the owner hides both.
   function edit() {
     const id = pick([...new Set([...links().values()].flat())].filter((i) => view.has(i)));
     if (!id) return;
     reached.edited++;
-    edits.set(id, { rating: 'R', labels: ['adult', ...new Set([...bound.get(id)].flatMap((x) => titles.get(x).nfo.labels))] });
-    show(id);
-    for (const x of bound.get(id)) titles.get(x).edited = true;
+    const all = new Set([id, ...[...links()].filter(([rel]) => bound.get(id).has(was.get(rel))).flatMap(([, ids]) => ids)].filter((i) => view.has(i)));
+    for (const i of all) {
+      edits.set(i, { rating: 'R', labels: ['adult', ...new Set([...bound.get(i)].flatMap((x) => titles.get(x).nfo.labels))] });
+      show(i);
+      // a title counts as hidden when each of its items is
+      for (const x of bound.get(i)) if ([...bound].every(([o, set]) => !set.has(x) || !view.has(o) || all.has(o))) titles.get(x).edited = true;
+    }
     say(`edit ${id} ${[...bound.get(id)]}`);
   }
   await scan(old);
@@ -215,7 +222,7 @@ async function sequence(seed, t) {
 }
 
 test('no event moves an id to another title, loses an item, leaves one behind or opens one', async (t) => {
-  const [from, to = from] = (process.env.SEEDS ?? '1-60').split('-').map(Number);
+  const [from, to = from] = (process.env.SEEDS ?? '1-400').split('-').map(Number);
   for (let n = from; n <= to; n++) await sequence(n, t);
   t.diagnostic(`${to - from + 1} sequences ${JSON.stringify(reached)}`);
   if (to - from >= 50) for (const [k, n] of Object.entries(reached)) assert.ok(n > 5, `${k} was not reached`);
