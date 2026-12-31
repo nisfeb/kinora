@@ -3,11 +3,12 @@ import { Card, isTrack, SHIP, useApi } from './api'
 import { focusEl, isTv, useRestore } from './focus'
 import { go } from './route'
 import { TrackList } from './musicui'
+import { canPick, SelectBar, SelectButton, useSelection } from './select'
 import { CardView, Icon } from './ui'
 
 type Found = { items: Card[]; people: { name: string; items: Card[] }[] }
 
-export function Search({ q }: { q: URLSearchParams }) {
+export function Search({ q, owner }: { q: URLSearchParams; owner: boolean }) {
   const term = q.get('q') || ''
   const [text, setText] = useState(term)
   const [live, setLive] = useState(term)
@@ -21,6 +22,8 @@ export function Search({ q }: { q: URLSearchParams }) {
   useEffect(() => { if (box.current && (isTv() || matchMedia('(hover: hover)').matches)) focusEl(box.current) }, [])
   const { data, error, reload } = useApi<Found>(live ? '/api/search?q=' + encodeURIComponent(live) : null)
   useRestore(!!data)
+  const cards = data?.items.filter(c => !isTrack(c)) ?? [], pickable = cards.filter(canPick)
+  const sel = useSelection({ owner, items: pickable, total: data && pickable.length, filter: live })
   const none = data && !data.items.length && !data.people.length
   return (
     <section class="page">
@@ -31,7 +34,9 @@ export function Search({ q }: { q: URLSearchParams }) {
       {live && error && <p class="lede" role="alert">{error.message} <button class="btn" onClick={reload}><Icon n="retry" />Try again</button></p>}
       {live && !data && !error && <div class="grid">{Array.from({ length: 8 }, (_, i) => <div key={i} class="sk sk-card" />)}</div>}
       {none && <p class="lede">Nothing found for {'\u201c'}{live}{'\u201d'}.</p>}
-      {data && data.items.some(c => !isTrack(c)) && <div class="grid">{data.items.filter(c => !isTrack(c)).map(c => <CardView key={c.ref} c={c} />)}</div>}
+      {owner && !SHIP && (pickable.length > 0 || sel.on) && <div class="bar-tools"><SelectButton sel={sel} />{sel.on && pickable.length < cards.length && <span class="muted">Episodes cannot be selected and are left out here.</span>}</div>}
+      {sel.on && <SelectBar sel={sel} />}
+      {cards.length > 0 && <div class="grid">{(sel.on ? pickable : cards).map(c => <CardView key={c.ref} c={c} pick={sel.pick} />)}</div>}
       {data && data.items.some(isTrack) && <section class="row"><h2>Tracks</h2><div class="pad"><TrackList items={data.items.filter(isTrack)} /></div></section>}
       {data?.people.map(p => (
         <section class="row" key={p.name}><h2><a href={'#/p/' + encodeURIComponent(p.name)}>{p.name}</a></h2>

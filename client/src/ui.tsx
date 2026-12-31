@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Card, epLine, img, seed } from './api'
 import { isBack, isTv } from './focus'
 import { href } from './route'
+import type { Pick } from './select'
 
 const P: Record<string, string> = {
   play: 'M8 5v14l11-7z',
@@ -68,12 +69,13 @@ export function Art({ c, kind, w }: { c: Card; kind: 'poster' | 'backdrop' | 'th
   return <img loading="lazy" {...set} src={img(url, w)} alt="" decoding="async" draggable={false} onError={() => setBad(true)} />
 }
 
-export function CardView({ c, wide }: { c: Card; wide?: boolean }) {
+// `pick` makes the card a checkbox (select.tsx).
+export function CardView({ c, wide, pick }: { c: Card; wide?: boolean; pick?: Pick }) {
   const w = c.watch
   const pct = w && !w.done && w.duration ? Math.min(100, (w.pos / w.duration) * 100) : 0
   const sub = c.kind === 'episode' ? epLine(c) : c.kind === 'artist' ? '' : c.kind === 'track' ? c.from || '' : c.kind === 'season' ? '' : c.year ? String(c.year) : ''
   return (
-    <a class={'card' + (wide ? ' wide' : '') + (c.kind === 'artist' || c.kind === 'album' || c.kind === 'track' ? ' sq' : '')} href={href('i', c.ref)} data-fk={c.ref} onClick={() => seed('/api/items/' + c.ref, c)}>
+    <a class={'card' + (wide ? ' wide' : '') + (c.kind === 'artist' || c.kind === 'album' || c.kind === 'track' ? ' sq' : '')} href={href('i', c.ref)} data-fk={c.ref} onClick={() => seed('/api/items/' + c.ref, c)} {...pick?.(c)}>
       <div class="frame">
         <Art c={c} kind={wide ? 'wide' : 'poster'} w={wide ? 480 : 200} />
         {c.from && <span class="tag">{c.from}</span>}

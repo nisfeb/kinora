@@ -1,0 +1,26 @@
+/* Select mode (select.tsx). --sel is the measured height of the bar, and style.css makes room for it. */
+.selbar { position: fixed; left: 0; right: 0; bottom: calc(var(--dock) + var(--bar)); z-index: 11; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.2rem; padding: .5rem var(--pad); background: #14151e; border-top: 1px solid var(--line); box-shadow: 0 -.5rem 1.5rem rgba(0, 0, 0, .35); }
+.selnum { flex: 1 1 12rem; margin: 0; color: var(--muted); }
+.selnum b { color: var(--text); }
+.selacts { display: flex; flex-wrap: wrap; gap: .5rem; }
+.selhint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+html[data-tv] .selhint { position: static; flex: 1 0 100%; width: auto; height: auto; clip-path: none; margin: 0; color: var(--muted); }
+
+a[role="checkbox"] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.card[role="checkbox"] .frame::after, .list a[role="checkbox"]::before {
+  content: "" / ""; flex: none; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; border: 2px solid #fff; background: rgba(13, 14, 20, .78); color: var(--accent-ink); font: 800 1rem/1 var(--sans);
+}
+/* in the middle, since the corners hold the ship, the count and the watched mark */
+.card[role="checkbox"] .frame::after { position: absolute; left: calc(50% - .8rem); top: calc(50% - .8rem); }
+.card[aria-checked="true"] .frame::after, .list a[aria-checked="true"]::before { content: "\2713" / ""; background: var(--accent); border-color: var(--accent-ink); }
+.card[aria-checked="true"] .frame { outline: .2rem solid var(--accent); outline-offset: -.2rem; }
+.card[aria-checked="true"] .frame > :first-child { opacity: .55; }
+.list tr:has([aria-checked="true"]) { background: rgba(240, 163, 90, .14); }
+@media (max-width: 700px) {
+  .selacts { gap: .4rem; }
+  .selacts .btn { padding-inline: .7rem; }
+  /* beside the title of the library, so the titles stay where they were */
+  .libtop { position: relative; }
+  .libtop .selbtn { position: absolute; right: 0; top: -.4rem; } /* taller than the title, and must not reach the tools */
+  .libtop:has(.selbtn) .head { padding-right: 6rem; }
+}

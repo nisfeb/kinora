@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { api, Card, Items, keep, Library, peek, useApi } from './api'
+import { api, Card, Items, keep, Library, peek, SHIP, useApi } from './api'
 import { useRestore } from './focus'
 import { ListView, useBarHeight, useView, ViewMenu } from './libview'
 import { go } from './route'
 import { TrackList } from './musicui'
+import { SelectBar, SelectButton, useSelection } from './select'
 import { CardView, Icon, Menu } from './ui'
 
 const SORTS = [
@@ -22,7 +23,7 @@ const FILTERS = ['genre', 'year', 'collection', 'label']
 const MUSIC_TABS = [{ value: '', label: 'Artists' }, { value: 'album', label: 'Albums' }, { value: 'track', label: 'Tracks' }]
 const UNIT: Record<string, [string, string]> = { '': ['artist', 'artists'], album: ['album', 'albums'], track: ['track', 'tracks'] }
 
-export function LibraryPage({ ref0, q }: { ref0: string; q: URLSearchParams }) {
+export function LibraryPage({ ref0, q, owner }: { ref0: string; q: URLSearchParams; owner: boolean }) {
   const libs = useApi<Library[]>('/api/libraries').data
   const lib = libs?.find(l => l.ref === ref0)
   const music = lib?.kind === 'music'
@@ -33,8 +34,9 @@ export function LibraryPage({ ref0, q }: { ref0: string; q: URLSearchParams }) {
   const f = Object.fromEntries(FILTERS.map(k => [k, q.get(k) || '']))
   const { genre, year, collection, label } = f
   // With no library, every title that this profile can see, local and from friends.
-  const base = `/api/items?${ref0 ? 'lib=' + encodeURIComponent(ref0) + '&' : ''}sort=${sort}&dir=${dir}` + (kind ? '&kind=' + kind : '') +
+  const filter = (kind ? '&kind=' + kind : '') +
     FILTERS.map(k => f[k] ? `&${k}=` + encodeURIComponent(f[k]) : '').join('') + (unwatched ? '&unwatched=1' : '')
+  const base = `/api/items?${ref0 ? 'lib=' + encodeURIComponent(ref0) + '&' : ''}sort=${sort}&dir=${dir}` + filter
   const first = useApi<Items>(base + `&offset=0&limit=${PAGE}`)
   // The later pages are kept with the cached ones, so Back finds the title it left.
   const held = base + '&more', more = peek<Card[]>(held) ?? NONE
@@ -90,6 +92,7 @@ export function LibraryPage({ ref0, q }: { ref0: string; q: URLSearchParams }) {
     return () => io.disconnect()
   }, [base, got, more, total, busy, failed, !!first.data])
   useRestore(!!first.data)
+  const sel = useSelection({ owner: owner && kind !== 'track', items, total: first.data?.total, base, filter })
 
   return (
     <section class="page library">
@@ -114,14 +117,16 @@ export function LibraryPage({ ref0, q }: { ref0: string; q: URLSearchParams }) {
         {label && <button class="btn" aria-pressed="true" aria-label={'Label ' + label + ', remove'} onClick={() => nav({ label: '' })}>Label: {label}<Icon n="close" /></button>}
         {!music && <button class="btn" aria-pressed={unwatched} onClick={() => nav({ unwatched: unwatched ? '' : '1' })}>Unwatched</button>}
         {(genre || year || collection || label || unwatched) && <button class="btn" onClick={() => nav({ genre: '', year: '', collection: '', label: '', unwatched: '' })}>Clear filters</button>}
+        {owner && !SHIP && kind !== 'track' && (sel.on || (first.data ? total > 0 : !first.error)) && <SelectButton sel={sel} />}
       </div>
       </div>
+      {sel.on && <SelectBar sel={sel} />}
       {first.error && !first.data ? <p class="lede">{first.error.message} <button class="btn" onClick={first.reload}>Try again</button></p> :
         !first.data ? <div class="grid">{Array.from({ length: 18 }, (_, i) => <div key={i} class="sk sk-card" />)}</div> :
         !items.length ? <p class="lede">Nothing matches.</p> :
         kind === 'track' ? <TrackList items={items} /> :
-        view === 'list' ? <ListView items={items} sorts={sorts} sort={sort} dir={dir} onSort={(sort, dir) => nav({ sort, dir })} /> :
-        <div class="grid">{items.map(c => <CardView key={c.ref} c={c} />)}</div>}
+        view === 'list' ? <ListView items={items} sorts={sorts} sort={sort} dir={dir} onSort={(sort, dir) => nav({ sort, dir })} pick={sel.pick} /> :
+        <div class="grid">{items.map(c => <CardView key={c.ref} c={c} pick={sel.pick} />)}</div>}
       {failed && <p class="lede">Could not load more. <button class="btn" onClick={() => setFailed(false)}>Try again</button></p>}
       <div ref={end} class="end" aria-hidden="true" />
     </section>

@@ -2,6 +2,7 @@ import './libview.css'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Card, fmtRun, seed } from './api'
 import { go, href } from './route'
+import type { Pick } from './select'
 import { load, save } from './store'
 import { Icon, Menu } from './ui'
 
@@ -41,8 +42,8 @@ const CELL: Record<string, (c: Card) => string> = {
   year: c => c.year ? String(c.year) : '', rating: c => c.rating ?? '', duration: c => c.duration ? fmtRun(c.duration) : '', added: c => day(c.added),
 }
 
-export function ListView({ items, sorts, sort, dir, onSort }: {
-  items: Card[]; sorts: { value: string; label: string }[]; sort: string; dir: string; onSort: (sort: string, dir: string) => void
+export function ListView({ items, sorts, sort, dir, onSort, pick }: {
+  items: Card[]; sorts: { value: string; label: string }[]; sort: string; dir: string; onSort: (sort: string, dir: string) => void; pick?: Pick
 }) {
   const cols = ['title', 'year', 'rating', 'duration', 'added'].flatMap(k => sorts.find(s => s.value === k) ?? [])
   return (
@@ -57,9 +58,13 @@ export function ListView({ items, sorts, sort, dir, onSort }: {
       <tbody>{items.map(c => {
         const open = () => seed('/api/items/' + c.ref, c)
         return (
-          <tr key={c.ref} onClick={e => { if (!(e.target as Element).closest('a')) { open(); go(href('i', c.ref)) } }}>
+          <tr key={c.ref} onClick={e => {
+            if ((e.target as Element).closest('a')) return
+            if (pick) e.currentTarget.querySelector('a')!.dispatchEvent(new MouseEvent('click', { cancelable: true, shiftKey: e.shiftKey }))
+            else { open(); go(href('i', c.ref)) }
+          }}>
             {cols.map(({ value: k }) => k === 'title'
-              ? <td key={k}><a href={href('i', c.ref)} data-fk={c.ref} onClick={open}>
+              ? <td key={k}><a href={href('i', c.ref)} data-fk={c.ref} onClick={open} {...pick?.(c)}>
                   <b>{c.title}</b>{c.from && <small>{c.from}</small>}
                   {c.watch?.done && <span class="done in" title="Watched"><Icon n="check" /></span>}
                   {!!c.unwatched && !c.watch?.done && <small>{c.unwatched} unwatched</small>}
