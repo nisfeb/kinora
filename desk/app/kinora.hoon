@@ -1134,6 +1134,8 @@
     (put-edit i e(tags tags) m)
   ::
       %art
+    ::  a tag becomes a file name and part of a URL
+    ?>  |(?=(~ tag.a) &((safe u.tag.a) ?=(^ (rush u.tag.a (star ;~(pose low nud))))))
     =/  e  (~(gut by edits) iid.a *edit:sur)
     =.  art.e  ?~(tag.a (~(del by art.e) kind.a) (~(put by art.e) kind.a u.tag.a))
     (edited (sy ~[iid.a]) (put-edit iid.a e edits))

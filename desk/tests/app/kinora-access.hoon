@@ -776,6 +776,12 @@
     (ok %gone !(~(has by edits:(sav (do w [%art 'a1' %poster ~]) fed)) 'a1'))
     (ok %other-kind-stays =((my ~[['poster' '9f3c']]) art:(ed (do w [%art 'a1' %thumb ~]) 'a1')))
     (no %unknown w [%art 'zz' %poster `'9f3c'])
+    (no %upper-case w [%art 'a1' %poster `'9F3C'])
+    (no %a-path w [%art 'a1' %poster `'../x'])
+    (no %a-dash w [%art 'a1' %poster `'9f-3c'])
+    (no %empty w [%art 'a1' %poster `''])
+    (no %too-long w [%art 'a1' %poster `(crip (reap 65 'a'))])
+    (yes %the-longest w [%art 'a1' %poster `(crip (reap 64 'a'))])
   ==
 ++  test-an-old-page-does-not-bring-a-rating-back
   =/  new=edit:sur  *edit:sur
