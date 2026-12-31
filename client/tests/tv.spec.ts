@@ -151,5 +151,16 @@ test('on a TV the controls, the title and the cues stay inside the safe margin o
   expect((await box('.controls .buttons')).b).toBeLessThanOrEqual(h * 0.95)
   // the picture fills the screen, only the cues move in
   expect((await box('.playshell video')).b).toBe(h)
-  expect(await page.locator('.playshell video').first().evaluate(e => getComputedStyle(e, '::-webkit-media-text-track-container').transform)).toBe('matrix(0.9, 0, 0, 0.9, 0, 0)')
+  await page.evaluate(() => (window as any).__player.pause())
+  const low = () => page.screenshot({ clip: { x: 0, y: h * 0.95, width: w, height: h * 0.05 } })
+  const above = () => page.screenshot({ clip: { x: 0, y: h * 0.8, width: w, height: h * 0.15 } })
+  await page.waitForTimeout(500)
+  const [low0, above0] = [await low(), await above()]
+  await page.evaluate(() => {
+    const t = (window as any).__player.addTextTrack('subtitles')
+    t.mode = 'showing'
+    t.addCue(new VTTCue(0, 3600, 'one line of text\nand one more'))
+  })
+  await expect.poll(async () => (await above()).equals(above0)).toBe(false)
+  expect((await low()).equals(low0)).toBe(true)
 })
