@@ -602,3 +602,25 @@ test('a title is continued from 2% to 92% of its length, and at most 12 are rela
   assert.deepEqual(row.items.map((i) => i.title), ['Film 12', 'Film 11']);
   assert.equal((await get('/api/items/~fed:c0000010')).related.length, 12);
 });
+
+test('folder and label filters show nothing that the profile may not see', async () => {
+  const row = (fid, parent, ...ids) => ({ fid, name: fid, parent, refs: new Set(ids.map((i) => F + i)) });
+  const top = row('kidsfolder001', null, 'm0000001'), sub = row('kidssub00001', 'kidsfolder001', 'm0000002', 'm0000003'); // m3 is hidden: a leak the route must not pass on
+  const secret = row('secretfolder', null, 'm0000003');
+  const { routes } = setup({ folders: { kid: [top, sub], owner: [top, sub, secret] } });
+  const get = (u, who = KID) => call(routes, 'GET', u, { who });
+  const ids = async (u, who) => (await get(u, who)).body.items.map((i) => i.id);
+
+  assert.deepEqual(await ids('/api/items?folder=kidsfolder001'), ['m0000001']);
+  assert.deepEqual((await ids('/api/items?folder=kidsfolder001&deep=1')).sort(), ['m0000001', 'm0000002']);
+  assert.deepEqual(await ids('/api/items?folder=secretfolder', OWNER), ['m0000003']);
+  const hidden = await get('/api/items?folder=secretfolder'), unknown = await get('/api/items?folder=nosuchfolder');
+  assert.deepEqual([hidden.status, hidden.error, hidden.message], [404, 'missing', unknown.message]);
+  assert.equal(unknown.status, 404);
+
+  const two = await get('/api/items?label=horror&label=other', OWNER);
+  assert.equal(two.body.total, 0);
+  assert.equal((await get('/api/items?label=horror', OWNER)).body.total, 1);
+  assert.deepEqual((await get('/api/items')).body.labels, []);
+  assert.deepEqual((await get('/api/items', OWNER)).body.labels, ['horror']);
+});

@@ -809,7 +809,7 @@ test('[U20] the Search link stays where it is when the library tabs arrive', asy
   const search = page.locator('.top nav a[aria-label="Search"]')
   await expect(search).toBeVisible()
   const before = await search.boundingBox()
-  expect(await page.locator('.top nav a').count()).toBe(2)
+  expect(await page.locator('.top nav a').count()).toBe(3) // Home, Folders and Search
   release()
   await expect.poll(() => page.locator('.top nav a').count()).toBeGreaterThan(2)
   const after = await search.boundingBox()

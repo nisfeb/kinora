@@ -294,7 +294,7 @@ test('the phone bar still reaches Home and Search with 8 libraries, and keeps th
     await p.request.post(s.url + '/api/login', { headers: X, data: { code: 'lidlut-tabwed-pillex-ridrup', name: 't' } })
     await p.request.post(s.url + '/api/profile', { headers: X, data: { id: 'owner' } })
     await p.goto(s.url + '/#/lib/' + enc('~fed:extra8'))
-    await expect(p.locator('.top nav a')).toHaveCount(13)
+    await expect(p.locator('.top nav a')).toHaveCount(14) // with the Folders tab
     const inside = async (name: string) => {
       const b = (await p.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true }).boundingBox())!
       const w = p.viewportSize()!.width

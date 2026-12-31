@@ -16,6 +16,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import { makeAccess } from './access.js'
 import { makeAdmin } from './admin.js'
 import { makeRooms } from './rooms.js'
 
@@ -27,7 +28,7 @@ const CODE = 'lidlut-tabwed-pillex-ridrup'
 const PIN = '1234'
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 const CLIP = 40000
-const NO_LIMITS = { libs: [], items: [], age: null, unrated: false, allow: [], block: [], downloads: false, height: null, streams: null, until: null }
+const NO_LIMITS = { libs: [], items: [], age: null, unrated: false, allow: [], block: [], downloads: false, height: null, streams: null, until: null, folders: [] }
 
 // ---- invented catalog ----
 const PEOPLE = ['Ana Moreau', 'Idris Vale', 'Mei Tanaka', 'Tomas Brandt', 'Noor Haddad', 'Finn Okafor', 'Lena Sorokin', 'Caro Jimenez']
@@ -126,6 +127,12 @@ const kids = new Set(['G', 'PG', 'TV-Y', 'TV-PG'])
 const isM = c => c.kind === 'artist' || c.kind === 'album' || c.kind === 'track'
 // Music is rare with a rating. With none it is unrated, so a profile with an age limit does not get it.
 const childSafe = c => (isM(c) ? !!c.rating && kids.has(c.rating) : !c.rating || kids.has(c.rating))
+// The folders at the start. `to` lists the profiles that are granted one, the owner sees all.
+const folders = [
+  { fid: 'cozyfolder01', name: 'Cozy', parent: null, items: ['~fed:salt'], to: ['kid', 'guest'] },
+  { fid: 'cozysub00001', name: 'Cozy Sub', parent: 'cozyfolder01', items: ['~fed:moons'], to: ['kid', 'guest'] },
+  { fid: 'privatefold1', name: 'Private', parent: null, items: ['~fed:lantern'], to: [] },
+]
 const byRef = ref => [...items.values()].find(i => i.ref === ref)
 const eps = sid => [...items.values()].filter(i => i.parent === sid)
 const lastEpisodes = () => [...items.values()].filter(i => i.kind === 'episode')
@@ -215,7 +222,8 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
 
   const emit = (t, data = {}) => sse.forEach(r => r.write(`event: ${t}\ndata: ${JSON.stringify(data)}\n\n`))
   const cookie = req => /(?:^|; )kinora=([a-f0-9]+)/.exec(req.headers.cookie || '')?.[1]
-  const age = p => (p === 'kid' ? childSafe : () => true)
+  // A profile that a test makes is held to its limits and groups. The three at the start only have the age rule.
+  const age = p => access.visible(p)
 
   const card = c => {
     const w = watch.get(c.ref) || null
@@ -234,7 +242,11 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
     ship: '~fed', items, profiles, pins, devices, pairs, sessions, meta, emit, card,
     get tmdbKey() { return config.tmdbKey }, get agent() { return config.agent }, get ffmpeg() { return config.ffmpeg }, get wire() { return config.wire },
   }
+  adminState.legacy = pid => (pid === 'kid' ? childSafe : () => true)
   const admin = makeAdmin(adminState)
+  const access = makeAccess(adminState, folders)
+  adminState.dropMember = access.dropMember
+  for (const f of folders) if (!f.parent) for (const id of f.to) profiles.find(x => x.id === id).limits.folders.push(f.fid)
   const rooms = makeRooms({ ship: '~fed', emit, byRef, card, config })
   if (music) adminState.libs.push({ lid: 'music', name: 'Music', kind: 'music', paths: ['/media/music'] })
   const inShow = (e, c) => (c.kind === 'season' ? e.parent === c.id : items.get(items.get(e.parent)?.parent)?.id === c.id)
@@ -315,6 +327,10 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
       }
       if (!dev.profile) return fail(res, 403, 'profile', 'Choose a profile first.')
       const pid = dev.profile
+      if (/^\/api\/(folders(\/|$)|admin\/(groups|access)(\/|$))/.test(p)) {
+        const owner = dev.owner && !!profiles.find(x => x.id === pid)?.owner
+        return access.call(method, p, q, body, { pid, owner }).then(r => r === undefined ? fail(res, 404, 'missing', 'Not found.') : send(res, 200, r), e => { if (!e.status) throw e; fail(res, e.status, e.error, e.message) })
+      }
       if (p.startsWith('/api/admin/')) {
         if (!dev.owner || !profiles.find(x => x.id === pid)?.owner) return fail(res, 403, 'forbidden', 'Only the owner can do that.')
         try { return send(res, 200, admin(method, p.slice('/api/admin'.length), q, method === 'GET' || method === 'DELETE' ? undefined : body, dev)) }
@@ -372,7 +388,16 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
         const genres = facet(i => i.genres).sort(), collections = facet(i => i.collections).sort()
         const years = facet(i => (i.year ? [i.year] : [])).sort((a, b) => b - a)
         if (q.get('genre')) list = list.filter(i => i.genres.includes(q.get('genre')))
-        if (q.get('label')) list = list.filter(i => i.labels.includes(q.get('label')))
+        for (const l of q.getAll('label')) list = list.filter(i => i.labels.includes(l))
+        if (q.has('folder')) {
+          // as the gateway: a folder the profile may not see is a missing one, and only visible titles are in it
+          const rows = access.foldersFor(pid)
+          if (!rows.some(f => f.fid === q.get('folder'))) return fail(res, 404, 'missing', 'That item is not here.')
+          const ids = new Set([q.get('folder')])
+          if (q.get('deep') === '1') for (let grew = true; grew;) { grew = false; for (const f of rows) if (!ids.has(f.fid) && ids.has(f.parent)) grew = !!ids.add(f.fid) }
+          const inside = new Set(rows.filter(f => ids.has(f.fid)).flatMap(f => [...f.refs]))
+          list = list.filter(i => inside.has(i.ref))
+        }
         if (q.get('collection')) list = list.filter(i => i.collections.includes(q.get('collection')))
         if (year !== null) list = list.filter(i => i.year === year)
         if (q.get('unwatched') === '1') list = list.filter(i => (i.kind === 'show' ? card(i).unwatched > 0 : !watch.get(i.ref)?.done))
@@ -383,7 +408,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
           if (x === null || y === null) return x === y ? byTitle(a, b) : x === null ? 1 : -1
           return (x < y ? -1 : x > y ? 1 : 0) * sign || byTitle(a, b)
         })
-        return send(res, 200, { total: list.length, items: list.slice(off, off + lim).map(C), genres, years, collections })
+        return send(res, 200, { total: list.length, items: list.slice(off, off + lim).map(C), genres, years, collections, labels: [...new Set(shown(pid).flatMap(i => i.labels))].sort() })
       }
       const im = /^\/api\/items\/(~[a-z-]+:\w+)$/.exec(p)
       if (im) {

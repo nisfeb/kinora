@@ -3,13 +3,14 @@ import { useEffect, useRef } from 'preact/hooks'
 import { SHIP, type Me } from '../api'
 import { href, useRoute } from '../route'
 import { Devices } from './devices'
+import { Groups } from './groups'
 import { Libraries } from './libraries'
 import { Profiles } from './profiles'
 import { Sharing } from './sharing'
 import { SettingsPage, StatusPage, Streams } from './system'
 
 const SECTIONS: [string, string][] = [
-  ['libraries', 'Libraries'], ['profiles', 'Profiles'], ['sharing', 'Sharing'], ['devices', 'Devices'],
+  ['libraries', 'Libraries'], ['profiles', 'Profiles'], ['groups', 'Groups'], ['sharing', 'Sharing'], ['devices', 'Devices'],
   ['streams', 'Streams'], ['settings', 'Settings'], ['status', 'Status'],
 ].filter(([k]) => !SHIP || k === 'libraries' || k === 'sharing') as [string, string][] // the rest needs the gateway
 
@@ -27,7 +28,7 @@ export function Owner({ me }: { me: Me }) {
         {SECTIONS.map(([k, l]) => <a key={k} href={href('owner', k)} aria-current={at === k ? 'page' : undefined}>{l}</a>)}
       </nav>
       <div class="obody" key={at}>
-        {at === 'libraries' ? <Libraries /> : at === 'profiles' ? <Profiles ship={me.ship} /> : at === 'sharing' ? <Sharing ship={me.ship} /> :
+        {at === 'libraries' ? <Libraries /> : at === 'profiles' ? <Profiles ship={me.ship} /> : at === 'groups' ? <Groups ship={me.ship} /> : at === 'sharing' ? <Sharing ship={me.ship} /> :
           at === 'devices' ? <Devices me={me} /> : at === 'streams' ? <Streams ship={me.ship} /> : at === 'settings' ? <SettingsPage /> :
           at === 'status' ? <StatusPage /> : <p class="lede">Nothing here. <a href={href('owner')}>Back to the owner area</a>.</p>}
       </div>
