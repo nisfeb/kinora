@@ -1696,6 +1696,35 @@ test('an id of an older gateway stays with its title when the file is another co
 const itemAt = (s, rel) => s.items.get(at(s, rel)[0]);
 const lineAt = (s, rel) => { const line = []; for (let i = itemAt(s, rel); i; i = s.items.get(i.parent)) line.push(i); return line; };
 
+test('an id of an older gateway goes to no other title when all files that were there went at once', async (t) => {
+  const old = ['s|shows|', 'n|shows||1', 'e|shows||1|e1'].map((k) => createHash('sha256').update(`l\0${k}`).digest('hex').slice(0, 16));
+  const s = setup(t), a = 'Other/Season 1/Other - S01E01.mkv', b = 'Shows/Paper Moon/Season 1/Paper Moon - S01E01.mkv';
+  s.db.prepare("UPDATE libraries SET kind = 'show'").run();
+  s.sent(...old);
+  s.had(a, createHash('sha256').update('l\0e|other||1|e1').digest('hex').slice(0, 16));
+  for (const i of old) s.edit(i, { rating: 'G' });
+  s.remove(a);
+  s.put(b);
+  await twice(s);
+  for (const i of lineAt(s, b)) assert.ok(!old.includes(i.id), i.kind);
+});
+
+test('each show of a joint one of an older gateway has the rating that hid it', async (t) => {
+  const old = ['s|shows|', 'n|shows||1', 'e|shows||1|e1'].map((k) => createHash('sha256').update(`l\0${k}`).digest('hex').slice(0, 16));
+  const s = setup(t), files = ['Amber', 'Birch'].map((n) => `Shows/${n}/Season 1/${n} - S01E01.mkv`);
+  s.db.prepare("UPDATE libraries SET kind = 'show'").run();
+  s.sent(...old);
+  old.forEach((id, n) => {
+    Object.assign(s.raw.get(id), { kind: ['show', 'season', 'episode'][n], parent: old[n - 1] ?? null });
+    s.edit(id, n ? null : { rating: 'R' });
+  });
+  for (const f of files) s.had(f, old[2]);
+  await twice(s);
+  assert.notEqual(lineAt(s, files[0]).at(-1).id, lineAt(s, files[1]).at(-1).id);
+  // without a rating it would be seen by those who may see what has none
+  for (const f of files) assert.equal(lineAt(s, f).at(-1).rating, 'R', f);
+});
+
 test('what hid a file goes with it to any other name, also what hid its season or show', async (t) => {
   const F = 'Rain (1996).avi', E = 'Lodgers/Lodgers S01E01.avi';
   for (const [kind, from, to] of [

@@ -1072,7 +1072,7 @@ export class Scanner extends EventEmitter {
     // An id that an older gateway sent has no key, and the ship may have the owner's edits under it. It stood for the files
     // that it had, so a title with none of those does not get it by an older name, such as that of a folder.
     const were = (f) => [...had.get(f.id) ?? [], ...Object.keys(went[sameFile(f.size, f.mtime, f.info)]?.was ?? {})];
-    const stood = (f, id, leaf = true) => known.get(id) !== null || !had.size || were(f).some((x) => (leaf ? x === id : known.get(x) === null));
+    const stood = (f, id, leaf = true) => known.get(id) !== null || (!had.size && !Object.keys(went).length) || were(f).some((x) => (leaf ? x === id : known.get(x) === null));
     if (kind === 'movie') {
       for (const f of named) add(films, f.dir, f.p.keys[0]);
       eps = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`was.${lid}`)?.value ?? '{}');
