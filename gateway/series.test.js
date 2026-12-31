@@ -972,6 +972,23 @@ test('no file of an episode stays with the film that an older gateway put it wit
   for (const f of [a, b, c]) assert.ok(at(s, f).every((i) => i !== one), f);
 });
 
+test('a hidden file that joins an episode which still waits for its show stays hidden', async (t) => {
+  const s = setup(t), was = 'Amber Harbor (2008) - S01E02.mkv', first = 'Hollow Crown (2008) - S01E01.mkv', to = 'Hollow Crown (2008)/Hollow Crown - S01E01.mkv';
+  s.put(was);
+  await twice(s);
+  s.edit(at(s, was)[0], { labels: ['adult'] });
+  s.put(first);
+  const lost = s.scanner({ push: async (a) => { a.set.forEach((i) => (s.raw.set(i.id, i), s.edit(i.id))); throw new Error('no answer'); } });
+  await s.scan(1, lost);
+  await lost.stop();
+  const i = s.items.get(at(s, first)[0]);
+  assert.ok(i.parent && !s.items.has(i.parent)); // the ship has it, and shows it to nobody
+  s.move(was, to);
+  await twice(s);
+  assert.deepEqual(at(s, to), at(s, first));
+  assert.deepEqual(s.items.get(at(s, to)[0]).labels, ['adult']);
+});
+
 test('what an NFO says of one of two items holds for both for as long as it says so', async (t) => {
   const { s, main, second } = await other(t), nfo = second.replace('.mkv', '.nfo'), now = () => [main, second].map((f) => s.items.get(at(s, f)[0])).map((i) => [i.rating, i.labels]);
   s.put(nfo, '<movie><title>x</title><mpaa>R</mpaa><tag>gore</tag></movie>');
