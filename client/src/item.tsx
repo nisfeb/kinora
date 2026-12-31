@@ -121,6 +121,7 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
             <AddToPlaylist d={d} />
             <AddToFolder owner={!!owner} refs={d.kind === 'movie' || d.kind === 'show' || d.kind === 'artist' || d.kind === 'album' ? [d.ref] : []} />
             {owner && !d.from && !SHIP && <button class="btn" onClick={openEdit}>Edit details</button>}
+            {owner && !d.from && !SHIP && <button class="btn" onClick={() => import('./owner/artwork').then(m => m.openArtwork(d), () => toast('Could not load the picture panel. Try again.'))}>Pictures</button>}
             {target && resume && <a class="btn" href={href('play', target.ref) + '?at=0'}>From the start</a>}
           </div>
         </div>
