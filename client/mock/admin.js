@@ -2,6 +2,8 @@
 // They check input as strictly as gateway/routes/admin.js: the limits come
 // from that very file, and the other checks are copied from it. A route that
 // the real gateway would refuse with 400, 404 or 409 is refused here too.
+import { createHash } from 'node:crypto'
+import { sniff } from '../../gateway/custom.js'
 import { limits as realLimits } from '../../gateway/routes/admin.js'
 import { parseEdit as realParse, wouldShape } from '../../gateway/routes/edit.js'
 
@@ -57,6 +59,7 @@ export function makeAdmin(S) {
   ]
   S.libs = libs
   const shares = new Map([['~bus', { limits: { ...NOTHING, libs: ['~fed:movies'], age: 13, block: ['gore'] }, accepted: true, comet: false, since: 1766000000000 }]])
+  S.shares = shares
   const friends = new Map([
     ['~pel', { ship: '~pel', state: 'live', libraries: 1, items: 3, downloads: false, height: null, since: 1765000000000 }],
     ['~nec', { ship: '~nec', state: 'invited', libraries: 2, items: 40, downloads: true, height: 1080, since: 1766500000000 }],
@@ -257,6 +260,38 @@ export function makeAdmin(S) {
       const it = mine(m[1])
       return { scanned: scan0.get(m[1]) ?? clone(it), edit: { ...NOEDIT, ...edits.get(m[1]) } }
     }
+    if (is('GET', /^\/art\/problems$/)) return { missing: [], ended: [], ...S.artProblems }
+    const am = /^\/items\/([^/]+)\/art(?:\/(\w+)(?:\/(choices|pick))?)?$/.exec(p)
+    if (am) {
+      const it = /^[a-z0-9_]{1,32}$/.test(am[1]) && items.get(am[1]) // no minimum: the invented ids are short
+      if (!it || it.from) throw err(404, 'missing', 'No such item.')
+      const kind = am[2]
+      if (!kind) return Object.fromEntries(['poster', 'backdrop', 'thumb'].map(k => [k, { found: it.art ? 'a1b2c3d4' : null, yours: S.mine.get(it.id)?.[k] ?? null }]))
+      if (!['poster', 'backdrop', 'thumb'].includes(kind)) throw err(404, 'missing', 'No such kind of picture.')
+      const offered = S.tmdbKey && kind !== 'thumb' ? [1, 2, 3].map(n => ({ path: `/mock${kind}${n}.jpg`, w: 1000, h: 1500, lang: n === 3 ? null : 'en' })) : []
+      const set = tag => { const m = { ...S.mine.get(it.id), [kind]: tag }; if (!tag) delete m[kind]; S.mine.set(it.id, m); S.emit('library') } // per mock, because the invented items are shared
+      if (method === 'GET' && am[3] === 'choices') return { on: Boolean(S.tmdbKey), choices: offered }
+      if (method === 'POST' && am[3] === 'pick') {
+        const path = obj(body).path
+        if (!offered.some(o => o.path === path)) throw bad('That is not one of the pictures.')
+        const tag = createHash('sha256').update(path).digest('hex').slice(0, 12)
+        set(tag)
+        return { tag }
+      }
+      if (method === 'DELETE' && !am[3]) { set(null); return { ok: true } }
+      if (method === 'PUT' && !am[3]) {
+        // the type is read from the bytes, as the gateway does, and nothing else is accepted
+        const b = body.raw
+        if (b.length > 20 * 2 ** 20) throw err(413, 'too-big', 'A picture can be 20 MB at most.')
+        const head = sniff(b)
+        if (!head) throw err(400, 'bad-picture', 'That is not a JPEG, PNG or WebP picture.')
+        if (head.w > 12000 || head.h > 12000 || head.w * head.h > 50e6 || !head.w || !head.h) throw err(400, 'bad-picture', 'That picture is too large.')
+        const tag = createHash('sha256').update(b).digest('hex').slice(0, 12)
+        S.pics.set(tag, { bytes: b, type: 'image/' + head.type })
+        set(tag)
+        return { tag }
+      }
+    }
     if (is('PUT', /^\/items\/([^/]+)$/)) {
       const it = mine(m[1])
       applyEdit(it, parseEdit(obj(body), it)) // the gateway's own checks
@@ -303,7 +338,7 @@ export function makeAdmin(S) {
       if (m[1] === 'owner') throw bad('The owner profile cannot be removed.')
       const i = ID.test(m[1]) ? profiles.findIndex(x => x.id === m[1]) : -1
       if (i < 0) throw err(404, 'missing', 'No such profile.')
-      profiles.splice(i, 1); pins.delete(m[1])
+      profiles.splice(i, 1); pins.delete(m[1]); S.dropMember(m[1])
       S.emit('profiles')
       return { ok: true }
     }
@@ -319,7 +354,7 @@ export function makeAdmin(S) {
     }
     if (is('DELETE', /^\/shares\/([^/]+)$/)) {
       if (!SHIP.test(m[1])) throw bad('That is not a ship name.')
-      shares.delete(m[1])
+      shares.delete(m[1]); S.dropMember(m[1])
       S.emit('shares')
       return { ok: true }
     }

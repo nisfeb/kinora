@@ -33,7 +33,14 @@ export const Busy = ({ on, children }: { on: boolean; children: ComponentChildre
 export function Modal({ label, onClose, children, role, wide }: { label: string; onClose: () => void; children: ComponentChildren; role?: 'alertdialog'; wide?: boolean }) {
   // Read while rendering, before the dialog moves focus into itself.
   const [from] = useState(() => document.activeElement as HTMLElement | null)
-  useEffect(() => () => { if (from && document.contains(from)) from.focus({ preventScroll: true }) }, [])
+  // A list that was drawn again behind the dialog has a new button in the place of the old one, which data-fk finds.
+  useEffect(() => () => {
+    const k = from?.dataset.fk
+    const back = () => (from && document.contains(from) ? from : k ? [...document.querySelectorAll<HTMLElement>('[data-fk]')].find(e => e.dataset.fk === k) : null)?.focus({ preventScroll: true })
+    back()
+    // a list that is fetched again just after the dialog closes draws its buttons anew, so look once more
+    setTimeout(() => { if (document.activeElement === document.body) back() }, 250)
+  }, [])
   const key = (e: KeyboardEvent) => {
     if (e.defaultPrevented) return // a menu inside the dialog has already taken the key
     const t = e.target as HTMLElement
@@ -47,14 +54,14 @@ export function Modal({ label, onClose, children, role, wide }: { label: string;
   )
 }
 
-export function Confirm({ title, text, yes, onYes, onNo, busy }: { title: string; text: string; yes: string; onYes: () => void; onNo: () => void; busy?: boolean }) {
+export function Confirm({ title, text, yes, onYes, onNo, busy, wait }: { title: string; text: string; yes: string; onYes: () => void; onNo: () => void; busy?: boolean; wait?: boolean }) {
   return (
     <Modal label={title} role="alertdialog" onClose={onNo}>
       <h2>{title}</h2>
       <p class="muted">{text}</p>
       <div class="row-btns">
         <button type="button" class="btn" data-autofocus onClick={onNo}>Cancel</button>
-        <button type="button" class="btn danger" disabled={busy} onClick={onYes}><Busy on={!!busy}>{yes}</Busy></button>
+        <button type="button" class="btn danger" disabled={busy || wait} onClick={onYes}><Busy on={!!busy}>{yes}</Busy></button>
       </div>
     </Modal>
   )

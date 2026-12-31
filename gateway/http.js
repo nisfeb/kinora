@@ -60,25 +60,38 @@ export function json(res, status, data) {
   res.end(body);
 }
 
-function compile([method, pattern, need, handler]) {
+function compile([method, pattern, need, handler, raw]) {
   const names = [];
   const src = pattern.split(/(:\w+)/).map((s) =>
     s[0] === ':' ? (names.push(s.slice(1)), '([^/]+?)') : s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('');
-  return { method, re: new RegExp(`^${src}$`), names, need, handler };
+  return { method, re: new RegExp(`^${src}$`), names, need, handler, raw };
 }
 
 export function serve(ctx, routes) {
   const table = routes.map(compile);
   const extra = (ctx.config.hosts ?? []).map((h) => h.toLowerCase());
+  // A body must arrive within `body` ms. A raw route (an upload) gets `upload` ms in all, and is cut off when
+  // nothing arrives for `idle` ms. Node's own requestTimeout has one value for all, so it is off.
+  const lim = { body: 30_000, upload: 600_000, idle: 30_000, ...ctx.config.limits };
   const server = http.createServer((req, res) => {
-    handle(ctx, table, extra, req, res).catch((e) => fail(ctx, res, e));
+    if (!req.complete) req.limit = limit(req, res, lim.body);
+    handle(ctx, table, extra, req, res, lim).catch((e) => fail(ctx, res, e));
   });
-  server.requestTimeout = 30_000;
+  server.requestTimeout = 0;
   server.listen(ctx.config.port, ctx.config.host);
   return server;
 }
 
-async function handle(ctx, table, extra, req, res) {
+// Ends the request when its body has not arrived in ms. Gives a function that stops the clock.
+function limit(req, res, ms) {
+  const t = setTimeout(() => req.destroy(), ms).unref();
+  const stop = () => clearTimeout(t);
+  req.once('end', stop);
+  res.once('close', stop);
+  return stop;
+}
+
+async function handle(ctx, table, extra, req, res, lim) {
   res.setHeader('x-content-type-options', 'nosniff');
   res.setHeader('referrer-policy', 'no-referrer');
   res.setHeader('content-security-policy', CSP);
@@ -120,8 +133,17 @@ async function handle(ctx, table, extra, req, res) {
   if (hit.need === 'owner' && !who.owner && who.device.owner) ctx.mirror?.profiles(); // the ship is away: say that instead
   if (hit.need === 'owner' && !who.owner) throw new HttpError(403, 'forbidden', 'Only the owner can do that.');
 
-  const body = read ? undefined : beacon ? {} : await readBody(req);
-  const out = await hit.handler({ req, res, params, query: Object.fromEntries(url.searchParams), body, who });
+  // a raw route reads its own body, after the checks above, and may take long if it keeps coming
+  if (hit.raw && !read && !req.complete) {
+    req.limit?.();
+    limit(req, res, lim.upload);
+    req.socket.setTimeout(lim.idle, () => req.destroy());
+    const done = () => req.socket.setTimeout(0);
+    req.once('end', done);
+    res.once('close', done);
+  }
+  const body = read ? undefined : beacon || hit.raw ? {} : await readBody(req);
+  const out = await hit.handler({ req, res, params, query: url.searchParams, body, who });
   if (res.headersSent || res.writableEnded) return;
   json(res, 200, out ?? {});
 }

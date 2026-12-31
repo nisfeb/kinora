@@ -6,7 +6,7 @@
 //
 // Test hooks, not part of the API: POST /mock/approve (approve a pairing),
 // POST /mock/drop-sessions (forget every play session), POST /mock/revoke
-// (answer progress with 403), POST /mock/config {tmdbKey, agent, ffmpeg, wire} (what /api/admin/status and settings report).
+// (answer progress with 403), POST /mock/config {tmdbKey, agent, ffmpeg, wire, artProblems} (what /api/admin/status and settings report).
 // Rooms for watching together, and the hooks that make another member act: see mock/rooms.js.
 // start({music: true}) adds a music library, an invented catalog of artists, albums and tracks (docs/MUSIC.md). Its hooks:
 // GET /mock/peak (most sessions open at once), GET /mock/caps (the caps of the last play request), GET /mock/plays (tracks played to the end), and POST /mock/config {badTracks: [ids]}
@@ -16,6 +16,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import { makeAccess } from './access.js'
 import { makeAdmin } from './admin.js'
 import { makeRooms } from './rooms.js'
 
@@ -25,9 +26,9 @@ const MEDIA = path.join(here, 'media')
 const MUSIC = path.join(here, 'music') // made by make-media.sh
 const CODE = 'lidlut-tabwed-pillex-ridrup'
 const PIN = '1234'
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 const CLIP = 40000
-const NO_LIMITS = { libs: [], items: [], age: null, unrated: false, allow: [], block: [], downloads: false, height: null, streams: null, until: null }
+const NO_LIMITS = { libs: [], items: [], age: null, unrated: false, allow: [], block: [], downloads: false, height: null, streams: null, until: null, folders: [] }
 
 // ---- invented catalog ----
 const PEOPLE = ['Ana Moreau', 'Idris Vale', 'Mei Tanaka', 'Tomas Brandt', 'Noor Haddad', 'Finn Okafor', 'Lena Sorokin', 'Caro Jimenez']
@@ -126,11 +127,11 @@ const kids = new Set(['G', 'PG', 'TV-Y', 'TV-PG'])
 const isM = c => c.kind === 'artist' || c.kind === 'album' || c.kind === 'track'
 // Music is rare with a rating. With none it is unrated, so a profile with an age limit does not get it.
 const childSafe = c => (isM(c) ? !!c.rating && kids.has(c.rating) : !c.rating || kids.has(c.rating))
-// Folders for the filters. `to` lists the profiles that are granted one, the owner sees all.
+// The folders at the start. `to` lists the profiles that are granted one, the owner sees all.
 const folders = [
-  { fid: 'cozyfolder001', name: 'Cozy', parent: null, items: ['~fed:salt'], to: ['kid', 'guest'] },
-  { fid: 'cozysub000001', name: 'Cozy Sub', parent: 'cozyfolder001', items: ['~fed:moons'], to: ['kid', 'guest'] },
-  { fid: 'privatefolder', name: 'Private', parent: null, items: ['~fed:lantern'], to: [] },
+  { fid: 'cozyfolder01', name: 'Cozy', parent: null, items: ['~fed:salt'], to: ['kid', 'guest'] },
+  { fid: 'cozysub00001', name: 'Cozy Sub', parent: 'cozyfolder01', items: ['~fed:moons'], to: ['kid', 'guest'] },
+  { fid: 'privatefold1', name: 'Private', parent: null, items: ['~fed:lantern'], to: [] },
 ]
 const byRef = ref => [...items.values()].find(i => i.ref === ref)
 const eps = sid => [...items.values()].filter(i => i.parent === sid)
@@ -221,7 +222,8 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
 
   const emit = (t, data = {}) => sse.forEach(r => r.write(`event: ${t}\ndata: ${JSON.stringify(data)}\n\n`))
   const cookie = req => /(?:^|; )kinora=([a-f0-9]+)/.exec(req.headers.cookie || '')?.[1]
-  const age = p => (p === 'kid' ? childSafe : () => true)
+  // A profile that a test makes is held to its limits and groups. The three at the start only have the age rule.
+  const age = p => access.visible(p)
 
   const card = c => {
     const w = watch.get(c.ref) || null
@@ -231,16 +233,21 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
       art: {}, watch: w && { pos: w.pos, duration: w.duration, done: w.done }, later: later.has(c.ref), labels: c.labels ?? [], collections: c.collections ?? [], sort: c.sort ?? c.title.toLowerCase(),
     }
     const tag = 'a1b2c3d4'
-    if (c.art) { if (c.kind !== 'episode') out.art.poster = `/api/art/${c.ref}/poster/${tag}`; if (!isM(c) && c.kind !== 'episode') out.art.backdrop = `/api/art/${c.ref}/backdrop/${tag}`; if (c.kind === 'episode') out.art.thumb = `/api/art/${c.ref}/backdrop/${tag}` }
+    const mine = k => adminState.mine.get(c.id)?.[k] ?? tag
+    if (c.art) { if (c.kind !== 'episode') out.art.poster = `/api/art/${c.ref}/poster/${mine('poster')}`; if (!isM(c) && c.kind !== 'episode') out.art.backdrop = `/api/art/${c.ref}/backdrop/${mine('backdrop')}`; if (c.kind === 'episode') out.art.thumb = `/api/art/${c.ref}/thumb/${mine('thumb')}` }
     if (c.kind === 'episode') { const s = items.get(c.parent); out.show = items.get(s?.parent)?.title ?? null; out.season = s?.index ?? null }
     if (c.kind === 'show' || c.kind === 'season') out.unwatched = lastEpisodes().filter(e => inShow(e, c) && !watch.get(e.ref)?.done).length
     return out
   }
   const adminState = {
-    ship: '~fed', items, profiles, pins, devices, pairs, sessions, meta, emit, card,
-    get tmdbKey() { return config.tmdbKey }, get agent() { return config.agent }, get ffmpeg() { return config.ffmpeg }, get wire() { return config.wire },
+    pics: new Map(), mine: new Map(), ship: '~fed', items, profiles, pins, devices, pairs, sessions, meta, emit, card,
+    get tmdbKey() { return config.tmdbKey }, get agent() { return config.agent }, get ffmpeg() { return config.ffmpeg }, get wire() { return config.wire }, get artProblems() { return config.artProblems },
   }
+  adminState.legacy = pid => (pid === 'kid' ? childSafe : () => true)
   const admin = makeAdmin(adminState)
+  const access = makeAccess(adminState, folders)
+  adminState.dropMember = access.dropMember
+  for (const f of folders) if (!f.parent) for (const id of f.to) profiles.find(x => x.id === id).limits.folders.push(f.fid)
   const rooms = makeRooms({ ship: '~fed', emit, byRef, card, config })
   if (music) adminState.libs.push({ lid: 'music', name: 'Music', kind: 'music', paths: ['/media/music'] })
   const inShow = (e, c) => (c.kind === 'season' ? e.parent === c.id : items.get(items.get(e.parent)?.parent)?.id === c.id)
@@ -257,13 +264,16 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
     const method = req.method
     const token = cookie(req)
     const dev = token && devices.get(token)
-    const finish = (body) => {
+    // the owner's picture is the raw body and not JSON, as in the gateway
+    const raw = method === 'PUT' && /^\/api\/admin\/items\/[^/]+\/art\/\w+$/.test(p)
+    const finish = (body, bytes) => {
+      if (raw) return route({ raw: bytes })
       const json = () => { try { return body.length ? JSON.parse(body) : {} } catch { return null } }
       route(json())
     }
     const chunks = []
     req.on('data', c => chunks.push(c))
-    req.on('end', () => finish(Buffer.concat(chunks).toString()))
+    req.on('end', () => finish(raw ? '' : Buffer.concat(chunks).toString(), Buffer.concat(chunks)))
 
     function route(body) {
       if (body === null) return fail(res, 400, 'bad', 'That request was not understood.')
@@ -321,8 +331,14 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
       }
       if (!dev.profile) return fail(res, 403, 'profile', 'Choose a profile first.')
       const pid = dev.profile
+      if (/^\/api\/(folders(\/|$)|admin\/(groups|access)(\/|$))/.test(p)) {
+        const owner = dev.owner && !!profiles.find(x => x.id === pid)?.owner
+        return access.call(method, p, q, body, { pid, owner }).then(r => r === undefined ? fail(res, 404, 'missing', 'Not found.') : send(res, 200, r), e => { if (!e.status) throw e; fail(res, e.status, e.error, e.message) })
+      }
       if (p.startsWith('/api/admin/')) {
         if (!dev.owner || !profiles.find(x => x.id === pid)?.owner) return fail(res, 403, 'forbidden', 'Only the owner can do that.')
+        const pv = /^\/api\/admin\/items\/([^/]+)\/art\/\w+\/choices\/preview$/.exec(p)
+        if (pv && method === 'GET') return send(res, 200, svgArt('poster', pv[1] + q.get('path')), 'image/svg+xml')
         try { return send(res, 200, admin(method, p.slice('/api/admin'.length), q, method === 'GET' || method === 'DELETE' ? undefined : body, dev)) }
         catch (e) { if (!e.status) throw e; return fail(res, e.status, e.error, e.message) }
       }
@@ -381,12 +397,11 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
         for (const l of q.getAll('label')) list = list.filter(i => i.labels.includes(l))
         if (q.has('folder')) {
           // as the gateway: a folder the profile may not see is a missing one, and only visible titles are in it
-          const granted = pid === 'owner' ? folders : folders.filter(f => f.to.includes(pid))
-          const mine = granted.filter(f => f.items.some(r => ok(byRef(r))) || folders.some(g => g.parent === f.fid && granted.includes(g)))
-          const ids = new Set(mine.some(f => f.fid === q.get('folder')) ? [q.get('folder')] : [])
-          if (!ids.size) return fail(res, 404, 'missing', 'That item is not here.')
-          if (q.get('deep') === '1') for (let grew = true; grew;) { grew = false; for (const f of mine) if (!ids.has(f.fid) && ids.has(f.parent)) grew = !!ids.add(f.fid) }
-          const inside = new Set(mine.filter(f => ids.has(f.fid)).flatMap(f => f.items))
+          const rows = access.foldersFor(pid)
+          if (!rows.some(f => f.fid === q.get('folder'))) return fail(res, 404, 'missing', 'That item is not here.')
+          const ids = new Set([q.get('folder')])
+          if (q.get('deep') === '1') for (let grew = true; grew;) { grew = false; for (const f of rows) if (!ids.has(f.fid) && ids.has(f.parent)) grew = !!ids.add(f.fid) }
+          const inside = new Set(rows.filter(f => ids.has(f.fid)).flatMap(f => [...f.refs]))
           list = list.filter(i => inside.has(i.ref))
         }
         if (q.get('collection')) list = list.filter(i => i.collections.includes(q.get('collection')))
@@ -438,6 +453,8 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
       if (am) {
         const c = byRef(am[1])
         if (!ok(c) || !c.art) return fail(res, 404, 'missing', 'No art.')
+        const pic = adminState.pics.get(p.split('/').pop())
+        if (pic) return send(res, 200, pic.bytes, pic.type, { 'Cache-Control': 'private, max-age=31536000, immutable' })
         return send(res, 200, svgArt(am[2] === 'poster' ? (isM(c) ? 'square' : 'poster') : 'backdrop', am[1]), 'image/svg+xml', { 'Cache-Control': 'private, max-age=3600' })
       }
       if (p === '/api/watched' && method === 'POST') {

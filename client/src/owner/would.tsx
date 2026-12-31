@@ -16,7 +16,20 @@ export type Question = { path: string; body: unknown }
 export function useWould(q: Question | null) {
   const [ask, setAsk] = useState<Ask>({ state: 'idle' })
   const [names, setNames] = useState<Record<string, string>>({})
-  useEffect(() => { adm<{ id: string; name: string }[]>('/profiles').then(p => setNames(Object.fromEntries(p.map(x => [x.id, x.name]))), () => {}) }, [])
+  // A person or friend is named with the groups they are in, because a group can be the way they gain.
+  // The friends are keyed by ship, which no profile id can be.
+  useEffect(() => {
+    Promise.all([adm<{ id: string; name: string }[]>('/profiles'), adm<{ name: string; pids: string[]; ships: string[] }[]>('/groups').catch(() => [])]).then(([p, gs]) => {
+      const of = (key: string, inn: (g: { pids: string[]; ships: string[] }) => string[]) => {
+        const n = gs.filter(g => inn(g).includes(key)).map(g => g.name)
+        return n.length ? ` (in the ${n.length === 1 ? 'group' : 'groups'} ${n.join(', ')})` : ''
+      }
+      const m: Record<string, string> = {}
+      for (const x of p) m[x.id] = x.name + of(x.id, g => g.pids)
+      for (const g of gs) for (const sh of g.ships) m[sh] = sh + of(sh, g => g.ships)
+      setNames(m)
+    }, () => {})
+  }, [])
   const key = JSON.stringify(q)
   useEffect(() => {
     if (!q) { setAsk({ state: 'idle' }); return }
@@ -43,7 +56,7 @@ export function lines(a: Answer, names: Record<string, string>, pick: 'gain' | '
     if (s.count) out.push(pick === 'gain' ? `${who} will see ${s.count} more ${plural(s.count)}: ${list(s)}.` : `${who} will no longer see ${s.count} ${plural(s.count)}: ${list(s)}.`)
   }
   for (const [k, v] of Object.entries(a.profiles)) add(names[k] ?? k, v)
-  for (const [k, v] of Object.entries(a.ships)) add('The friend ' + k, v)
+  for (const [k, v] of Object.entries(a.ships)) add('The friend ' + (names[k] ?? k), v)
   return out
 }
 

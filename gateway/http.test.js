@@ -35,7 +35,7 @@ async function rig(t, extraRoutes = [], cfg = {}) {
     auth: { who: (req) => WHO[/kinora=(\w+)/.exec(req.headers.cookie ?? '')?.[1]] ?? null },
   };
   const routes = [
-    ['GET', '/api/echo/:ref', 'none', ({ params, query }) => ({ params, query })],
+    ['GET', '/api/echo/:ref', 'none', ({ params, query }) => ({ params, query: Object.fromEntries(query), many: query.getAll('a') })],
     ['GET', '/api/seg/:id/:n.m4s', 'none', ({ params }) => params],
     ['POST', '/api/post', 'none', ({ body }) => ({ body })],
     ['POST', '/api/play/:id/stop', 'device', ({ params }) => ({ stopped: params.id })],
@@ -99,7 +99,9 @@ test('origin check and the X-Kinora header', async (t) => {
 test('routing, params, auth levels and errors', async (t) => {
   const { call } = await rig(t);
   const r = await call('/api/echo/~fed:k3m9x2ab?a=1&b=2');
-  assert.deepEqual(j(r), { params: { ref: '~fed:k3m9x2ab' }, query: { a: '1', b: '2' } });
+  // a key sent twice is kept, as the browse route needs for label=
+  assert.deepEqual(j(r), { params: { ref: '~fed:k3m9x2ab' }, query: { a: '1', b: '2' }, many: ['1'] });
+  assert.deepEqual(j(await call('/api/echo/~fed:k3m9x2ab?a=1&a=2')).many, ['1', '2']);
   assert.equal(r.headers['content-type'], 'application/json; charset=utf-8');
   assert.deepEqual(j(await call('/api/seg/p1/12.m4s')), { id: 'p1', n: '12' });
   assert.equal((await call('/api/echo/%zz')).status, 400);
@@ -130,6 +132,40 @@ test('JSON bodies: empty, bad, too big', async (t) => {
   assert.equal(j(await call('/api/post', { ...POST, body: '{nope' })).error, 'bad-json');
   assert.equal(j(await call('/api/post', { ...POST, body: '"' + 'x'.repeat(1 << 20) + '"' })).error, 'too-big');
   assert.equal((await call('/api/post', { ...POST, body: JSON.stringify({ a: 'x'.repeat(1000) }) })).status, 200);
+});
+
+// A body that comes in pieces: sends `parts` pieces, `gap` ms apart. Gives the status, or 'cut' when the connection was ended.
+function slow(port, path, parts, gap) {
+  return new Promise((resolve) => {
+    const q = http.request({ port, host: '127.0.0.1', method: 'PUT', path, headers: { 'x-kinora': '1', 'content-length': parts } }, (res) => {
+      res.resume();
+      res.on('end', () => resolve(res.statusCode));
+    });
+    q.on('error', () => resolve('cut'));
+    let i = 0;
+    const next = () => {
+      if (q.destroyed) return;
+      if (i++ === parts) return;
+      q.write('x');
+      if (i === parts) q.end();
+      else setTimeout(next, gap);
+    };
+    next();
+  });
+}
+
+test('a body has 30 s, an upload has longer but not forever, and an upload that stalls is cut', async (t) => {
+  const up = async ({ req }) => { let n = 0; for await (const c of req) n += c.length; return { n }; };
+  const routes = [['PUT', '/api/up', 'none', up, true], ['PUT', '/api/plain', 'none', up]];
+  const { port } = await rig(t, routes, { limits: { body: 300, upload: 1500, idle: 400 } });
+  // 6 pieces 100 ms apart: 500 ms in all. A plain body is over its 300 ms, an upload is not
+  assert.equal(await slow(port, '/api/plain', 6, 100), 'cut');
+  assert.equal(await slow(port, '/api/up', 6, 100), 200);
+  // it keeps coming, but the upload has 1500 ms in all
+  assert.equal(await slow(port, '/api/up', 30, 100), 'cut');
+  // nothing comes for longer than the idle limit
+  assert.equal(await slow(port, '/api/up', 3, 700), 'cut');
+  // a fast plain body and a request without a body are not touched by any of this
 });
 
 test('a visitor that hangs up in the middle of a body is not logged', async (t) => {
