@@ -217,3 +217,47 @@ test('a file that moved and was removed before it was read does not hold the old
   assert.ok(!s.raw.has(iid), 'the old film is gone');
   assert.equal(s.db.prepare("SELECT count(*) n FROM settings WHERE key LIKE 'moved.%'").get().n, 0);
 });
+
+// files that are alike in size and time, as copies are
+const same = (s, rels, n = 777) => rels.forEach((rel) => { mkdirSync(dirname(join(s.dir, rel)), { recursive: true }); writeFileSync(join(s.dir, rel), 'x'.repeat(n)); utimesSync(join(s.dir, rel), 1.1e9, 1.1e9); });
+const FP = { d: 90, v: [640, 480], a: [] };
+
+test('a file that went and two that came with its size and time are no move', async (t) => {
+  const s = setup(t);
+  same(s, ['Old Film (2001).mkv']);
+  await s.scan();
+  rmSync(join(s.dir, 'Old Film (2001).mkv'));
+  same(s, ['New One (2002).mkv', 'New Two (2003).mkv']);
+  await twice(s);
+  assert.deepEqual(s.moves, []);
+});
+
+test('two files that went and one that came with their size and time are no move', async (t) => {
+  const s = setup(t);
+  same(s, ['Old One (2001).mkv', 'Old Two (2002).mkv']);
+  await s.scan();
+  rmSync(join(s.dir, 'Old One (2001).mkv'));
+  rmSync(join(s.dir, 'Old Two (2002).mkv'));
+  same(s, ['New Film (2003).mkv']);
+  await twice(s);
+  assert.deepEqual(s.moves, []);
+});
+
+test('a move is not told for a title that still has its file, or when the old file had no probe info', async (t) => {
+  const s = setup(t);
+  s.put('Stays (2001).mkv');
+  s.put('Other (2002).mkv');
+  await s.scan();
+  const [iid] = s.at('Stays (2001).mkv');
+  s.put('Newcomer (2003).mkv');
+  const st = (await import('node:fs')).statSync(join(s.dir, 'Newcomer (2003).mkv'));
+  s.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(`moved.l.${iid}`, JSON.stringify({ from: iid, path: join(s.dir, 'Newcomer (2003).mkv'), size: st.size, mtime: st.mtimeMs, fp: FP, many: false, tries: 0, at: Date.now() }));
+  await twice(s);
+  assert.deepEqual(s.moves, [], 'the title has its file');
+  // the old file had no info: it has no fp, and the row is void
+  const [other] = s.at('Other (2002).mkv');
+  rmSync(join(s.dir, 'Other (2002).mkv'));
+  s.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(`moved.l.${other}`, JSON.stringify({ from: other, path: join(s.dir, 'Newcomer (2003).mkv'), size: st.size, mtime: st.mtimeMs, many: false, tries: 0, at: Date.now() }));
+  await twice(s);
+  assert.deepEqual(s.moves, [], 'the row has no fp');
+});

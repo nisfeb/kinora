@@ -854,7 +854,7 @@ export class Scanner extends EventEmitter {
         // a move that waits, and whose file moved again: it follows the file (the same rule is checked again before it is told).
         // It also follows a file that was never an item, since a stopped scan or a ship that was down left it so.
         for (const r of all) for (const w of waiting.get(r.path) ?? []) db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(JSON.stringify({ ...JSON.parse(w.value), path: n.abs }), w.key);
-        if (o.length !== 1) continue;
+        if (!o.length) continue;
         const from = db.prepare('SELECT DISTINCT iid FROM file_items WHERE file IN (SELECT id FROM files WHERE path = ? AND lid = ?)').all(o[0].path, lid);
         // the probe info of the old file is gone by the time it is told, so it is kept here. Two films can have the same size and time.
         const was = fp(db.prepare('SELECT info FROM files WHERE path = ? AND lid = ?').get(o[0].path, lid)?.info);
@@ -864,7 +864,7 @@ export class Scanner extends EventEmitter {
           const k = `moved.${lid}.${iid}`, at = db.prepare('SELECT value FROM settings WHERE key = ?').get(k);
           return !at || JSON.parse(at.value).path === n.abs ? k : `${k}.${n.size}.${n.mtime}`;
         };
-        if (was) for (const { iid } of from) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(keyOf(iid), JSON.stringify({ from: iid, path: n.abs, size: n.size, mtime: n.mtime, fp: was, many: from.length > 1, tries: 0, at: Date.now() }));
+        for (const { iid } of from) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(keyOf(iid), JSON.stringify({ from: iid, path: n.abs, size: n.size, mtime: n.mtime, fp: was, many: from.length > 1, tries: 0, at: Date.now() }));
       }
     }
     // a move whose new file is gone has nothing to wait for
