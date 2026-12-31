@@ -5,7 +5,7 @@ import { constants } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileTitle, isPromo, looseTitle, parseName, showTitle, skipDir, titleYear } from './names.js';
-import { cert, parseNfo } from './nfo.js';
+import { cert, nr, parseNfo } from './nfo.js';
 import { episodesIn, limitsKey, settle } from './series.js';
 
 const VIDEO = new Set(['.mkv', '.mp4', '.m4v', '.avi', '.mov', '.wmv', '.ts', '.m2ts', '.mpg', '.mpeg', '.webm', '.flv', '.ogv']);
@@ -461,6 +461,10 @@ const strictest = (nfos) => {
   };
 };
 
+// A rating that is not surely that of an item opens it to nobody. So beside no other the item stays unrated, and at least as
+// strict, since that also holds for those who may see what has no rating.
+const unsure = (l, rated) => (rated || !l.rating ? l : { ...l, rating: nr(l.rating) });
+
 // What two items of one episode share comes only from their files and from what the owner set on each, so never from what
 // one got from the other, or a hide could not be undone. One that goes leaves what hid it to the others.
 // rows: [{ iid, said, twins }], with what the files say and the ids of the others. Changes likes, and gives the limits of
@@ -473,7 +477,7 @@ const share = (rows, likes, edits, known) => {
     const left = was.filter((l) => !twins.includes(l.from));
     const now = own ? [...left.map((l) => ({ ...l, ...set(l, known.has(l.from) && edits[l.from]), from: null, twin: false, only: undefined })), ...twins.map((o) => ({ from: o, twin: true, ...own.get(o), only: own.get(o).labels.filter((l) => !own.get(iid).labels.includes(l)) }))] : was;
     likes[iid] = [...mine, ...now];
-    return [iid, strictest([said, ...now.map((l) => (said?.rating ? l : { ...l, rating: null }))])];
+    return [iid, strictest([said, ...now.map((l) => unsure(l, said?.rating))])];
   }));
 };
 const digest = (i) => sha(JSON.stringify(i));
@@ -1273,6 +1277,9 @@ export class Scanner extends EventEmitter {
         this.#later(true);
         throw new Error('waits for the ship, to keep the limits of what moved');
       }
+      // soft: that it is unrated is only since a match before was not sure, and the owner did not say so
+      const soft = line.flatMap((l) => likes[l.from] ?? []).filter((l) => l.rating && (!l.sure || l.soft)).map((l) => nr(l.rating));
+      for (const l of line) if (soft.includes(l.rating)) l.soft = true;
       return line.length ? line : likes[x] ?? []; // one that was never sent has only what it started with
     };
     const before = new Map(); // file: the items that it was, each with what hid it
@@ -1338,9 +1345,9 @@ export class Scanner extends EventEmitter {
     // no more than the owner's edits on it.
     const left = (r, id) => id !== r.iid && r.files.some((f) => had.get(f.id)?.includes(id));
     const own = leafs.some((r) => r.files.some((f) => had.get(f.id)?.some((x) => left(r, x)))) ? await this.#edits() : null;
-    const saidBy = ({ from, sure }) => {
+    const saidBy = ({ from, sure, soft }) => {
       const i = now(from), e = own?.[from] ?? {};
-      return { from: null, sure, rating: e.rating === undefined ? i?.rating ?? null : null, labels: e.labels === undefined ? (i?.labels ?? []).filter((x) => !e.tags?.includes(x)) : [] };
+      return { from: null, sure, soft, rating: e.rating === undefined ? i?.rating ?? null : null, labels: e.labels === undefined ? (i?.labels ?? []).filter((x) => !e.tags?.includes(x)) : [] };
     };
     const likeOf = (r) => {
       const got = new Map();
@@ -1349,7 +1356,7 @@ export class Scanner extends EventEmitter {
         got.set(k, { ...l, from: known.has(l.from) ? l.from : null, sure: l.sure || got.get(k)?.sure });
       };
       for (const l of likes[r.iid] ?? []) if (!l.twin && !r.twins?.some((o) => o.iid === l.from)) put(l);
-      for (const { p } of r.files) if (p.like && p.like !== r.iid && !got.has(p.like)) put({ from: p.like, rating: null, labels: [] });
+      for (const { p } of r.files) if (p.like && p.like !== r.iid && !got.has(p.like) && !r.twins?.some((o) => o.iid === p.like)) put({ from: p.like, rating: null, labels: [] });
       for (const l of [...got.values()]) if (l.from && left(r, l.from)) {
         const said = saidBy(l);
         if (said.rating || said.labels.length) put(said);
@@ -1357,14 +1364,16 @@ export class Scanner extends EventEmitter {
       const shared = (likes[r.iid] ?? []).filter((l) => l.twin); // see below
       const mine = [...got.values()].map((l) => {
         const i = l.from && now(l.from);
-        return i ? { ...l, rating: i.rating ?? null, labels: i.labels ?? [] } : l;
+        return i ? { ...l, rating: i.rating ?? null, labels: i.labels ?? [], soft: l.soft && l.rating === i.rating } : l;
       });
       likes[r.iid] = [...mine, ...shared];
       return mine;
     };
-    const limited = (r, nfos) => {
-      const like = likeOf(r), rated = [...nfos, ...like.filter((l) => l.sure)].some((n) => n?.rating);
-      return strictest([...nfos, ...like.map((l) => (l.sure || rated ? l : { ...l, rating: null }))]);
+    // own: each file has a rating of its own, so nothing is unrated any more because a match was not sure (soft)
+    const rates = (n) => !!n?.rating && !/^NR\b/.test(n.rating);
+    const limited = (r, nfos, own) => {
+      const like = likeOf(r).map((l) => (own && l.soft && l.rating ? { ...l, rating: l.rating.replace(/^NR \/ /, '') } : l)), rated = [...nfos, ...like.filter((l) => l.sure)].some((n) => n?.rating);
+      return strictest([...nfos, ...like.map((l) => unsure(l, l.sure || rated))]);
     };
     // what TMDB said about a film or show before, and a note to ask when it said nothing yet
     const look = (r, nfo) => {
@@ -1393,7 +1402,7 @@ export class Scanner extends EventEmitter {
       if (r.kind === 'show') {
         const said = [];
         for (const d of r.dirs) said.push(await nfoAt(d, 'tvshow.nfo', 'show')); // one at a time, see #most
-        r.nfo = limited(r, said);
+        r.nfo = limited(r, said, said.length > 0 && said.every(rates));
         r.seasons = new Map();
         look(r, r.nfo);
       } else if (r.kind === 'season') {
@@ -1408,16 +1417,17 @@ export class Scanner extends EventEmitter {
     for (const r of list.slice().reverse()) {
       // leaves first, so that a season can take its first episode's picture
       if (r.kind !== 'movie' && r.kind !== 'episode') continue;
-      const nfos = [];
+      const nfos = [], each = [];
       let tag = null;
       for (const f of r.files) {
+        const n = nfos.length;
         if (r.kind === 'movie') {
           // What a folder says in general is about the film that it is named after, or the only one in it.
           // Another film there may be a part of that one, so it is unrated, and at least as strict.
           const d = titleYear(basename(f.dir));
           const own = f.dir !== f.root && (films.get(f.dir).size === 1 || (nk(d.title) === nk(r.names.title) && (d.year ?? r.names.year) === r.names.year));
           const all = f.dir !== f.root ? await nfoAt(f.dir, 'movie.nfo', 'movie') : null;
-          nfos.push((await nfoAt(f.dir, `${f.base}.nfo`, 'movie')) ?? (own || !all ? all : { rating: all.rating && `NR / ${all.rating}`, labels: all.labels }));
+          nfos.push((await nfoAt(f.dir, `${f.base}.nfo`, 'movie')) ?? (own || !all ? all : { rating: all.rating && nr(all.rating), labels: all.labels }));
           // an episode that stays a film, with an NFO that some program wrote for an episode
           const ep = await nfoAt(f.dir, `${f.base}.nfo`, 'episode');
           if (ep) nfos.push({ rating: ep.rating, labels: ep.labels });
@@ -1429,17 +1439,18 @@ export class Scanner extends EventEmitter {
             // what held for the file as a film holds for it as an episode
             const own = await nfoAt(f.dir, `${f.base}.nfo`, 'movie');
             const all = own || f.dir === f.root ? null : await nfoAt(f.dir, 'movie.nfo', 'movie');
-            nfos.push(own ?? (all && { rating: all.rating && `NR / ${all.rating}`, labels: all.labels }));
+            nfos.push(own ?? (all && { rating: all.rating && nr(all.rating), labels: all.labels }));
           }
           r.art.thumb ??= sidecar(f.dir, [`${f.base}-thumb`, f.base]);
         }
+        each.push(nfos.slice(n).some(rates));
         tag ??= tagsOf(f.info);
         r.duration = Math.max(r.duration ?? 0, Math.round(Number(f.info.duration) || 0));
         r.height = Math.max(r.height ?? 0, Number(f.info.video?.height) || 0);
         r.added = Math.min(r.added, Math.max(0, f.seen ?? f.mtime));
       }
       r.added = since(r.iid, r.added);
-      const nfo = limited(r, nfos);
+      const nfo = limited(r, nfos, each.every(Boolean));
       const f0 = r.files[0];
       const k = r.kind === 'movie' ? 'poster' : 'thumb';
       if (r.kind === 'movie') {

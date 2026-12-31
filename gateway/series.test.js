@@ -762,7 +762,7 @@ test('a new show that is maybe one that the agent has takes no more limits than 
   }
 });
 
-test('a show that is maybe the same makes a rating stricter, but gives none to an episode without one', async (t) => {
+test('a show that is maybe the same makes a rating stricter, and leaves an episode without one unrated', async (t) => {
   const long = { probe: async (p) => ({ container: 'avi', duration: /The/.test(p) ? 180000 : 90000, size: 0, bitrate: 0, video: null, audio: [], subs: [], chapters: [] }) };
   const s = setup(t), scan = async () => { for (let i = 0; i < 2; i++) await s.scan(0, s.scanner(long)); };
   const first = 'Lodgers (2008) - S01E01.mkv', of = (n) => s.items.get(at(s, `The Lodgers (2008) S01E0${n}.avi`)[0]);
@@ -772,7 +772,7 @@ test('a show that is maybe the same makes a rating stricter, but gives none to a
   for (const n of [1, 2]) s.put(`The Lodgers (2008) S01E0${n}.avi`);
   s.put('The Lodgers (2008) S01E02.nfo', '<movie><title>x</title><mpaa>PG</mpaa></movie>');
   const check = (said) => {
-    assert.deepEqual([of(1).rating, of(1).labels], [null, ['adult']], said); // no rating hides more than any
+    assert.deepEqual([of(1).rating, of(1).labels], ['NR / TV-MA', ['adult']], said); // unrated, and no milder
     assert.deepEqual([of(2).rating, of(2).labels], ['TV-MA', ['adult']], said);
   };
   await scan();
@@ -792,7 +792,7 @@ test('a new episode does not take the id and limits of a film that goes in the s
   s.put('Lodgers (2008) - S01E01.mkv');
   await twice(s);
   assert.notEqual(at(s, 'Lodgers (2008) - S01E01.mkv')[0], of);
-  assert.equal(s.ep(1).rating, null);
+  assert.equal(s.ep(1).rating, 'NR / G');
 });
 
 test('an episode that may have been a film that went starts with what hid that film', async (t) => {
@@ -806,12 +806,45 @@ test('an episode that may have been a film that went starts with what hid that f
   s.put(to);
   const check = () => {
     const i = s.items.get(at(s, to)[0]);
-    assert.deepEqual([i.kind, i.rating, i.labels], ['episode', null, ['adult']]); // the G would show it to more people
+    assert.deepEqual([i.kind, i.rating, i.labels], ['episode', 'NR / G', ['adult']]); // a G alone would show it to more people
   };
   await twice(s);
   check();
   await twice(s);
   check();
+});
+
+test('a rating that is not sure stays one when it is carried on, and goes when the file or the owner gives one', async (t) => {
+  const s = setup(t), of = film('lodgers', 2015);
+  let f = 'Lodgers (2015) - S02E04.mkv';
+  const go = (to) => { s.move(f, to); f = to; };
+  const is = async (want, said) => { await twice(s); assert.deepEqual([itemAt(s, f).kind, itemAt(s, f).rating], ['episode', want], said); };
+  s.put('Lodgers (1990).mkv');
+  s.put(f);
+  await twice(s);
+  s.edit(of, { rating: 'PG' });
+  s.remove(f);
+  s.put(f = 'Shows/Lodgers (2015)/Season 2/Lodgers (2015) - S02E04.mkv');
+  await is('NR / PG', 'new');
+  go('Shows/Reeds/Season 1/Reeds - S01E01.mkv');
+  await is('NR / PG', 'another name');
+  go('Shows/Weir/Season 1/Weir - S01E01.mkv');
+  await is('NR / PG', 'a third name');
+  const said = f.replace('.mkv', '.nfo'), rated = (r) => s.put(said, `<episodedetails><title>x</title><mpaa>${r}</mpaa></episodedetails>`);
+  rated('R');
+  await is('R', 'the file says R');
+  rated('G');
+  await is('PG', 'the file says less than what hid it');
+  s.remove(said);
+  await is('NR / PG', 'the file says nothing any more');
+  s.edit(at(s, f)[0], { rating: 'PG-13' });
+  await is('PG-13', 'the owner says it');
+  go('Shows/Barge/Season 1/Barge - S01E01.mkv');
+  await is('PG-13', 'and another name keeps that');
+  s.edit(at(s, f)[0], { rating: 'NR / R' });
+  go('Shows/Lock/Season 1/Lock - S01E01.mkv');
+  s.put(f.replace('.mkv', '.nfo'), NFO('episodedetails', '<title>x</title><mpaa>R</mpaa>'));
+  await is('NR / R', 'an owner who says unrated means it');
 });
 
 test('a new episode starts with what hides the film of its name that is still there', async (t) => {
@@ -823,6 +856,28 @@ test('a new episode starts with what hides the film of its name that is still th
   await twice(s);
   assert.deepEqual(at(s, 'Films/Lodgers (2008).mkv'), [of]);
   assert.deepEqual(s.items.get(at(s, 'Lodgers (2008) - S01E01.mkv')[0]).labels, ['adult']);
+});
+
+test('a hide on a film that became an episode is undone for a new file of it too', async (t) => {
+  for (const which of [0, 1]) {
+    const s = setup(t), W = film('lodgers', 2015), both = ['Lodgers (2015) - S01E02.mkv', 'Lodgers (2015)/Lodgers (2015) S01E02 720p.mkv'];
+    s.put('Lodgers (2001).mkv');
+    s.put(both[0]);
+    await twice(s); // a film, until the second file says that there is a series
+    assert.deepEqual([at(s, both[0]), s.items.get(W).kind], [[W], 'movie']);
+    s.put(both[1]);
+    await twice(s);
+    assert.deepEqual(both.map((f) => itemAt(s, f).kind), ['episode', 'episode']);
+    assert.notEqual(at(s, both[1])[0], W);
+    const id = at(s, both[which])[0], labels = () => both.map((f) => itemAt(s, f).labels);
+    s.edit(id, { labels: ['adult'] });
+    await twice(s);
+    assert.deepEqual(labels(), [['adult'], ['adult']]);
+    s.edit(id, null);
+    await twice(s);
+    await twice(s);
+    assert.deepEqual(labels(), [[], []], both[which]);
+  }
 });
 
 // main: one of two items of an episode, as an older gateway sent them. The other one is hidden by the owner.
@@ -1179,7 +1234,7 @@ test('what an NFO says of one of two items holds for both for as long as it says
   const { s, main, second } = await other(t), nfo = second.replace('.mkv', '.nfo'), now = () => [main, second].map((f) => s.items.get(at(s, f)[0])).map((i) => [i.rating, i.labels]);
   s.put(nfo, '<movie><title>x</title><mpaa>R</mpaa><tag>gore</tag></movie>');
   await twice(s);
-  assert.deepEqual(now(), [[null, ['gore']], ['R', ['gore']]]); // one without a rating is seen by fewer people
+  assert.deepEqual(now(), [['NR / R', ['gore']], ['R', ['gore']]]); // one without a rating stays unrated
   s.remove(nfo);
   await twice(s);
   assert.deepEqual(now(), [[null, []], [null, []]]);
@@ -1632,7 +1687,7 @@ test('an id of an older gateway goes to no other title, since the owner may have
     const [ep] = at(s, file), season = s.items.get(ep).parent, show = s.items.get(season).parent;
     for (const i of [ep, season, show]) {
       assert.ok(!was.includes(i), `${kind}: ${s.items.get(i).kind} has the id of another title`);
-      assert.equal(s.items.get(i).rating, null, `${kind}: ${s.items.get(i).kind}`);
+      assert.equal(s.items.get(i).rating, kind === 'show' ? 'NR / G' : null, `${kind}: ${s.items.get(i).kind}`);
     }
   }
 });
@@ -1834,7 +1889,7 @@ test('a new item takes a rating only when each of its files had one', async (t) 
     s.put(b2); // nobody said anything of this one
     await twice(s);
     assert.equal(at(s, b)[0], at(s, b2)[0]);
-    assert.equal(itemAt(s, b).rating, null, `later ${later}`);
+    assert.equal(itemAt(s, b).rating, 'NR / G', `later ${later}`);
   }
 });
 

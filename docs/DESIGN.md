@@ -130,7 +130,7 @@ All of this lives in one pure library, `lib/kinora-policy.hoon`. Its main arm ta
 | Managed profile | a paired device, plus an optional PIN | libraries, rating limit, labels, unrated items, downloads |
 | Friend ship | `src.bowl` | libraries or single items, rating limit, labels, unrated items, quality limit, stream count, downloads, expiry |
 
-- **Ratings.** US film, US TV and common European ratings map to a minimum age. An unknown rating counts as unrated. An item marked not rated under a rated show is held to both: unrated must be allowed, and the show's rating still applies.
+- **Ratings.** US film, US TV and common European ratings map to a minimum age. An unknown rating counts as unrated. An item marked not rated under a rated show is held to both: unrated must be allowed, and the show's rating still applies. "NR / PG" on one item says the same of itself: the scanner found that it is maybe a title that had PG, so it is hidden where unrated titles are, and from everyone too young for PG. It goes when the file or the owner gives a rating.
 - **Unrated items are hidden** from every restricted profile and share unless the owner allows them.
 - **Labels** can allow or block, and block wins.
 - **The owner can override** an item's rating.
