@@ -2,6 +2,7 @@ import './libview.css'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Card, fmtRun, seed } from './api'
 import { go, href } from './route'
+import { load, save } from './store'
 import { Icon, Menu } from './ui'
 
 // How a library is shown: posters of three sizes, or a list. The choice is kept on this device.
@@ -11,15 +12,14 @@ const KEY = 'kinora.view'
 const VIEWS: { value: View; label: string }[] = [
   { value: 'small', label: 'Small posters' }, { value: 'medium', label: 'Medium posters' }, { value: 'large', label: 'Large posters' }, { value: 'list', label: 'List' },
 ]
-// a browser may refuse its storage: then the choice lasts until the page is closed
-const read = (): View => { try { return VIEWS.find(v => v.value === localStorage.getItem(KEY))?.value ?? 'small' } catch { return 'small' } }
+const read = (): View => VIEWS.find(v => v.value === load(KEY))?.value ?? 'small'
 // every grid follows it, so search and the playlists match the library
 const apply = (v: View) => { document.documentElement.dataset.view = v }
 apply(read())
 
 export function useView() {
   const [view, set] = useState(read)
-  return [view, (v: View) => { try { localStorage.setItem(KEY, v) } catch {} apply(v); set(v) }] as const
+  return [view, (v: View) => { save(KEY, v); apply(v); set(v) }] as const
 }
 // Tells the grid how high the title and the tools are, since CSS cannot know whether they wrapped.
 export function useBarHeight() {
