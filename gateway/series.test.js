@@ -38,7 +38,7 @@ function setup(t) {
     remove: (rel) => rmSync(join(dir, rel)),
     lock: (rel, mode) => chmodSync(join(dir, rel), mode),
     scanner: (over) => new Scanner({
-      ...over, db, soon: 20, keyframes: async () => [0],
+      db, soon: 20, ...over, keyframes: async () => [0],
       probe: async () => ({ container: 'avi', duration: 90000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 640, height: 480 }, audio: [], subs: [], chapters: [] }),
       have: () => (s.up && s.blink-- !== 1 ? (iid) => items.get(iid) ?? null : null),
       push: async (a) => {
@@ -463,7 +463,7 @@ test('without the agent nothing of a series is sent, and the films beside it are
   s.up = true;
   s.blink = 2;
   const n = s.pushes.length;
-  await s.scan();
+  await s.scan(0, s.scanner({ soon: 60_000 })); // not made anew before the look at it
   assert.equal(s.pushes.length, n);
   await s.scan();
   assert.deepEqual(s.of('show').map((i) => i.labels), [[]]);
@@ -746,6 +746,78 @@ test('the limits of a film that went hold for what was a copy of it, and the own
   s.put('B/Lodgers (2008).mkv');
   await twice(s);
   assert.deepEqual([said(2), said(3)], Array(2).fill([null, ['a']]));
+});
+
+test('a film never comes in with the edits of an episode that had its id, at once or much later', async (t) => {
+  const child = { age: 13, unrated: false }, noGore = { block: ['gore'] };
+  // the second one is a copy with another name, which goes by the key of its film
+  for (const second of [false, true]) for (const when of ['at once', 'later', 'half a year later']) {
+    const s = setup(t), year = second ? 2012 : 2008, id = film('lodgers', year), said = `${second} ${when}`, new_ = `B/Lodgers (${year}).mkv`;
+    const [one, ep] = second ? ['Lodgers/Lodgers (2008) - S01E01.mkv', 'Lodgers/Lodgers (2012) - S01E01.mkv'] : [null, lodger(1)];
+    s.sent(...(second ? [film('lodgers', 2008), id] : [id]));
+    s.put('Other (2001).mkv'); // an empty library is not scanned
+    if (one) s.put(one);
+    s.put(ep);
+    await twice(s);
+    assert.deepEqual([at(s, ep), s.items.get(id).kind], [[id], 'episode'], said);
+    assert.equal(s.db.prepare('SELECT key FROM pushed WHERE iid = ?').get(id).key[0], second ? 'm' : 'e', said);
+    s.edit(id, { rating: 'PG', labels: [] }); // the owner opens the episode
+    await twice(s);
+    const add = () => (s.put(new_), s.put(new_.replace('mkv', 'nfo'), NFO('movie', '<title>x</title><mpaa>R</mpaa><tag>gore</tag>')));
+    s.remove(ep);
+    if (when === 'at once') add();
+    await twice(s);
+    if (when === 'half a year later') s.db.prepare('UPDATE added SET gone = 1 WHERE gone > 0').run();
+    if (when !== 'at once') await twice(s);
+    if (when !== 'at once') add();
+    await twice(s);
+    const m = s.of('movie').find((i) => i.year !== 2001);
+    assert.ok(m, said);
+    assert.notEqual(m.id, id, said);
+    assert.deepEqual([m.rating, m.labels, sees(s, child).has(m.id), sees(s, noGore).has(m.id)], ['R', ['gore'], false, false], said);
+    // it is a film like any other from then on, also when it was away
+    s.edit(m.id, { labels: ['gore', 'a'] });
+    s.remove(new_);
+    await twice(s);
+    add();
+    await twice(s);
+    assert.deepEqual(at(s, new_), [m.id], said);
+    // and an episode that comes back has its id and edits again
+    s.put(ep);
+    await twice(s);
+    assert.deepEqual([at(s, new_), at(s, ep), sees(s, noGore).has(m.id)], [[m.id], [second ? film('lodgers', 2008) : id], false], said);
+  }
+});
+
+test('a film that one of a year later would share an item with does not get the id of an episode either', async (t) => {
+  const s = setup(t), id = film('lodgers', 2009);
+  s.sent(id);
+  s.put('Lodgers (2009) - S01E01.mkv');
+  s.put('Other (2001).mkv');
+  await twice(s);
+  assert.equal(s.items.get(id).kind, 'episode');
+  s.edit(id, { rating: 'PG' });
+  s.remove('Lodgers (2009) - S01E01.mkv');
+  await twice(s);
+  for (const y of [2008, 2009]) s.put(`B/Lodgers (${y})/Lodgers (${y}).mkv`); // one film, with the later year as its older key
+  await twice(s);
+  const got = s.of('movie').filter((i) => i.year !== 2001);
+  assert.ok(got.length && got.every((i) => i.id !== id && i.rating === null), JSON.stringify(got));
+});
+
+test('an episode that was away has the limits again that the owner put on it', async (t) => {
+  const s = setup(t), id = film('lodgers', 2008);
+  s.sent(id);
+  for (const n of [1, 2]) s.put(lodger(n));
+  await twice(s);
+  s.edit(id, { rating: 'R', labels: ['adult'] });
+  s.edit(at(s, lodger(2))[0], { labels: [] });
+  s.remove(lodger(1));
+  await twice(s);
+  s.put(lodger(1));
+  await twice(s);
+  assert.deepEqual(at(s, lodger(1)), [id]);
+  assert.ok(!sees(s, { block: ['adult'] }).has(id));
 });
 
 test('an episode that stays a film has the rating and labels of its own NFO, and of no other', async (t) => {

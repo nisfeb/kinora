@@ -63,29 +63,38 @@ const holder = (lid, known) => {
   const held = new Map([...known].filter(([, key]) => key != null).map(([id, key]) => [key, id]));
   return { held, idOf: (k) => held.get(k) ?? makeId(lid, k) };
 };
-function idsOf(lid, known, lists) {
+// bar: tells that an item may not have an id, though its key gives it (see barOf).
+function idsOf(lid, known, lists, bar = () => false) {
   const older = new Map();
   for (const [key, ...old] of lists) {
     const o = older.get(key) ?? older.set(key, new Set()).get(key);
     for (const k of old) o.add(k);
   }
   const { held, idOf } = holder(lid, known);
-  const ids = new Map([...older.keys()].filter((k) => held.has(k)).map((k) => [k, held.get(k)]));
+  const ids = new Map([...older.keys()].filter((k) => held.has(k) && !bar(k, held.get(k))).map((k) => [k, held.get(k)]));
   const taken = new Set(ids.values());
   for (const k of older.keys()) {
     if (ids.has(k)) continue;
-    const id = makeId(lid, k);
-    ids.set(k, taken.has(id) ? makeId(lid, `${k}\0again`) : id); // another item was sent with this id
-    taken.add(ids.get(k));
+    let id = makeId(lid, k);
+    for (let x = k; taken.has(id) || bar(k, id);) id = makeId(lid, (x += '\0again')); // another item was sent with this id
+    ids.set(k, id);
+    taken.add(id);
   }
   for (const [key, id] of ids) {
     if (known.has(id)) continue;
-    const o = [...older.get(key)].map(idOf).find((x) => known.has(x) && !taken.has(x));
+    const o = [...older.get(key)].map(idOf).find((x) => known.has(x) && !taken.has(x) && !bar(key, x));
     if (!o) continue;
     taken.add(o);
     ids.set(key, o);
   }
   return ids;
+}
+
+// The agent keeps the owner's edits of an item that went. An episode that had the id of a film may have been opened to
+// more people, so no film gets that id later. eps: such ids, with their keys. films: the files that are films.
+function barOf(eps, films) {
+  const keys = new Set(films.map((f) => f.p.keys[0]));
+  return (key, id) => id in eps && keys.has(key);
 }
 
 // The keys of the show, the season and the episodes of a file. names: what the show is called, and was before.
@@ -763,7 +772,7 @@ export class Scanner extends EventEmitter {
       down ||= get === null;
       return (get && get(iid)) || null;
     };
-    const { items, art, links, wants, likes = {}, ids: byKey } = await this.#build(lid, lib.kind, roots, rows, dirs, since, known, now);
+    const { items, art, links, wants, likes = {}, eps = {}, ids: byKey } = await this.#build(lid, lib.kind, roots, rows, dirs, since, known, now);
     const keys = new Map([...byKey].map(([key, id]) => [id, key]));
     this.#still(lid);
     // What lies in a folder that could not be read stays as it was, and so do its season and
@@ -802,7 +811,11 @@ export class Scanner extends EventEmitter {
       const ids = new Set(items.map((i) => i.id));
       // kept as long as the date is, since the item may come back
       const lim = Object.entries(likes).filter(([iid, l]) => l.length && (ids.has(iid) || dates.has(iid)));
-      if (lib.kind === 'movie') db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`like.${lid}`, JSON.stringify(Object.fromEntries(lim)));
+      if (lib.kind === 'movie') {
+        const put = (k, v) => db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`${k}.${lid}`, JSON.stringify(v));
+        put('like', Object.fromEntries(lim));
+        put('was', eps);
+      }
       const went = db.prepare('UPDATE added SET gone = ? WHERE iid = ? AND gone IS NULL');
       for (const iid of prev.keys()) if (!ids.has(iid)) went.run(Date.now(), iid);
     });
@@ -888,14 +901,18 @@ export class Scanner extends EventEmitter {
       if (kind === 'movie') p.keys = [p, p.own].flatMap((x) => [nk, nkOld].map((q) => `m|${q(x.title)}|${x.year ?? ''}`));
       else Object.assign(p, episodeKeys(p, f.base, [{ show: p.show, year: one?.plain ? null : p.year }, ...(one ? [{ show: one.title, year: one.year }] : []), p.own, ...(p.wasShow ? [p.wasShow] : [])]));
     }
+    let ever = known, bar, eps = {};
     if (kind === 'movie') {
       for (const f of named) add(films, f.dir, f.p.keys[0]);
       const had = new Map();
       for (const l of this.#db.prepare('SELECT file, iid FROM file_items JOIN files ON id = file WHERE lid = ?').all(lid)) (had.get(l.file) ?? had.set(l.file, []).get(l.file)).push(l.iid);
-      seriesKeys(lid, known, named, had);
+      eps = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`was.${lid}`)?.value ?? '{}');
+      ever = new Map([...Object.entries(eps), ...known]); // an episode that comes back has its id again, and the limits on it
+      seriesKeys(lid, ever, named, had);
+      bar = barOf(eps, named.filter((f) => f.p.type === 'movie'));
     }
     for (const { p } of named) lists.push(p.keys, ...(p.type === 'movie' ? [] : [p.seasonKeys, ...p.epKeys]));
-    const ids = idsOf(lid, known, lists);
+    const ids = idsOf(lid, ever, lists, bar);
     for (const f of named) {
       const p = f.p;
       let leafs;
@@ -915,6 +932,8 @@ export class Scanner extends EventEmitter {
         links.push([f.id, l.iid]);
       }
     }
+    // the id that an episode has by its own key is never asked for by a film
+    if (kind === 'movie') for (const [k, id] of ids) if (recs.get(id).kind === 'episode' && !(k.startsWith('e|') && makeId(lid, k) === id)) eps[id] = k;
 
     const beside = (r, names) => [...r.dirs].reduce((got, d) => got ?? side(dirs, d, names), null);
     const sidecar = (dir, names) => side(dirs, dir, names);
@@ -1036,7 +1055,7 @@ export class Scanner extends EventEmitter {
         items.push(finish(r));
       } else items.push(finish(r, ...r.meta));
     }
-    return { items, art, links, wants, likes, ids };
+    return { items, art, links, wants, likes, eps, ids };
   }
 }
 

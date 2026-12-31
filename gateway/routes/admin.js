@@ -196,6 +196,7 @@ export function admin(ctx) {
       q('DELETE FROM added WHERE lid = ?');
       q("DELETE FROM settings WHERE key = 'first.' || ?");
       q("DELETE FROM settings WHERE key = 'like.' || ?");
+      q("DELETE FROM settings WHERE key = 'was.' || ?");
       q('DELETE FROM paths WHERE lid = ?');
       q('DELETE FROM libraries WHERE lid = ?');
     });
