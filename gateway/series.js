@@ -9,7 +9,7 @@ const SXE = /(?<![a-z0-9])s\d{1,2}[ ._-]?e\d{1,3}(?!\d)/i;
 const same = (a, b) => a.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '') === b.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '');
 
 // files: [{ path, root, dir, p }], p being the film that parseName made of it. Gives a map from the file to what
-// parseName would give for an episode. sent(e): whether the agent was sent an episode with the id of this one.
+// parseName would give for an episode. sent(e, f): whether the agent was sent an episode with the id of this one.
 // The file names the show, since a folder above may hold films too ("Complete Collection").
 export function episodesIn(files, sent) {
   const out = new Map(), sets = new Map();
@@ -35,7 +35,7 @@ export function episodesIn(files, sent) {
   // One that was sent as an episode stays one, or it would lose its id when the others are away for a while.
   // ponytail: two such files with numbers of their own still make a show, as a series may have a film of its name.
   const lone = new Set([...sets.values()].filter((set) => new Set(set.map((e) => `${e.season} ${e.eps}`)).size === 1).flat());
-  for (const [f, e] of out) if (lone.has(e) && !sent(e) && files.some((o) => o.dir === f.dir && !SXE.test(o.path.slice(o.dir.length)) && same(o.p.title, e.show))) out.delete(f);
+  for (const [f, e] of out) if (lone.has(e) && !sent(e, f) && files.some((o) => o.dir === f.dir && !SXE.test(o.path.slice(o.dir.length)) && same(o.p.title, e.show))) out.delete(f);
   return out;
 }
 

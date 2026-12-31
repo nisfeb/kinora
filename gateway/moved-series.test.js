@@ -1,0 +1,146 @@
+// A move copies what the owner did from one id to another. It must never undo what series.js protects: an episode that
+// is hidden stays hidden, a film does not get the id of an episode, and a show that is split keeps its limits.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { Scanner } from './scan.js';
+import { testDb } from './testdb.js';
+
+function setup(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'kmovs-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const db = testDb();
+  db.prepare('INSERT INTO libraries VALUES (?, ?, ?)').run('l', 'Films', 'movie');
+  db.prepare('INSERT INTO paths VALUES (?, ?)').run('l', dir);
+  const raw = new Map(), edits = new Map(), moves = [];
+  let n = 0;
+  const eff = (iid) => (raw.has(iid) ? { ...raw.get(iid), ...edits.get(iid) } : null);
+  const s = {
+    db, dir, raw, edits, moves,
+    // each file has a size and a time of its own, as real files have
+    put(rel) {
+      mkdirSync(dirname(join(dir, rel)), { recursive: true });
+      writeFileSync(join(dir, rel), 'x'.repeat(++n));
+      utimesSync(join(dir, rel), 1e9 + n, 1e9 + n);
+    },
+    move: (a, b) => (mkdirSync(dirname(join(dir, b)), { recursive: true }), renameSync(join(dir, a), join(dir, b))),
+    eff,
+    of: (kind) => [...raw.keys()].map(eff).filter((i) => i.kind === kind),
+    hide: (iid) => edits.set(iid, { labels: ['adult'] }),
+    // the items that a file belongs to
+    at: (rel) => db.prepare("SELECT iid FROM file_items JOIN files ON id = file WHERE path = ? ORDER BY iid").all(join(dir, rel)).map((r) => r.iid),
+    // the file is shown to someone who may not see 'adult'
+    shown: (rel) => s.at(rel).filter((i) => !eff(i)?.labels?.includes('adult')),
+    scanner: new Scanner({
+      db, soon: 20, keyframes: async () => [0],
+      probe: async () => ({ container: 'mkv', duration: 90000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 640, height: 480 }, audio: [], subs: [], chapters: [] }),
+      have: () => (iid) => eff(iid),
+      push: async (a) => {
+        if (s.down?.(a)) throw new Error('the ship does not answer');
+        if (a.moved) {
+          moves.push(a.moved);
+          // the agent: the edit goes to the new id once, and only when that has none
+          if (!raw.has(a.moved.to) && edits.has(a.moved.from) && !edits.has(a.moved.to)) edits.set(a.moved.to, edits.get(a.moved.from));
+          return;
+        }
+        a.set?.forEach((i) => raw.set(i.id, i));
+        a.del?.forEach((i) => raw.delete(i));
+      },
+    }),
+    scan: async () => { const st = await s.scanner.scan('l'); assert.deepEqual(st.errors, []); },
+  };
+  t.after(() => s.scanner.stop());
+  return s;
+}
+const twice = async (s) => { await s.scan(); await s.scan(); };
+const ep = (show, n, more = '') => `${show}/${show} - S01E0${n}${more}.mkv`;
+
+test('an episode renamed while its show is renamed with it is still hidden, and the history follows it', async (t) => {
+  const s = setup(t);
+  s.put('Other (2001).mkv');
+  for (const n of [1, 2, 3]) s.put(ep('Lodgers (2008)', n));
+  await twice(s);
+  const hidden = s.at(ep('Lodgers (2008)', 2))[0];
+  assert.equal(s.eff(hidden).kind, 'episode');
+  s.hide(hidden);
+  s.moves.length = 0;
+  for (const n of [1, 2, 3]) s.move(ep('Lodgers (2008)', n), ep('Lodger Tales (2008)', n, n === 2 ? ' - The Cellar' : ''));
+  await twice(s);
+  const now = ep('Lodger Tales (2008)', 2, ' - The Cellar');
+  assert.deepEqual(s.shown(now), [], 'the hidden episode is shown to someone who may not see it');
+  assert.ok(s.at(now).length > 0 && s.at(now).every((i) => s.eff(i).kind === 'episode'));
+  // the other two are as they were: shown
+  assert.equal(s.shown(ep('Lodger Tales (2008)', 1)).length, 1);
+  // a move goes only from an id that is gone to a new one of the same kind
+  for (const m of s.moves) assert.ok(!s.raw.has(m.from) && s.eff(m.to).kind === 'episode', JSON.stringify(m));
+});
+
+test('a renamed hidden episode, and a renamed hidden film, stay hidden and keep their one item', async (t) => {
+  const s = setup(t);
+  s.put('Harbor Lights (2001).mkv');
+  for (const n of [1, 2]) s.put(ep('Lodgers (2008)', n));
+  await twice(s);
+  const e = s.at(ep('Lodgers (2008)', 2))[0], f = s.at('Harbor Lights (2001).mkv')[0];
+  s.hide(e);
+  s.hide(f);
+  s.moves.length = 0;
+  s.move(ep('Lodgers (2008)', 2), ep('Lodgers (2008)', 2, ' - The Cellar'));
+  s.move('Harbor Lights (2001).mkv', 'Harbor Redux (2002).mkv');
+  await twice(s);
+  assert.deepEqual(s.shown(ep('Lodgers (2008)', 2, ' - The Cellar')), []);
+  assert.deepEqual(s.shown('Harbor Redux (2002).mkv'), []);
+  assert.deepEqual(s.moves.map((m) => m.from), [f], 'the film moved, and the episode kept its id');
+  assert.equal(s.of('episode').filter((i) => i.index === 2).length, 1);
+});
+
+test('a film renamed in the scan that turns its old neighbours into episodes is not told as a move onto the id of an episode', async (t) => {
+  const s = setup(t);
+  s.put('Lodgers (2008).mkv');
+  s.put('Other (2001).mkv');
+  await twice(s);
+  const f = s.at('Lodgers (2008).mkv')[0];
+  s.hide(f);
+  s.moves.length = 0;
+  s.move('Lodgers (2008).mkv', 'Lodgers Redux (2009).mkv');
+  for (const n of [1, 2]) s.put(`Lodgers (2008) - S01E0${n}.mkv`); // the name of the film is now that of a show
+  await twice(s);
+  const all = (rel) => s.at(rel);
+  // whatever has the old id is an episode and keeps the limits, and no film has it
+  assert.ok(s.of('movie').every((i) => i.id !== f));
+  for (const n of [1, 2]) assert.ok(all(`Lodgers (2008) - S01E0${n}.mkv`).length > 0);
+  for (const i of s.of('episode').filter((i) => i.id === f)) assert.ok(i.labels.includes('adult'));
+  // a move onto an episode, or from an id that is still sent, is never told
+  for (const m of s.moves) assert.ok(!s.raw.has(m.from) && s.eff(m.to).kind === 'movie', JSON.stringify(m));
+  // the renamed film is one film item, and is not an episode
+  assert.deepEqual(all('Lodgers Redux (2009).mkv').map((i) => s.eff(i).kind), ['movie']);
+});
+
+test('a ship that is down or loses an answer after the move, and a restart of the scanner, give the film its history once', async (t) => {
+  for (const where of ['moved', 'set']) {
+    const s = setup(t);
+    s.put('Harbor Lights (2001).mkv');
+    s.put('Other (2001).mkv');
+    await twice(s);
+    const f = s.at('Harbor Lights (2001).mkv')[0];
+    s.hide(f);
+    s.move('Harbor Lights (2001).mkv', 'Harbor Redux (2002).mkv');
+    // the poke that is lost: the agent took it, and the answer did not come
+    let lost = 1;
+    s.down = (a) => {
+      if (lost <= 0 || !(where === 'moved' ? a.moved : a.set?.length)) return false;
+      lost--;
+      if (a.moved) { if (!s.edits.has(a.moved.to)) s.edits.set(a.moved.to, s.edits.get(a.moved.from)); } else a.set.forEach((i) => s.raw.set(i.id, i));
+      return true;
+    };
+    await s.scanner.scan('l'); // the answer is lost: this scan has an error
+    // the scanner is made again
+    const fresh = new Scanner({ db: s.db, keyframes: async () => [0], probe: async () => ({ container: 'mkv', duration: 90000, size: 0, bitrate: 0, video: { index: 0, codec: 'h264', width: 640, height: 480 }, audio: [], subs: [], chapters: [] }), have: () => (iid) => s.eff(iid), push: async (a) => { if (a.moved) s.moves.push(a.moved); a.set?.forEach((i) => s.raw.set(i.id, i)); a.del?.forEach((i) => s.raw.delete(i)); } });
+    t.after(() => fresh.stop());
+    for (let i = 0; i < 2; i++) assert.deepEqual((await fresh.scan('l')).errors, []);
+    assert.deepEqual(s.shown('Harbor Redux (2002).mkv'), [], where);
+    assert.ok(s.moves.length <= 2, where + ' ' + s.moves.length);
+    assert.equal(s.of('movie').length, 2, where);
+  }
+});
