@@ -332,6 +332,37 @@ test('when all that is selected has gone, the bar says so and the focus stays in
   await expect(btn(page, /^Select all/)).toBeFocused()
 })
 
+test('the bar of a phone has room for five buttons in one row, and a long failure leaves the titles in sight', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone')
+  await owner(page)
+  await big(page, () => 1234)
+  await page.route('**/api/folders/*/items', r => r.fulfill({ status: 409, json: { error: 'refused', message: 'The ship refused this change. '.repeat(20) } }))
+  await page.goto(LIB)
+  await expect(cards(page).first()).toBeVisible()
+  await select(page)
+  await cards(page).nth(0).click()
+  await btn(page, 'Add to folder').click()
+  await page.getByRole('dialog').getByRole('textbox').fill('New'); await btn(page, 'Make it and add').click()
+  await expect(page.locator('.selnotes p')).toHaveCount(1)
+  await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
+  // "Tag" comes before "Done"
+  await page.evaluate(() => { const l = document.querySelectorAll('.selacts .btn'), t = l[1].cloneNode() as HTMLElement; t.textContent = 'Tag'; l[l.length - 1].before(t) })
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 })
+    const b = await page.locator('.selacts .btn').evaluateAll(l => l.map(e => { const r = e.getBoundingClientRect(); return { y: r.y, h: r.height, w: r.width, fits: e.scrollWidth <= e.clientWidth && r.left >= 0 && r.right <= innerWidth } }))
+    expect(b).toHaveLength(5)
+    expect(new Set(b.map(x => Math.round(x.y))).size).toBe(1)
+    for (const x of b) { expect(x.h).toBeGreaterThanOrEqual(44); expect(x.w).toBeGreaterThanOrEqual(44); expect(x.fits).toBe(true) }
+    expect((await page.locator('.selbar').boundingBox())!.height).toBeLessThan(844 * .26)
+    await page.locator('.selnotes').evaluate(e => e.scrollTo(0, e.scrollHeight / 2))
+    await expect(btn(page, 'Hide this')).toBeInViewport({ ratio: 1 })
+    await page.locator('.selnotes').evaluate(e => e.scrollTo(0, 0))
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForTimeout(3500) // the toast goes
+  await page.screenshot({ path: 'shots/select-phone-five.png' })
+})
+
 test('a late look into the folder does not touch what was picked after a clear', async ({ page }) => {
   await owner(page); await page.goto(LIB)
   await expect(cards(page).first()).toBeVisible()
