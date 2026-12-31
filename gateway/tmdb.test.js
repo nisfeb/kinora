@@ -67,10 +67,11 @@ async function setup(t, { key = KEY, on = true, kind = 'movie' } = {}) {
   s.tmdb = new Tmdb({ db, key, api: `${base}/3`, img: `${base}/t/p`, now: () => s.time });
   s.art = new Art({ db, dataDir: join(dir, 'data'), tmdb: s.tmdb });
   s.pushes = [];
+  s.get_ = (i) => (s.items.has(i) ? { ...s.items.get(i), ...s.edits.get(i) } : null);
   s.edits = new Map(); // what the owner did, by id: an edit, a tag, a picture
   s.info = { container: 'matroska', duration: 90000, video: { height: 1080 }, audio: [], subs: [], chapters: [] };
   s.scanner = new Scanner({
-    db, tmdb: s.tmdb, keyframes: async () => null, probe: async (p) => {
+    db, tmdb: s.tmdb, have: () => s.get_, keyframes: async () => null, probe: async (p) => {
       if (s.badProbe?.(p)) throw new Error('unreadable');
       return s.infoOf?.(p) ?? s.info;
     },
@@ -457,7 +458,7 @@ test('a move that the ship refused is told again at the next scan, also by a new
   assert.match(st.errors.join(), /push: nack/);
   assert.equal(s.pushes.some((p) => p.set?.length), false, 'the new item waits for it');
   assert.ok(left(s), 'it is kept');
-  const fresh = new Scanner({ db: s.db, tmdb: s.tmdb, keyframes: async () => null, probe: async () => s.info, push: s.scanner.constructor && (async (a) => { s.pushes.push(a); a.set?.forEach((i) => s.items.set(i.id, i)); a.del?.forEach((i) => s.items.delete(i)); }) });
+  const fresh = new Scanner({ db: s.db, tmdb: s.tmdb, have: () => s.get_, keyframes: async () => null, probe: async () => s.info, push: s.scanner.constructor && (async (a) => { s.pushes.push(a); a.set?.forEach((i) => s.items.set(i.id, i)); a.del?.forEach((i) => s.items.delete(i)); }) });
   await fresh.scan('l'); // as after a restart
   await fresh.stop();
   const to = s.get('movie').id;
