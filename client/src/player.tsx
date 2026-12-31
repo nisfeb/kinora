@@ -140,7 +140,8 @@ export function Player({ ref0, q }: { ref0: string; q: URLSearchParams }) {
         const h = new Hls(hlsConfig(start))
         mm.hls = h
         let net = 0, media = 0
-        h.on(Hls.Events.FRAG_LOADED, () => { net = media = 0 })
+        h.on(Hls.Events.FRAG_LOADED, () => { net = 0 })
+        h.on(Hls.Events.FRAG_BUFFERED, () => { media = 0 })
         h.on(Hls.Events.ERROR, (_e: unknown, d: any) => {
           if (gen !== mm.gen) return
           const code = d.response?.code

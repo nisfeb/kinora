@@ -132,6 +132,22 @@ test('three network drops that each recovered do not end the film', async ({ pag
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
 })
 
+test('a stream that always fails to decode ends in a dialog', async ({ page }) => {
+  await page.route('**/assets/hls.light-*.js', r => r.fulfill({ contentType: 'text/javascript', body: `export default class H {
+    static isSupported() { return true }
+    static Events = { ERROR: 'e', FRAG_LOADED: 'f', FRAG_BUFFERED: 'b' }
+    static ErrorTypes = { NETWORK_ERROR: 'n', MEDIA_ERROR: 'm' }
+    constructor() { this.h = {}; this.rec = 0; window.__hls = this }
+    on(e, f) { this.h[e] = f } loadSource() {} attachMedia() {} startLoad() {} destroy() {}
+    recoverMediaError() { this.rec++ }
+  }` }))
+  await page.goto(play('~fed:vesper', '?at=0'))
+  await page.waitForFunction(() => (window as any).__hls)
+  for (let i = 0; i < 6; i++) await page.evaluate(() => { const h = (window as any).__hls; h.h.f(); h.h.e(null, { type: 'm', fatal: true }) })
+  expect(await page.evaluate(() => (window as any).__hls.rec)).toBe(2)
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+})
+
 test('Escape leaves from the Resume dialog, the error dialog and the controls', async ({ page }) => {
   await page.goto('/#/')
   await page.goto(play('~fed:lantern'))
