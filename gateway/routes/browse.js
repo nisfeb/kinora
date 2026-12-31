@@ -97,6 +97,22 @@ function upNext(list, watch) {
 
 const cores = new WeakMap();
 
+// Who is in which title. It takes a while with many titles, so it is built when a search or a person asks, in small turns, and once for each index.
+// A season has none, and a track's artist is no person.
+const peopleOf = (x) => x.pp ??= (async () => {
+  const people = new Map();
+  let t = performance.now();
+  for (const n of x.byRef.values()) {
+    if (n.kind === 'season' || n.kind === 'track') continue;
+    for (const p of (n.it.people ?? []).slice(0, 100)) {
+      const k = norm(p.name);
+      if (k) (people.get(k) ?? people.set(k, { k, name: p.name, w: words(p.name).slice(0, 20), ns: [] }).get(k)).ns.push(n);
+    }
+    if (performance.now() - t > 10) { await new Promise((r) => setImmediate(r)); t = performance.now(); }
+  }
+  return people;
+})();
+
 // The index and the card builder, shared with the admin preview.
 export function core(ctx) {
   if (cores.has(ctx)) return cores.get(ctx);
@@ -117,14 +133,9 @@ export function core(ctx) {
       // a friend may send any number of words, and every search goes through them
       n.wo = [...n.w, ...[...(it.genres ?? []), ...(it.collections ?? [])].slice(0, 100).flatMap(words)].slice(0, 100);
     }
-    const kids = new Map(), eps = new Map(), people = new Map();
+    const kids = new Map(), eps = new Map();
     for (const n of byRef.values()) if (n.parent) push(kids, n.parent, n);
     for (const n of byRef.values()) {
-      if (n.kind === 'season' || n.kind === 'track') continue; // a track's artist is no person
-      for (const p of (n.it.people ?? []).slice(0, 100)) {
-        const k = norm(p.name);
-        if (k) (people.get(k) ?? people.set(k, { name: p.name, w: words(p.name).slice(0, 20), ns: [] }).get(k)).ns.push(n);
-      }
       if (n.kind !== 'episode') continue;
       let root = n, hops = 0, season = 0;
       while (root.parent && byRef.has(root.parent) && hops++ < 4) {
@@ -137,8 +148,9 @@ export function core(ctx) {
       push(eps, root.ref, n);
     }
     for (const l of eps.values()) l.sort((a, b) => specials(a.season) - specials(b.season) || a.season - b.season || byIndex(a, b));
-    return { byRef, kids, eps, people };
+    return { byRef, kids, eps };
   }
+
 
   function card(x, n, st, vis) {
     const it = n.it;
@@ -391,8 +403,8 @@ export function browse(ctx) {
       for (const f of await ctx.mirror.folders(who.pid)) for (const r of f.refs) push(inFolder, r, f.fid);
       const mine = inFolder.get(ref) ?? [];
       // who is in both: counted from the people of this title, not by walking the names of all the others
-      const together = new Map();
-      for (const k of new Set((n.it.people ?? []).map((p) => norm(p.name)))) for (const o of x.people.get(k)?.ns ?? []) together.set(o, (together.get(o) ?? 0) + 1);
+      const together = new Map(), pp = await peopleOf(x);
+      for (const k of new Set((n.it.people ?? []).map((p) => norm(p.name)))) for (const o of pp.get(k)?.ns ?? []) together.set(o, (together.get(o) ?? 0) + 1);
       const scored = [];
       for (const o of x.byRef.values()) {
         if (o === n || o.kind !== n.kind || !vis.has(o.ref)) continue;
@@ -449,7 +461,7 @@ export function browse(ctx) {
     const rank = { artist: 0, album: 1, track: 2 };
     hits.sort((a, b) => a[0] - b[0] || (rank[a[1].kind] ?? 0) - (rank[b[1].kind] ?? 0) || cmpTitle(a[1], b[1]));
     const names = [];
-    for (const p of x.people.values()) {
+    for (const p of (await peopleOf(x)).values()) {
       const s = allTok(p.w, toks);
       if (s < Infinity) names.push([s, p]);
     }
@@ -457,7 +469,8 @@ export function browse(ctx) {
     const people = [];
     for (const [, p] of names) {
       const ns = p.ns.filter((n) => vis.has(n.ref));
-      if (ns.length) people.push({ name: p.name, items: ns.sort(cmpTitle).slice(0, 20).map(c) });
+      // the first spelling that was seen may be of a title that is hidden: say it as a visible title does
+      if (ns.length) people.push({ name: ns[0].it.people?.find((q) => norm(q.name) === p.k)?.name ?? p.name, items: ns.sort(cmpTitle).slice(0, 20).map(c) });
       if (people.length === 10) break;
     }
     return { items: hits.slice(0, 40).map((h) => c(h[1])), people };
@@ -466,7 +479,7 @@ export function browse(ctx) {
   const person = async ({ who, query }) => {
     const name = String(qs(query).name ?? '').slice(0, 200);
     const { x, vis, card: c } = await scope(who);
-    const ns = (x.people.get(norm(name))?.ns ?? []).filter((n) => vis.has(n.ref));
+    const ns = ((await peopleOf(x)).get(norm(name))?.ns ?? []).filter((n) => vis.has(n.ref));
     const out = { name, items: ns.sort(cmpTitle).slice(0, 200).map(c), bio: null, born: null, died: null, place: null, photo: null };
     // Only the titles that this viewer sees name a TMDB id. One id gives a page, two give none.
     const w = await web(x), key = norm(name), found = new Map();

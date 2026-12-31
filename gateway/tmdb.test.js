@@ -72,7 +72,7 @@ async function setup(t, { key = KEY, on = true, kind = 'movie' } = {}) {
   s.scanner = new Scanner({
     db, tmdb: s.tmdb, keyframes: async () => null, probe: async (p) => {
       if (s.badProbe?.(p)) throw new Error('unreadable');
-      return s.info;
+      return s.infoOf?.(p) ?? s.info;
     },
     push: async (a) => {
       s.pushes.push(a);
@@ -749,4 +749,66 @@ test('the credit, the key and the retry-after: a negative Retry-After is no wait
   assert.ok(await s.tmdb.pick('movie', 7));
   assert.ok(performance.now() - t0 < 5000);
   assert.ok(server.length > 0);
+});
+
+test('two different films with the same size and time are no move, and another probe of the same film still is', async (t) => {
+  const s = await setup(t);
+  s.put('Harbor Lights (2001).mkv', 'aaaa');
+  utimesSync(join(s.root, 'Harbor Lights (2001).mkv'), 1e9, 1e9);
+  await s.scan();
+  const from = s.get('movie').id;
+  rmSync(join(s.root, 'Harbor Lights (2001).mkv'));
+  s.put('Tide Film (2003).mkv', 'bbbb');
+  utimesSync(join(s.root, 'Tide Film (2003).mkv'), 1e9, 1e9);
+  s.infoOf = () => ({ ...s.info, duration: 5400000 });
+  s.pushes.length = 0;
+  await s.scan();
+  assert.deepEqual(moves(s), []);
+  assert.equal(left(s), undefined);
+  assert.equal(s.items.has(from), false);
+  // the same film, probed again by another ffprobe: more fields, another order, a few ms more
+  const two = s.get('movie').id;
+  renameSync(join(s.root, 'Tide Film (2003).mkv'), join(s.root, 'Renamed Film (2005).mkv'));
+  s.infoOf = () => ({ subs: [], audio: [], extra: 1, video: { height: 1080 }, duration: 5400300, container: 'mkv', chapters: [] });
+  s.pushes.length = 0;
+  await s.scan();
+  assert.deepEqual(moves(s), [{ from: two, to: s.get('movie').id }]);
+});
+
+test('a file that replaces the one of a waiting move is no move, and a row of an earlier build is void', async (t) => {
+  const s = await setup(t);
+  const from = await move(s);
+  s.badProbe = (p) => p.includes('Renamed');
+  await s.scan();
+  assert.ok(left(s));
+  s.badProbe = null;
+  s.put('Renamed Film (2005).mkv', 'another film, longer'); // another file, not the one that moved
+  await s.scan();
+  assert.deepEqual(moves(s), []);
+  assert.equal(left(s), undefined);
+  // a row without size, time and info
+  const s2 = await setup(t);
+  const f2 = await move(s2);
+  s2.badProbe = (p) => p.includes('Renamed');
+  await s2.scan();
+  s2.badProbe = null;
+  s2.db.prepare("INSERT OR REPLACE INTO settings VALUES (?, ?)").run(`moved.l.${f2}`, JSON.stringify({ from: f2, path: join(s2.root, 'Renamed Film (2005).mkv'), tries: 0, at: Date.now() }));
+  await s2.scan();
+  assert.deepEqual(moves(s2), []);
+});
+
+test('two renames in a row while the ship is away keep the history', async (t) => {
+  const s = await setup(t);
+  const from = await move(s);
+  s.lost = () => true;
+  await s.scan();
+  assert.ok(left(s));
+  renameSync(join(s.root, 'Renamed Film (2005).mkv'), join(s.root, 'Third Name (2007).mkv'));
+  await s.scan();
+  s.lost = null;
+  s.pushes.length = 0;
+  await s.scan();
+  assert.deepEqual(moves(s), [{ from, to: s.get('movie').id }]);
+  assert.equal(left(s), undefined);
+  assert.equal(s.items.has(from), false);
 });

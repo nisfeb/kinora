@@ -41,6 +41,15 @@ const short = (e) => String(e?.code ?? e?.message ?? e).split('\n')[0].slice(0, 
 const makeId = (lid, key) => sha(`${lid}\0${key}`).slice(0, 16);
 
 // Embedded tags, when the probe reports them.
+// What of the probe info must be the same for a file that moved. It is small and sorted, so that another ffprobe, or another order, still gives the same.
+function fp(info) {
+  try {
+    const i = typeof info === 'string' ? JSON.parse(info) : info;
+    return i && typeof i === 'object' ? { d: Math.round(Number(i.duration) / 1000) || 0, v: [i.video?.width ?? null, i.video?.height ?? null], a: (i.audio ?? []).map((x) => `${x.codec}/${x.channels}`).sort() } : null;
+  } catch { return null; }
+}
+const alike = (a, b) => Math.abs(a.d - b.d) <= 1 && JSON.stringify(a.v) === JSON.stringify(b.v) && JSON.stringify(a.a) === JSON.stringify(b.a);
+
 function tagsOf(info) {
   const t = info?.tags;
   if (!t || typeof t !== 'object') return null;
@@ -713,11 +722,17 @@ export class Scanner extends EventEmitter {
       const sig = (r) => `${r.size} ${r.mtime}`;
       const group = (rs) => rs.reduce((m, r) => (m.get(sig(r))?.push(r) ?? m.set(sig(r), [r]), m), new Map());
       const went = group(gone.map((p) => old.get(p)));
+      const waiting = new Map(db.prepare('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?').all(`moved.${lid}.`.length, `moved.${lid}.`).map((r) => [JSON.parse(r.value).path, r]));
       for (const [k, [n, ...more]] of group(files.filter((f) => !old.has(f.abs)))) {
         const o = went.get(k);
         if (more.length || o?.length !== 1) continue;
+        // a move that waits, and whose file moved again: it follows the file (the same rule is checked again before it is told)
+        const w = waiting.get(o[0].path);
+        if (w) db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(JSON.stringify({ ...JSON.parse(w.value), path: n.abs }), w.key);
         const from = db.prepare('SELECT DISTINCT iid FROM file_items WHERE file IN (SELECT id FROM files WHERE path = ? AND lid = ?)').all(o[0].path, lid);
-        if (from.length === 1) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`moved.${lid}.${from[0].iid}`, JSON.stringify({ from: from[0].iid, path: n.abs, tries: 0, at: Date.now() }));
+        // the probe info of the old file is gone by the time it is told, so it is kept here. Two films can have the same size and time.
+        const was = fp(db.prepare('SELECT info FROM files WHERE path = ? AND lid = ?').get(o[0].path, lid)?.info);
+        if (from.length === 1 && was) db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`moved.${lid}.${from[0].iid}`, JSON.stringify({ from: from[0].iid, path: n.abs, size: n.size, mtime: n.mtime, fp: was, tries: 0, at: Date.now() }));
       }
     }
     if (gone.length) {
@@ -825,7 +840,10 @@ export class Scanner extends EventEmitter {
       const to = at && links.filter((l) => l[0] === at.id).map((l) => l[1]);
       const kind = known.get(mv.from)?.startsWith('m|') ? 'movie' : known.get(mv.from)?.startsWith('e|') ? 'episode' : null;
       const live = kind && prev.has(mv.from) && !hash.has(mv.from);
-      const act = !live ? 'void' : !at ? (Date.now() - (mv.at ?? 0) < 86_400_000 ? 'hold' : 'void')
+      const now = at && fp(at.info);
+      // a row of an earlier build has no size, time or info: void. A file that is not read yet waits. Another film is no move.
+      const act = !live || !mv.fp || mv.size == null ? 'void' : !now ? (Date.now() - (mv.at ?? 0) < 86_400_000 ? 'hold' : 'void')
+        : mv.size !== at.size || mv.mtime !== at.mtime || !alike(mv.fp, now) ? 'void'
         : to.length === 1 && !prev.has(to[0]) && items.some((i) => i.id === to[0] && i.kind === kind) ? 'send' : 'void';
       return { key: r.key, mv, act, to: to?.[0] };
     });

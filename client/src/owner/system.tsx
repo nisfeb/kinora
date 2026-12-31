@@ -77,7 +77,7 @@ export function SettingsPage() {
         </div>
         <Switch label="Look up posters and descriptions online (TMDB)" on={f.tmdb && f.tmdbKey} disabled={!f.tmdbKey} onChange={tmdb => setMine({ ...mine, tmdb })}
           help={f.tmdbKey ? 'On: titles you scan are sent to TMDB (an online film database) to find pictures and summaries, never age ratings. Off: nothing leaves this machine, and what was found is removed.' + (f.tmdb ? ' This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.' : '') : 'Needs a key set in the config file, so this cannot be switched on yet. Nothing leaves this machine.'} />
-        <TmdbCredit />
+        {f.tmdb && f.tmdbKey && <TmdbCredit />}
         <div class="row-btns"><button class="btn primary" disabled={busy || !(f.cacheGiB >= 1)}><Busy on={busy}>Save settings</Busy></button></div>
       </form>
     </section>

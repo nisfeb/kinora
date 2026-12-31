@@ -836,8 +836,28 @@ test('a library of 12,000 titles with 20 people each never holds up the loop for
   const t2 = performance.now();
   await call(routes, 'GET', '/api/items/~fed:m0000012', { who: OWNER });
   const warm = performance.now() - t2;
+  // who is in which title is built when a page or a search asks, in turns
+  ctx.mirror.emit('changed');
+  assert.equal((await core(ctx).ix()).pp, undefined);
+  last = performance.now();
+  assert.ok((await call(routes, 'GET', '/api/search?q=person%2012', { who: OWNER })).body.people.length > 0);
+  assert.ok((await core(ctx).ix()).pp);
   run = false;
   console.log(`# 12,000 titles: first page ${cold.toFixed(0)} ms, after a change ${changed.toFixed(0)} ms, warm ${warm.toFixed(0)} ms, longest block of the loop ${worst.toFixed(0)} ms`);
   assert.ok(worst < 100, `the loop was held up for ${worst} ms`);
   assert.ok(warm < 40, `a warm page took ${warm} ms`);
+});
+
+test('a search says a name as a visible title spells it, and builds who is in which title only when it is asked', async () => {
+  const items = [
+    item('m0000001', { title: 'Hidden One', people: [{ name: 'ZED SECRET', role: '', job: 'actor' }] }),
+    item('m0000002', { title: 'Open Two', people: [{ name: 'Zed Secret', role: '', job: 'actor' }] }),
+  ];
+  const all = new Set(items.map((i) => F + i.id));
+  const ctx = makeCtx({ items, visible: { owner: all, kid: new Set([F + 'm0000002']) }, profiles: { owner: { owner: true }, kid: { owner: false } }, libs: [] });
+  const routes = browse(ctx);
+  assert.equal((await core(ctx).ix()).pp, undefined);
+  const r = (await call(routes, 'GET', '/api/search?q=zed', { who: KID })).body;
+  assert.deepEqual(r.people.map((p) => p.name), ['Zed Secret']);
+  assert.ok((await core(ctx).ix()).pp);
 });
