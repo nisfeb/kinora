@@ -35,3 +35,29 @@ test('search and optimistic watchlist', async ({ page }) => {
   await b.click()
   await expect(b).not.toHaveAttribute('aria-pressed', was ?? 'false', { timeout: 400 })
 })
+
+test('search takes the focus on arrival, says what it found and recovers from an error (U12, U34, U62, F7)', async ({ page }) => {
+  test.skip(test.info().project.name === 'phone', 'a phone keeps its keyboard down until a tap')
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Search' }).click()
+  await expect(page.getByRole('searchbox', { name: 'Search' })).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'Search' })).toHaveCount(1)
+  await page.keyboard.type('tide')
+  await expect(page.getByRole('status').filter({ hasText: /results\.$/ })).toBeVisible()
+  await page.getByRole('searchbox', { name: 'Search' }).fill('zzzzqq')
+  await expect(page.getByRole('status').filter({ hasText: 'Nothing found' })).toBeVisible()
+  // an error shows Try again, and is gone when the box is cleared
+  let fail = true
+  await page.route('**/api/search?*', r => (fail ? r.fulfill({ status: 500, json: { error: 'x', message: 'Boom.' } }) : r.continue()))
+  await page.getByRole('searchbox', { name: 'Search' }).fill('tide')
+  await expect(page.getByRole('alert')).toContainText('Boom.')
+  fail = false
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  fail = true
+  await page.getByRole('searchbox', { name: 'Search' }).fill('lantern')
+  await expect(page.getByRole('alert')).toContainText('Boom.')
+  await page.getByRole('searchbox', { name: 'Search' }).fill('')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+

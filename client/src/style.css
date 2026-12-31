@@ -405,3 +405,5 @@ html[data-tv] .invite .btn { order: -1; } /* the buttons at the left edge, where
   .room .why { text-align: left; }
   .roomnote { bottom: 10.5rem; }
 }
+
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
