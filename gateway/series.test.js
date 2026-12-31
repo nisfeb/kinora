@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import * as fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ageOf } from './ages.js';
@@ -989,17 +990,106 @@ test('a hidden file that joins an episode which still waits for its show stays h
   assert.deepEqual(s.items.get(at(s, to)[0]).labels, ['adult']);
 });
 
-test('a hide that the gateway did not get to before it ended counts soon after its start', async (t) => {
-  const s = setup(t), id = (k) => createHash('sha256').update(`l\0${k}`).digest('hex').slice(0, 16), one = id('m|amber harbor|2008'), two = id('m|amber harbor s01e02|');
-  s.had('Amber Harbor (2008)/Amber Harbor (2008) - S01E02.mkv', one);
-  s.had('Amber Harbor (2008)/Season 1/Amber Harbor - S01E02.mkv', two);
+test('a start reads the disk only when the owner changed a limit meanwhile, and what two items share needs no disk', async (t) => {
+  for (const disk of ['there', 'away']) for (const how of ['start', 'scan']) {
+    const { s, main, second } = await other(t), [a, b] = [main, second].map((f) => at(s, f)[0]);
+    let reads = 0;
+    const fs = { ...fsp, readdir: (...x) => (reads++, disk === 'away' ? Promise.reject(new Error('EIO')) : fsp.readdir(...x)) };
+    const idle = s.scanner({ fs });
+    idle.recheck();
+    await new Promise((r) => setTimeout(r, 100));
+    await idle.stop();
+    assert.equal(reads, 0); // nothing changed
+    for (const labels of [['adult'], []]) {
+      s.edit(b, { labels });
+      const sc = s.scanner({ fs });
+      if (how === 'start') sc.recheck(); else await sc.scan('l'); // the ship is there
+      await until(() => String(s.items.get(a).labels) === String(labels));
+      assert.deepEqual(sharedLabels(s.db, a), labels.map((label) => ({ label, from: b })));
+      await sc.stop();
+    }
+  }
+});
+
+test('two items share limits also while the folder of one cannot be read', async (t) => {
+  const { s, main, second } = await other(t), [a, b] = [main, second].map((f) => at(s, f)[0]), now = () => s.items.get(b).labels;
+  s.put(second.replace('.mkv', '.nfo'), NFO('episodedetails', '<title>x</title><tag>gore</tag>'));
   await twice(s);
-  s.edit(one, { labels: ['adult'] });
-  assert.deepEqual(s.items.get(two).labels, []);
-  const next = s.scanner();
-  next.recheck(); // the ship is there
-  await until(() => s.items.get(two).labels.includes('adult'));
-  await next.stop();
+  s.lock('Lodgers (2008)', 0);
+  try {
+    for (const [labels, all] of [[['adult'], ['gore', 'adult']], [[], ['gore']]]) {
+      await s.scan(1);
+      s.edit(a, { labels });
+      for (let i = 0; i < 2; i++) await s.scan(1);
+      assert.deepEqual(now(), all); // with what its own NFO says, which cannot be read now
+    }
+    const sc = s.scanner(); // and at once in a gateway that runs
+    await s.scan(1, sc);
+    s.edit(a, { labels: ['adult'] });
+    sc.recheck();
+    await until(() => now().includes('adult'));
+    await sc.stop();
+    // the first scan after an update knows nothing of the one that it cannot read
+    s.db.exec("DELETE FROM settings WHERE key = 'pairs.l'");
+    for (let i = 0; i < 2; i++) await s.scan(1);
+    assert.deepEqual(now(), ['gore', 'adult']);
+  } finally {
+    s.lock('Lodgers (2008)', 0o755);
+  }
+});
+
+test('shared limits are sent again after an answer that was lost', async (t) => {
+  const { s, main, second } = await other(t), [a, b] = [main, second].map((f) => at(s, f)[0]);
+  const away = { fs: { ...fsp, readdir: async () => { throw new Error('EIO'); } } };
+  const lost = s.scanner({ ...away, push: async (x) => { x.set.forEach((i) => (s.raw.set(i.id, i), s.edit(i.id))); throw new Error('no answer'); } });
+  s.edit(b, { labels: ['adult'] });
+  await lost.scan('l');
+  assert.deepEqual(s.items.get(a).labels, ['adult']);
+  s.edit(b, { labels: [] });
+  await s.scanner(away).scan('l');
+  assert.deepEqual(s.items.get(a).labels, []);
+});
+
+test('what was sent is written down only when the ship took all of it, else a start scans', async (t) => {
+  const row = (s) => s.db.prepare("SELECT value FROM settings WHERE key = 'sent.l'").get()?.value;
+  // starts a gateway, and says whether it read the disk
+  const start = async (s) => {
+    let reads = 0;
+    const next = s.scanner({ fs: { ...fsp, readdir: (...x) => (reads++, fsp.readdir(...x)) } });
+    next.recheck();
+    await new Promise((r) => setTimeout(r, 60));
+    await next.scan('none'); // after what it began
+    await next.stop();
+    return reads > 0;
+  };
+  for (const how of ['refused', 'in part', 'stopped', 'away', 'missing', 'broken']) {
+    const { s, main } = await other(t), seen = [];
+    for (let n = 1; n <= 450; n++) s.put(`Big/Films ${n} (1999)/Film ${n} Harbor (1999).mkv`);
+    await twice(s);
+    assert.ok(row(s) && !(await start(s)), how);
+    for (let n = 1; n <= 450; n++) s.put(`Big/Films ${n} (1999)/Film ${n} Harbor (1999).nfo`, NFO('movie', '<title>x</title><tag>gore</tag>'));
+    s.put(main.replace('.mkv', '.nfo'), NFO('episodedetails', '<title>x</title><tag>gore</tag>'));
+    let n = 0;
+    const take = (a) => a.set.forEach((i) => (s.raw.set(i.id, i), s.edit(i.id)));
+    const sc = s.scanner({ soon: 60_000, push: async (a) => {
+      seen.push(row(s));
+      if (how === 'refused' || (how === 'in part' && ++n > 1)) throw new Error('nack');
+      take(a);
+      if (how === 'stopped') await new Promise(() => {}); // the ship has it, and the gateway ends here
+    } });
+    if (how === 'away') s.up = false;
+    const run = sc.scan('l');
+    if (how === 'stopped') await until(() => seen.length); else await run;
+    s.up = true;
+    assert.ok(seen.every((x) => x === undefined), how); // never while it sends
+    if (how === 'missing') s.db.exec("DELETE FROM settings WHERE key = 'sent.l'");
+    else if (how === 'broken') s.db.exec("UPDATE settings SET value = '[[' WHERE key = 'sent.l'");
+    else assert.equal(row(s), undefined, how);
+    if (how !== 'stopped') await sc.stop();
+    assert.ok(await start(s), how);
+    assert.ok(row(s) && s.items.get(at(s, main)[0]).labels.includes('gore'), how);
+    assert.ok(s.of('movie').every((i) => i.labels.includes('gore') || i.title === 'Harbor Lights'), how);
+  }
 });
 
 test('what an NFO says of one of two items holds for both for as long as it says so', async (t) => {

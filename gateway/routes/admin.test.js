@@ -67,14 +67,14 @@ test('libraries: add, rename, scan, remove', async () => {
   ctx.db.prepare("INSERT INTO file_items VALUES (1, 'abcdefgh')").run();
   ctx.db.prepare("INSERT INTO pushed (iid, lid, hash) VALUES ('abcdefgh', 'home-movies', 'h')").run();
   ctx.db.prepare("INSERT INTO art VALUES ('abcdefgh', 'poster', 't', '/p')").run();
-  ctx.db.prepare("INSERT INTO settings VALUES ('like.home-movies', '{}'), ('was.home-movies', '{}'), ('gone.home-movies', '{}')").run();
+  ctx.db.prepare("INSERT INTO settings VALUES ('like.home-movies', '{}'), ('was.home-movies', '{}'), ('gone.home-movies', '{}'), ('sent.home-movies', '[]'), ('pairs.home-movies', '{}')").run();
   assert.equal((await call(routes, 'DELETE', '/api/admin/libraries/home-movies')).status, 200);
   assert.deepEqual(ctx.pokes.at(-1), { 'drop-library': { lid: 'home-movies' } });
   for (const t of ['libraries', 'paths', 'files', 'file_items', 'pushed', 'art']) {
     const n = ctx.db.prepare(`SELECT count(*) AS n FROM ${t} WHERE ${t === 'libraries' || t === 'paths' ? "lid = 'home-movies'" : '1'}`).get().n;
     assert.equal(n, 0, t);
   }
-  assert.equal(ctx.db.prepare("SELECT count(*) AS n FROM settings WHERE key IN ('like.home-movies', 'was.home-movies', 'gone.home-movies')").get().n, 0);
+  assert.equal(ctx.db.prepare("SELECT count(*) AS n FROM settings WHERE key IN ('like.home-movies', 'was.home-movies', 'gone.home-movies', 'sent.home-movies', 'pairs.home-movies')").get().n, 0);
   assert.equal((await call(routes, 'GET', '/api/admin/libraries')).body.length, 2);
   assert.equal((await call(routes, 'DELETE', '/api/admin/libraries/home-movies')).status, 404);
 });

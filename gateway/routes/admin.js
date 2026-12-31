@@ -198,6 +198,8 @@ export function admin(ctx) {
       q("DELETE FROM settings WHERE key = 'like.' || ?");
       q("DELETE FROM settings WHERE key = 'gone.' || ?");
       q("DELETE FROM settings WHERE key = 'was.' || ?");
+      q("DELETE FROM settings WHERE key = 'sent.' || ?");
+      q("DELETE FROM settings WHERE key = 'pairs.' || ?");
       q('DELETE FROM paths WHERE lid = ?');
       q('DELETE FROM libraries WHERE lid = ?');
     });
