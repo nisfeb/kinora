@@ -52,14 +52,14 @@ export function Modal({ label, onClose, children, role, wide }: { label: string;
   )
 }
 
-export function Confirm({ title, text, yes, onYes, onNo, busy }: { title: string; text: string; yes: string; onYes: () => void; onNo: () => void; busy?: boolean }) {
+export function Confirm({ title, text, yes, onYes, onNo, busy, wait }: { title: string; text: string; yes: string; onYes: () => void; onNo: () => void; busy?: boolean; wait?: boolean }) {
   return (
     <Modal label={title} role="alertdialog" onClose={onNo}>
       <h2>{title}</h2>
       <p class="muted">{text}</p>
       <div class="row-btns">
         <button class="btn" data-autofocus onClick={onNo}>Cancel</button>
-        <button class="btn danger" disabled={busy} onClick={onYes}><Busy on={!!busy}>{yes}</Busy></button>
+        <button class="btn danger" disabled={busy || wait} onClick={onYes}><Busy on={!!busy}>{yes}</Busy></button>
       </div>
     </Modal>
   )

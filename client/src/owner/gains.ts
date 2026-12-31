@@ -55,6 +55,9 @@ export function gains(a: World, b: World): string[] {
     const seen = (r: ReturnType<typeof reach>, ref: string) => r.open.has(ref) || r.libs === null || r.libs.has(b.titles[ref]?.lib ?? a.titles[ref]?.lib)
     const names = Object.keys({ ...a.titles, ...b.titles }).filter(r => seen(y, r) && !seen(x, r)).map(r => (b.titles[r] ?? a.titles[r]).title).sort((p, q) => p.localeCompare(q))
     if (names.length) out.push(`${who} can see ${names.length} more title${names.length > 1 ? 's' : ''}: ${some(names)}.`)
+    // titles the catalog does not hold now cannot be named, but the folder gives them to the person if they come back
+    const gone = [...y.open].filter(r => !x.open.has(r) && !a.titles[r] && !b.titles[r]).length
+    if (gone) out.push(`${who} is also given ${gone} title${gone > 1 ? 's' : ''} that ${gone > 1 ? 'are' : 'is'} not in the catalog now, and ${gone > 1 ? 'they show' : 'it shows'} if ${gone > 1 ? 'they come' : 'it comes'} back.`)
     const libs = y.libs === null ? (x.libs === null ? [] : ['every library']) : [...y.libs].filter(l => x.libs !== null && !x.libs.has(l)).map(l => b.libs[l] ?? l)
     if (libs.length) out.push(`${who} can see everything in ${some(libs)}.`)
     const age = y.age === null ? x.age !== null : x.age !== null && y.age > x.age

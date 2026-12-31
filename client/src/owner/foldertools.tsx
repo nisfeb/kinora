@@ -33,9 +33,15 @@ export function useOpens() {
       // The button that asked goes disabled while the world loads, which drops focus. The question hands it back when it closes.
       const from = document.activeElement as HTMLElement | null
       const back = () => { set(null); setTimeout(() => { if (from?.isConnected) { from.focus({ preventScroll: true }); from.scrollIntoView({ block: 'nearest' }) } }) }
-      const w = await loadWorld(refs)
-      const lines = gains(w, copy(w, change))
-      if (lines.length) set({ lines, go: () => { back(); void go() }, no: back, yes }); else await go()
+      const lines = async () => { const w = await loadWorld(refs); return gains(w, copy(w, change)) }
+      const fail = (e: Error) => toast(e?.message || 'Could not do that. Try again.')
+      // After the owner says yes the world is read again. If it now opens more than was shown, the owner is asked again, so a change made elsewhere in between does not go through unseen.
+      const ask = (shown: string[]) => set({
+        lines: shown, yes, no: back,
+        go: () => { set(null); lines().then(now => now.every(l => shown.includes(l)) ? (back(), go()) : ask(now)).then(undefined, fail) },
+      })
+      const first = await lines()
+      if (first.length) ask(first); else await go()
     },
     node: p && <Opens lines={p.lines} yes={p.yes} onYes={p.go} onNo={p.no} />,
   }
@@ -80,9 +86,12 @@ export function FolderForm({ list, folder, parent, onClose, done }: { list: Fold
   const save = (e: Event) => {
     e.preventDefault()
     const body = { name: name.trim(), parent: into }
+    // only what this form changed is sent, so a stale form does not undo what someone did in the meantime
+    const diff = folder ? { ...(body.name !== folder.name && { name: body.name }), ...(into !== folder.parent && { parent: into }) } : body
     run(async () => {
       if (!folder) { const r = await api<{ fid: string }>('/api/folders', { method: 'POST', body }); forget(); toast('Folder made'); return done(r.fid) }
-      const go = async () => { await api('/api/folders/' + folder.fid, { method: 'PUT', body }); forget(); toast('Folder saved'); done(folder.fid) }
+      if (!Object.keys(diff).length) return done(folder.fid)
+      const go = async () => { await api('/api/folders/' + folder.fid, { method: 'PUT', body: diff }); forget(); toast('Folder saved'); done(folder.fid) }
       if (into === folder.parent) return go()
       await opens.guard(d => { d.folders[folder.fid].parent = into }, go, 'Move it anyway')
     })

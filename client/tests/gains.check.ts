@@ -43,3 +43,10 @@ test('a blocked label is compared without regard to case', () => {
   assert.equal(say(world({ block: ['Gore'] }), own({ block: ['gore'] })), '')
   assert.match(say(world({ block: ['Gore'] }), own({ block: [] })), /gore/)
 })
+
+test('a folder with titles that are not in the catalog says how many', () => {
+  const w = world({})
+  w.folders.f1 = { name: 'F', parent: null, items: ['~fed:gone1', '~fed:gone2'] }
+  assert.match(say(w, own({ folders: ['f1'] })), /also given 2 titles that are not in the catalog now/)
+  assert.equal(say(w, d => { d.folders.f1.items = [] }), '')
+})

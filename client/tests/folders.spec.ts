@@ -350,3 +350,46 @@ test('a failed filing says which titles went in, and a retry does not make the f
   await expect(dlg.getByRole('alert')).toContainText('Not done: Copper Sky.')
   expect((await folders(page)).filter((f: any) => f.name === 'Fresh')).toHaveLength(1)
 })
+
+test('deleting a group waits for the check, and a failed check does not say that nobody gains', async ({ page }) => {
+  await pip(page)
+  await group(page, { pids: ['pip'], age: 8 })
+  await page.route('**/api/admin/access', r => r.abort())
+  await page.goto('/#/owner/groups')
+  await page.getByRole('button', { name: 'Delete Little' }).click()
+  const ask = page.getByRole('alertdialog')
+  await expect(ask).toContainText('Could not check who would see more. Try again.')
+  await expect(ask).not.toContainText('Nobody sees more.')
+  await expect(ask.getByRole('button', { name: 'Delete group' })).toBeDisabled()
+  expect(await groups(page)).toHaveLength(1)
+})
+
+test('a refusal after the owner agreed to a move is told, not lost', async ({ page }) => {
+  await nora(page)
+  await page.goto('/#/folders/privatefold1')
+  await page.getByRole('button', { name: 'Rename or move' }).click()
+  await page.getByRole('button', { name: 'Inside', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: 'Cozy', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
+  await page.route('**/api/folders/privatefold1', r => r.request().method() === 'PUT' ? r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'refused', message: 'The ship did not accept that change.' }) }) : r.fallback())
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Move it anyway' }).click()
+  await toast(page, 'The ship did not accept that change.')
+  expect((await named(page, 'Private')).parent).toBeNull()
+})
+
+test('a stale group form sends only what it changed', async ({ page }) => {
+  await pip(page)
+  await group(page, { pids: [], age: 8 })
+  await page.goto('/#/owner/groups')
+  await page.getByRole('button', { name: 'Edit Little' }).click()
+  // somebody else puts Pip in the group while this form is open
+  const g = (await groups(page))[0]
+  await page.request.put('/api/admin/groups/' + g.gid, { headers: H, data: { pids: ['pip'] } })
+  const dlg = page.getByRole('dialog')
+  await dlg.getByLabel('Name').fill('Little ones')
+  await dlg.getByRole('button', { name: 'Save group' }).click()
+  await toast(page, 'Group saved')
+  const after = (await groups(page))[0]
+  expect(after.name).toBe('Little ones')
+  expect(after.pids).toEqual(['pip']) // not undone by the stale form
+})

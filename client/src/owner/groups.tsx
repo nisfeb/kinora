@@ -32,10 +32,12 @@ function GroupForm({ g, ship, done, onClose }: { g: Group | null; ship: string; 
   const set = (p: Partial<Body>) => setV({ ...v, ...p })
   const save = (e: Event) => {
     e.preventDefault()
-    const body = { ...v, name: v.name.trim() }
+    const full = { ...v, name: v.name.trim() }
+    // only what this form changed is sent, so a stale form does not undo what someone did in the meantime
+    const body: Partial<Body> = g ? Object.fromEntries(Object.entries(full).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify((g as any)[k]))) : full
     const go = async () => { if (g) await adm('/groups/' + enc(g.gid), 'PUT', body); else await adm('/groups', 'POST', body); forget(); done(); return true }
     run(async () => {
-      await opens.guard(d => { d.groups[g?.gid ?? 'new'] = body }, async () => { await run(go, 'Group saved') }, 'Save the group')
+      await opens.guard(d => { d.groups[g?.gid ?? 'new'] = { ...(g ? d.groups[g.gid] : blank), ...body } }, async () => { await run(go, 'Group saved') }, 'Save the group')
     })
   }
   const people = (profiles ?? []).filter(p => !p.owner)
@@ -81,14 +83,15 @@ function GroupForm({ g, ship, done, onClose }: { g: Group | null; ship: string; 
 // A group goes with what it opened and what it limited. People keep their own limits.
 function DeleteGroup({ g, onClose, done }: { g: Group; onClose: () => void; done: () => void }) {
   const { busy, run } = useAct()
-  const [lines, setLines] = useState<string[] | null>(null)
-  useEffect(() => { loadWorld().then(w => setLines(gains(w, copy(w, d => { delete d.groups[g.gid] }))), () => setLines([])) }, [])
+  const [lines, setLines] = useState<string[] | null | 'failed'>(null)
+  const check = () => { setLines(null); loadWorld().then(w => setLines(gains(w, copy(w, d => { delete d.groups[g.gid] }))), () => setLines('failed')) }
+  useEffect(check, [])
   const n = g.pids.length + g.ships.length
   const text = [
     `${n === 0 ? 'Nobody is in it.' : `Its ${n} member${n === 1 ? '' : 's'} stay${n === 1 ? 's' : ''}, with their own limits.`} What the group opened closes for them, unless they have it in another way.`,
-    lines === null ? '' : lines.length ? 'Its age limit and blocked labels end for them as well, so more can show: ' + lines.join(' ') : 'Nobody sees more.',
+    lines === null ? '' : lines === 'failed' ? 'Could not check who would see more. Try again.' : lines.length ? 'Its age limit and blocked labels end for them as well, so more can show: ' + lines.join(' ') : 'Nobody sees more.',
   ].filter(Boolean).join(' ')
-  return <Confirm title={`Delete the group ${g.name}?`} text={text} yes="Delete group" busy={busy} onNo={onClose}
+  return <Confirm title={`Delete the group ${g.name}?`} text={text} yes="Delete group" busy={busy} wait={!Array.isArray(lines)} onNo={onClose}
     onYes={() => run(async () => { await adm('/groups/' + enc(g.gid), 'DELETE'); forget(); done() }, 'Group deleted')} />
 }
 
