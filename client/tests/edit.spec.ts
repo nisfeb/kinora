@@ -178,6 +178,54 @@ test.describe('editing that sticks', () => {
     expect(t).not.toContain('(in the group')
   })
 
+  // Save is pressed while the answer is on its way. The confirm that opens keeps its question.
+  const late = async (page: any, answer: unknown) => {
+    let release!: () => void
+    const held = new Promise<void>(r => { release = r })
+    await page.route('**/api/admin/would', async (r: any) => { await held; await r.fulfill({ json: answer }) })
+    return release
+  }
+  const none = { covers: 'all', profiles: {}, ships: {} }
+  const more = { covers: 'all', profiles: { kid: { gain: { count: 1, titles: [{ ref: '~fed:marigold', title: 'Marigold' }] }, lose: { count: 0, titles: [] } } }, ships: {} }
+
+  test('a confirm opened before the answer stays until it is answered, also when the answer says nothing changes', async ({ page }) => {
+    const release = await late(page, none)
+    const sent = spy(page)
+    const dlg = await open(page)
+    await dlg.getByLabel('Studio', { exact: true }).fill('Late')
+    await dlg.getByRole('button', { name: 'Save' }).click()
+    const ask = page.getByRole('alertdialog', { name: 'Cannot tell who this changes' })
+    await expect(ask).toBeVisible()
+    release()
+    await expect(dlg.getByText('No profile or friend sees more')).toBeVisible()
+    await expect(ask).toBeVisible()
+    expect(sent).toEqual([])
+    await ask.getByRole('button', { name: 'Save anyway' }).click()
+    await expect(dlg).toHaveCount(0)
+    expect(sent.map(x => x[2])).toEqual([{ studio: 'Late' }])
+  })
+
+  test('a confirm opened before the answer never saves what the answer then says opens titles, without asking again', async ({ page }) => {
+    const release = await late(page, more)
+    const sent = spy(page)
+    const dlg = await open(page)
+    await dlg.getByLabel('Studio', { exact: true }).fill('Later')
+    await dlg.getByRole('button', { name: 'Save' }).click()
+    const ask = page.getByRole('alertdialog', { name: 'Cannot tell who this changes' })
+    await expect(ask.getByRole('button', { name: 'Save anyway' })).toBeVisible()
+    release()
+    await expect(dlg.getByRole('status').getByText(/will see 1 more title/)).toBeVisible()
+    // the button is not changed under the finger
+    await expect(ask.getByRole('button', { name: 'Save anyway' })).toBeVisible()
+    await ask.getByRole('button', { name: 'Save anyway' }).click()
+    expect(sent).toEqual([])
+    const sure = page.getByRole('alertdialog', { name: 'This lets people see more' })
+    await expect(sure).toContainText('will see 1 more title')
+    await sure.getByRole('button', { name: 'Save and let them see it' }).click()
+    await expect(dlg).toHaveCount(0)
+    expect(sent.map(x => x[2])).toEqual([{ studio: 'Later' }])
+  })
+
   test('when the ship cannot say who a change reaches, the form says so and Save asks first', async ({ page }) => {
     await page.route('**/api/admin/would', r => r.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'cannot-tell', message: 'The ship could not say who this changes.' }) }))
     const sent = spy(page)

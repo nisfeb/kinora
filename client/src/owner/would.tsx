@@ -70,6 +70,24 @@ export function guard(ask: Ask, names: Record<string, string>): { title: string;
   return g.length ? { title: 'This lets people see more', text: g.join(' '), yes: 'Save and let them see it' } : null
 }
 
+type Gate = NonNullable<ReturnType<typeof guard>>
+
+// The confirm keeps the question it was opened for, so it cannot vanish or change its words under a
+// finger when the answer arrives. If the answer then says more than the confirm said (people would
+// see more, and the confirm was the one for "cannot tell"), Yes shows the new question and saves nothing.
+export function useSure(gate: Gate | null) {
+  const [sure, set] = useState<Gate | null>(null)
+  return {
+    sure,
+    open: () => set(gate),
+    close: () => set(null),
+    yes: (save: () => Promise<unknown> | void) => {
+      if (gate && sure && gate.text !== sure.text && gate.title !== 'Cannot tell who this changes') { set(gate); return }
+      return Promise.resolve(save()).then(() => set(null))
+    },
+  }
+}
+
 export function Would({ ask, names }: { ask: Ask; names: Record<string, string> }) {
   if (ask.state === 'idle') return null
   if (ask.state === 'loading') return <p class="help" role="status">Checking who this changes</p>
