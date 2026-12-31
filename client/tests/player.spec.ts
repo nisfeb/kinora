@@ -242,10 +242,12 @@ test('the page of a film with a place offers Resume at once and From the start, 
   await expect.poll(() => time(page)).toBeGreaterThan(29)
   watch = { pos: 30000, duration: 60000, done: true }
   await page.goto('/#/')
+  await expect(page.getByRole('heading', { name: 'The Lantern Keepers', level: 1 })).toHaveCount(0) // else both changes can come before one paint
   await page.goto('/#/i/' + encodeURIComponent('~fed:lantern'))
   await expect(page.getByRole('link', { name: /^Resume/ })).toBeVisible()
   watch = { pos: 59000, duration: 60000, done: true }
   await page.goto('/#/')
+  await expect(page.getByRole('heading', { name: 'The Lantern Keepers', level: 1 })).toHaveCount(0) // else both changes can come before one paint
   await page.goto('/#/i/' + encodeURIComponent('~fed:lantern'))
   await expect(page.getByRole('link', { name: 'Play', exact: true })).toBeVisible()
 })
