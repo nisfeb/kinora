@@ -47,11 +47,11 @@ export function json(res, status, data) {
   res.end(body);
 }
 
-function compile([method, pattern, need, handler]) {
+function compile([method, pattern, need, handler, raw]) {
   const names = [];
   const src = pattern.split(/(:\w+)/).map((s) =>
     s[0] === ':' ? (names.push(s.slice(1)), '([^/]+?)') : s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('');
-  return { method, re: new RegExp(`^${src}$`), names, need, handler };
+  return { method, re: new RegExp(`^${src}$`), names, need, handler, raw };
 }
 
 export function serve(ctx, routes) {
@@ -107,7 +107,8 @@ async function handle(ctx, table, extra, req, res) {
   if (hit.need === 'owner' && !who.owner && who.device.owner) ctx.mirror?.profiles(); // the ship is away: say that instead
   if (hit.need === 'owner' && !who.owner) throw new HttpError(403, 'forbidden', 'Only the owner can do that.');
 
-  const body = read ? undefined : beacon ? {} : await readBody(req);
+  // a raw route reads its own body, after the checks above
+  const body = read ? undefined : beacon || hit.raw ? {} : await readBody(req);
   const out = await hit.handler({ req, res, params, query: Object.fromEntries(url.searchParams), body, who });
   if (res.headersSent || res.writableEnded) return;
   json(res, 200, out ?? {});

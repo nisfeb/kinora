@@ -1,0 +1,248 @@
+// The owner's own pictures: <data>/custom/art/<tag>.jpg, where the tag is the first 12 hex digits of the
+// SHA-256 of the file, and <tag>.tmdb, a small file that names a TMDB picture. Nothing here ever
+// writes into a media folder. An upload is hostile until it has been re-encoded.
+import { execFile } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+export const KINDS = ['poster', 'backdrop', 'thumb'];
+export const MAX_BYTES = 20 * 1024 * 1024;
+const SIDE = 12_000;
+const PIXELS = 50_000_000;
+// a poster is at most 2000 x 3000, a backdrop 3840 x 2160, and so is a thumb
+const BOX = { poster: [2000, 3000], backdrop: [3840, 2160], thumb: [3840, 2160] };
+const GRACE = 10 * 60_000; // a file this young may belong to a poke that has not come back yet
+const TMP_OLD = 3_600_000;
+const TMDB_REFRESH = 90 * 86_400_000;
+const TMDB_KEEP = 150 * 86_400_000;
+const SIZE = { poster: 'w780', backdrop: 'w1280', thumb: 'w300' };
+
+const err = (status, error, message) => Object.assign(new Error(message), { status, error });
+export const TAG = /^[a-z0-9]{1,64}$/;
+
+// The picture's type from its first bytes, and its size from its header, without decoding anything.
+// Returns {type, w, h} or null. The name and the Content-Type of the request are never looked at.
+export function sniff(b) {
+  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47 && b.readUInt32BE(4) === 0x0d0a1a0a && b.toString('latin1', 12, 16) === 'IHDR') {
+    return { type: 'png', w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  }
+  if (b.length > 32 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') {
+    const c = b.toString('latin1', 12, 16);
+    if (c === 'VP8 ' && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) return { type: 'webp', w: b.readUInt16LE(26) & 0x3fff, h: b.readUInt16LE(28) & 0x3fff };
+    if (c === 'VP8L' && b[20] === 0x2f) { const v = b.readUInt32LE(21); return { type: 'webp', w: (v & 0x3fff) + 1, h: ((v >>> 14) & 0x3fff) + 1 }; }
+    if (c === 'VP8X') return { type: 'webp', w: b.readUIntLE(24, 3) + 1, h: b.readUIntLE(27, 3) + 1 };
+    return null;
+  }
+  if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) return null;
+      const m = b[i + 1];
+      if (m === 0xff) { i++; continue; }
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { type: 'jpeg', h: b.readUInt16BE(i + 5), w: b.readUInt16BE(i + 7) };
+      if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+      if (m === 0xd9 || m === 0xda) return null; // the data began and there was no frame header
+      i += 2 + b.readUInt16BE(i + 2);
+    }
+  }
+  return null;
+}
+
+const DEMUX = { jpeg: 'jpeg_pipe', png: 'png_pipe', webp: 'webp_pipe' };
+
+export class Custom {
+  #root;
+  #dir;
+  #tmp;
+  #ffmpeg;
+  #scry;
+  #grace;
+  #now;
+  #chain = Promise.resolve();
+  #busy = false;
+  #after;
+
+  // scry(path) asks the agent. after() is called when files went, so that their copies can go too.
+  constructor({ dataDir, scry, ffmpeg = 'ffmpeg', grace = GRACE, now = Date.now, after = async () => {} }) {
+    this.#root = join(dataDir, 'custom');
+    this.#dir = join(this.#root, 'art');
+    this.#tmp = join(this.#root, 'tmp');
+    this.#ffmpeg = ffmpeg;
+    this.#scry = scry;
+    this.#grace = grace;
+    this.#now = now;
+    this.#after = after;
+  }
+
+  // One at a time: a sweep never works from a list that is older than a save that it could undo.
+  #lock(f) {
+    const run = this.#chain.then(f, f);
+    this.#chain = run.catch(() => {});
+    return run;
+  }
+
+  async #ready() {
+    await mkdir(this.#dir, { recursive: true, mode: 0o700 });
+    await mkdir(this.#tmp, { recursive: true, mode: 0o700 });
+  }
+
+  #ff(args) {
+    return new Promise((res, rej) =>
+      execFile(this.#ffmpeg, ['-nostdin', '-v', 'error', '-y', ...args], { timeout: 60_000, maxBuffer: 1 << 16 }, (e) => (e ? rej(e) : res())));
+  }
+
+  // Reads the request body into a new file. The size is counted while it arrives, so a body that is
+  // too long is cut off at the limit and never held whole.
+  async #receive(req, to) {
+    if (Number(req.headers?.['content-length']) > MAX_BYTES) throw Object.assign(err(413, 'too-big', 'A picture can be 20 MB at most.'), { close: true });
+    const fh = await open(to, 'wx', 0o600);
+    let n = 0;
+    try {
+      for await (const c of req) {
+        n += c.length;
+        if (n > MAX_BYTES) throw Object.assign(err(413, 'too-big', 'A picture can be 20 MB at most.'), { close: true });
+        await fh.write(c);
+      }
+    } finally {
+      await fh.close();
+    }
+    return n;
+  }
+
+  // Makes the picture from the bytes of a request, then calls commit(tag), which sets it for the
+  // item. If anything fails, the old picture stays and no file is left. Gives the tag.
+  async put(req, kind, commit) {
+    if (!KINDS.includes(kind)) throw err(400, 'bad-request', 'That is not a kind of picture.');
+    if (this.#busy) throw err(429, 'busy', 'Another picture is being made. Try again in a moment.');
+    this.#busy = true;
+    await this.#ready();
+    const id = randomBytes(12).toString('hex');
+    const raw = join(this.#tmp, `${id}.in`);
+    const out = join(this.#tmp, `${id}.jpg`);
+    try {
+      if (!(await this.#receive(req, raw))) throw err(400, 'bad-picture', 'The picture is empty.');
+      const head = sniff(await readFile(raw));
+      if (!head) throw err(400, 'bad-picture', 'That is not a JPEG, PNG or WebP picture.');
+      if (!(head.w > 0 && head.h > 0 && head.w <= SIDE && head.h <= SIDE && head.w * head.h <= PIXELS)) {
+        throw err(400, 'bad-picture', 'That picture is too large. It can be 12000 pixels on a side and 50 million in all.');
+      }
+      const [w, h] = BOX[kind];
+      try {
+        await this.#ff(['-protocol_whitelist', 'file', '-f', DEMUX[head.type], '-i', raw, '-frames:v', '1', '-an', '-sn', '-dn', '-map_metadata', '-1',
+          '-vf', `scale='min(${w},iw)':'min(${h},ih)':force_original_aspect_ratio=decrease`, '-pix_fmt', 'yuvj420p', '-c:v', 'mjpeg', '-q:v', '3',
+          '-fflags', '+bitexact', '-flags:v', '+bitexact', '-f', 'image2', '-update', '1', out]);
+      } catch {
+        throw err(400, 'bad-picture', 'That picture cannot be read.');
+      }
+      const jpg = await readFile(out);
+      if (!sniff(jpg)) throw err(400, 'bad-picture', 'That picture cannot be read.');
+      const tag = createHash('sha256').update(jpg).digest('hex').slice(0, 12);
+      return await this.#lock(async () => {
+        const file = join(this.#dir, `${tag}.jpg`);
+        const had = await stat(file).then(() => true, () => false);
+        if (!had) await rename(out, file);
+        try {
+          await commit(tag);
+        } catch (e) {
+          if (!had) await rm(file, { force: true }); // ours and not set: nobody else can have it
+          throw e;
+        }
+        return tag;
+      });
+    } finally {
+      this.#busy = false;
+      await rm(raw, { force: true });
+      await rm(out, { force: true });
+    }
+  }
+
+  // Saves the choice of a TMDB picture. `path` is what Art understands, 'tmdb:w780/abc.jpg'.
+  async putTmdb(path, tag, commit) {
+    await this.#ready();
+    return this.#lock(async () => {
+      const file = join(this.#dir, `${tag}.tmdb`);
+      const had = await stat(file).then(() => true, () => false);
+      if (!had) await writeFile(file, JSON.stringify({ path, at: this.#now() }), { mode: 0o600 });
+      try {
+        await commit(tag);
+      } catch (e) {
+        if (!had) await rm(file, { force: true });
+        throw e;
+      }
+      return tag;
+    });
+  }
+
+  // {edits: {iid: {art: {kind: tag}}}, items} from the agent, or null when it cannot be asked.
+  async #catalog() {
+    try {
+      const c = await this.#scry('/catalog');
+      return c && typeof c.edits === 'object' && c.edits && Array.isArray(c.items) ? c : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async #names() {
+    return (await readdir(this.#dir).catch(() => [])).filter((n) => /^[a-z0-9]{1,64}\.(?:jpg|tmdb)$/.test(n));
+  }
+
+  // Removes every picture that no edit names. It does nothing when the agent cannot be asked.
+  sweep() {
+    return this.#lock(async () => {
+      const c = await this.#catalog();
+      if (!c) return 0;
+      const used = new Set(Object.values(c.edits).flatMap((e) => Object.values(e?.art ?? {})));
+      let n = 0;
+      for (const f of await this.#names()) {
+        const p = join(this.#dir, f);
+        const st = await stat(p).catch(() => null);
+        if (!st || used.has(f.slice(0, f.lastIndexOf('.'))) || this.#now() - st.mtimeMs < this.#grace) continue;
+        await rm(p, { force: true });
+        n++;
+      }
+      for (const f of await readdir(this.#tmp).catch(() => [])) {
+        const p = join(this.#tmp, f);
+        if (this.#now() - ((await stat(p).catch(() => null))?.mtimeMs ?? this.#now()) > TMP_OLD && !this.#busy) await rm(p, { force: true });
+      }
+      if (n) await this.#after();
+      return n;
+    });
+  }
+
+  // The custom pictures that an edit names and that are not on disk: [{iid, kind, tag}].
+  async missing() {
+    const c = await this.#catalog();
+    if (!c) return [];
+    const have = new Set((await this.#names()).map((f) => f.slice(0, f.lastIndexOf('.'))));
+    return Object.entries(c.edits).flatMap(([iid, e]) => Object.entries(e?.art ?? {}).filter(([, tag]) => !have.has(tag)).map(([kind, tag]) => ({ iid, kind, tag })));
+  }
+
+  // TMDB lets its data be kept for six months. A chosen picture is asked for again every three:
+  // images(item, kind) gives the list that TMDB has now, or null when it is off or cannot be asked.
+  // Gives [{iid, kind, tag}] to set: a new tag, or null when the picture is gone.
+  async refresh(images, tmdbArt, on) {
+    const c = await this.#catalog();
+    if (!c) return [];
+    const items = new Map(c.items.map((i) => [i.id, i]));
+    const out = [];
+    for (const [iid, e] of Object.entries(c.edits)) {
+      for (const [kind, tag] of Object.entries(e?.art ?? {})) {
+        let pick;
+        try { pick = JSON.parse(await readFile(join(this.#dir, `${tag}.tmdb`), 'utf8')); } catch { continue; }
+        const age = this.#now() - pick.at;
+        if (age < TMDB_REFRESH) continue;
+        const have = on() ? await images(items.get(iid), kind).catch(() => undefined) : null;
+        if (have === undefined && age < TMDB_KEEP) continue; // TMDB did not answer: try again tomorrow
+        const path = String(pick.path).replace(/^tmdb:w\d+/, '');
+        if (have?.some((p) => p.path === path)) {
+          const art = tmdbArt(path, SIZE[kind] ?? 'w780', this.#now());
+          await this.putTmdb(art.path, art.tag, async () => {});
+          out.push({ iid, kind, tag: art.tag });
+        } else out.push({ iid, kind, tag: null });
+      }
+    }
+    return out;
+  }
+}

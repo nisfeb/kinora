@@ -107,7 +107,7 @@ Your media stays where it is, in both ways. Kinora reads the files in your folde
 - **Without the gateway** the blob store holds a link to each film and no copy of it. Pieces of a converted film lie in a temporary folder while you watch. Each request of the app is a small event in the ship's log. In a test, a scan of ten files and about a minute of playing on two ships added 61 KB to one event log and 41 KB to the other.
 - **On the blob Vere** the pieces of video for a friend lie in the ship's blob store, which is outside the event log, and are cleared a few minutes after their last use. In a test, an hour of watching between two ships added 0.53 MB to one event log and 0.70 MB to the other.
 
-How much a very large collection adds has not been measured. Prepared video is kept in Kinora's own data folder, up to 20 GiB, and you can change that in the settings.
+How much a very large collection adds has not been measured. Prepared video is kept in Kinora's own data folder, up to 20 GiB, and you can change that in the settings. The folder `custom` inside it holds the posters and backdrops that you upload or choose. Back that folder up, because nothing else can make them again.
 
 ## What you need
 

@@ -449,6 +449,7 @@ export function admin(ctx) {
       encoder: s.encoder,
       disk: fs,
       cache: { bytes: await cacheBytes(), limit: s.cacheGiB * 2 ** 30 },
+      art: { missing: ctx.artMissing ?? [] }, // the owner's pictures whose files are gone
     };
   };
 
