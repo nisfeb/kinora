@@ -917,6 +917,38 @@ for (const renamed of [false, true]) test(`a copy under another year has what th
   assert.deepEqual([itemAt(s, b).rating, itemAt(s, b).labels], ['NR / R', ['adult']]);
 });
 
+for (const how of ['away', 'away until after the undo', 'refusing']) test(`an episode that came back opens when the owner takes back the edit, also with a copy under another year (ship ${how})`, async (t) => {
+  const s = setup(t), a = 'Lodgers (2015)/Season 1/Lodgers (2015) - S01E05.mkv', b = 'Lodgers (2014)/Season 1/Lodgers (2014) - S01E05.mkv';
+  s.put('Harbor Lights (2001)/Harbor Lights (2001).mkv');
+  s.put(a);
+  await twice(s);
+  const id = at(s, a)[0];
+  s.edit(id, { rating: 'R', labels: ['adult'] });
+  await twice(s);
+  s.move(a, 'x.txt');
+  await twice(s);
+  s.move('x.txt', a);
+  const bad = async () => {
+    s[how === 'refusing' ? 'nack' : 'up'] = how === 'refusing';
+    const sc = s.scanner({ soon: 60_000 });
+    await sc.scan('l');
+    await sc.stop();
+    Object.assign(s, { nack: false, up: true });
+  };
+  await bad();
+  s.put(b);
+  await bad();
+  if (how === 'away until after the undo') s.edit(id, null), await bad();
+  else {
+    await twice(s);
+    assert.deepEqual([itemAt(s, a).rating, itemAt(s, a).labels], ['R', ['adult']]);
+    assert.deepEqual([itemAt(s, b).rating, itemAt(s, b).labels], ['NR / R', ['adult']]);
+    s.edit(id, null);
+  }
+  await twice(s);
+  assert.deepEqual([at(s, a), itemAt(s, a).rating, itemAt(s, a).labels], [[id], null, []]);
+});
+
 test('a new episode starts with what hides the film of its name that is still there', async (t) => {
   const s = setup(t), of = film('lodgers', 2008);
   s.put('Films/Lodgers (2008).mkv');
@@ -2143,4 +2175,88 @@ test('an episode is as hidden as the one in a season folder that fits two shows,
   await twice(s);
   assert.notEqual(at(s, a)[0], at(s, b)[0]);
   assert.deepEqual(itemAt(s, b).labels, ['gore']);
+});
+
+// What hides an episode at any place: on itself, its season or its show.
+const hides = (s, rel) => [...new Set(lineAt(s, rel).flatMap((i) => [i.rating, ...i.labels]).filter(Boolean))].sort();
+for (const kind of ['movie', 'show']) for (const now of ['S01E06', 'S02E05']) test(`an episode with another number has no limit from its own by way of its season (${kind} library, now ${now})`, async (t) => {
+  const s = setup(t), dir = 'Lodgers (2008)/Season', a = `${dir} 1/Lodgers (2008) - S01E05.mkv`, b = `${dir} ${now[2]}/Lodgers (2008) - ${now}.mkv`;
+  s.db.prepare('UPDATE libraries SET kind = ?').run(kind);
+  s.put(a);
+  await twice(s);
+  s.edit(at(s, a)[0], { rating: 'R', labels: ['adult'] });
+  await twice(s);
+  s.move(a, b);
+  await twice(s);
+  assert.deepEqual(hides(s, b), ['R', 'adult']);
+  s.edit(at(s, b)[0], { labels: ['later'] });
+  await twice(s);
+  assert.deepEqual(hides(s, b).includes('later'), true);
+  s.edit(at(s, b)[0], null);
+  await twice(s);
+  assert.deepEqual(hides(s, b), ['R', 'adult']);
+});
+
+test('an episode that was a film for a moment has no limit from its own by way of its season', async (t) => {
+  const s = setup(t), a = 'Lodgers (2008) - S01E05.mkv', b = 'Shows/Lodgers (2008)/Season 1/Lodgers (2008) - S01E05 - Two.mkv';
+  s.put('Lodgers (2001).mkv');
+  s.put(a);
+  await twice(s);
+  s.put(b);
+  await twice(s);
+  s.edit(at(s, a)[0], { labels: ['adult'] });
+  await twice(s);
+  s.move(b, 'x.txt');
+  s.nack = true; // so the season stays there
+  const sc = s.scanner({ soon: 60_000 });
+  await sc.scan('l');
+  await sc.scan('l');
+  await sc.stop();
+  s.nack = false;
+  s.move('x.txt', b);
+  await twice(s);
+  assert.deepEqual([itemAt(s, a).kind, hides(s, a)], ['episode', ['adult']]);
+  s.edit(at(s, a)[0], { labels: ['later'] });
+  await twice(s);
+  assert.deepEqual([a, b].map((r) => hides(s, r).includes('later')), [true, true]);
+  s.edit(at(s, a)[0], null);
+  await twice(s);
+  assert.deepEqual([a, b].map((r) => hides(s, r)), [['adult'], ['adult']]);
+});
+
+for (const kind of ['movie', 'show']) for (const which of ['season', 'show']) test(`an episode with another number is hidden by what the owner set on its ${which}, until that is undone (${kind} library)`, async (t) => {
+  const s = setup(t), dir = 'Lodgers (2008)/Season 1/Lodgers (2008) - ', a = `${dir}S01E05.mkv`, b = `${dir}S01E06.mkv`;
+  s.db.prepare('UPDATE libraries SET kind = ?').run(kind);
+  s.put(kind === 'movie' ? 'Harbor Lights (2001)/Harbor Lights (2001).mkv' : 'Harbor Lights/Season 1/Harbor Lights - S01E01.mkv');
+  s.put(a);
+  await twice(s);
+  const id = lineAt(s, a).find((i) => i.kind === which).id;
+  s.edit(id, { rating: 'R', labels: ['adult'] });
+  await twice(s);
+  s.move(a, b);
+  await twice(s);
+  assert.deepEqual(hides(s, b), ['R', 'adult']);
+  // a disk that is away once takes the item and brings it back
+  s.move(b, 'x.txt');
+  await twice(s);
+  s.move('x.txt', b);
+  await twice(s);
+  assert.deepEqual(hides(s, b), ['R', 'adult']);
+  s.edit(id, null);
+  await twice(s);
+  assert.deepEqual(hides(s, b), []);
+});
+
+test('an episode with another number keeps nothing that its show has by a file, when that file does not say it any more', async (t) => {
+  const s = setup(t), dir = 'Lodgers (2008)/Season 1/Lodgers (2008) - ', a = `${dir}S01E05.mkv`, b = `${dir}S01E06.mkv`, nfo = 'Lodgers (2008)/tvshow.nfo';
+  s.db.prepare("UPDATE libraries SET kind = 'show'").run();
+  s.put(nfo, NFO('tvshow', '<title>Lodgers</title><mpaa>R</mpaa>'));
+  s.put(a);
+  await twice(s);
+  s.move(a, b);
+  await twice(s);
+  assert.deepEqual(hides(s, b), ['R']);
+  s.put(nfo, NFO('tvshow', '<title>Lodgers</title>'));
+  await twice(s);
+  assert.deepEqual(hides(s, b), []);
 });

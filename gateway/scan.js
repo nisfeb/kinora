@@ -1167,7 +1167,11 @@ export class Scanner extends EventEmitter {
     };
     const before = new Map(); // file: the items that it was, each with what hid it
     const note = (k, iid, line) => (before.get(k) ?? before.set(k, new Map()).get(k)).set(iid, line);
-    for (const [k, { was }] of Object.entries(went)) for (const iid of Object.keys(was)) note(k, iid, () => (known.has(iid) ? (was[iid] = lineOf(iid)) : was[iid].length ? was[iid] : likes[iid] ?? []));
+    for (const [k, { was }] of Object.entries(went)) for (const iid of Object.keys(was)) note(k, iid, () => {
+      const line = lineOf(iid);
+      if (was[iid].length && !now(iid)) return was[iid]; // away, or refused by the ship
+      return known.has(iid) ? (was[iid] = line) : line;
+    });
     for (const f of named) for (const iid of had.get(f.id) ?? []) {
       const k = sameFile(f.size, f.mtime, f.info);
       if (!before.get(k)?.has(iid)) note(k, iid, () => lineOf(iid)); // one that came back and is not on the ship yet has what hid it before
@@ -1210,7 +1214,7 @@ export class Scanner extends EventEmitter {
           if (e.year && x.year && Math.abs(e.year - x.year) > 1) continue;
           const season = x.season === e.season, one = season && x.eps.some((n) => e.eps.includes(n));
           for (const [iid, line] of was) if (iid !== r.iid) for (const l of line()) {
-            if (takes(l) && !ups.some((u) => u.iid === l.from) && (l.kind === 'show' || (l.kind === 'season' ? season : one))) (likes[r.iid] ??= []).push({ ...l, sure: false });
+            if (takes(l) && (l.kind === 'show' || (l.kind === 'season' ? season : one))) (likes[r.iid] ??= []).push({ ...l, sure: false });
           }
         }
       }
@@ -1232,13 +1236,13 @@ export class Scanner extends EventEmitter {
     const all = Object.keys(likes).length || named.some((f) => f.p.like) ? await this.#edits() : {};
     const saidBy = ({ from, sure, soft }) => {
       const i = now(from), e = all?.[from] ?? {};
-      return { from: null, sure, soft, rating: e.rating === undefined ? i?.rating ?? null : null, labels: e.labels === undefined ? (i?.labels ?? []).filter((x) => !e.tags?.includes(x)) : [] };
+      return { from: null, by: from, sure, soft, rating: e.rating === undefined ? i?.rating ?? null : null, labels: e.labels === undefined ? (i?.labels ?? []).filter((x) => !e.tags?.includes(x)) : [] };
     };
     const likeOf = (r) => {
       const got = new Map();
       const put = (l) => {
-        const k = known.has(l.from) ? l.from : `${l.rating} ${l.labels}`;
-        got.set(k, { ...l, from: known.has(l.from) ? l.from : null, sure: l.sure || got.get(k)?.sure });
+        const by = l.by ?? l.from, k = known.has(l.from) ? l.from : `${by} ${l.rating} ${l.labels}`;
+        got.set(k, { ...l, by, from: known.has(l.from) ? l.from : null, sure: l.sure || got.get(k)?.sure });
       };
       for (const l of likes[r.iid] ?? []) if (!l.twin && !r.twins?.some((o) => o.iid === l.from)) put(l);
       for (const { p } of r.files) if (p.like && p.like !== r.iid && !got.has(p.like) && !r.twins?.some((o) => o.iid === p.like)) put({ from: p.like, rating: null, labels: [] });
@@ -1258,7 +1262,10 @@ export class Scanner extends EventEmitter {
         return { ...l, rating: both.rating || null, labels: both.labels, at, soft: l.soft && l.rating === both.rating };
       });
       likes[r.iid] = [...mine, ...shared];
-      return mine;
+      // by: the item that a limit is about, also when it is not followed. One about the item itself, or about its season or
+      // show, says nothing new, since those have their own edits and files. It would only outlast the owner's edit there, as
+      // a season in a film library has what all its episodes have. It is kept, since the item may leave them.
+      return mine.filter((l) => ![r, r.up, r.up?.up].some((x) => x && x.iid === l.by));
     };
     // own: each file has a rating of its own, so nothing is unrated any more because a match was not sure (soft)
     const rates = (n) => !!n?.rating && !/^NR\b/.test(n.rating);
