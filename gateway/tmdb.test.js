@@ -229,3 +229,63 @@ test('one title that fails does not keep the others from being asked, and a serv
   assert.ok(s.asked.length <= 8, `${s.asked.length} requests`);
   assert.equal(known(), 30, 'what was known stays');
 });
+
+// The shapes below are those of TMDB's public documentation (/movie/{id}/images, /person/{id}).
+const IMAGES = () => ({ id: 7,
+  backdrops: [{ aspect_ratio: 1.778, height: 1080, iso_639_1: null, file_path: '/bk1.jpg', vote_average: 5.1, vote_count: 3, width: 1920 }],
+  posters: [
+    { aspect_ratio: 0.667, height: 1500, iso_639_1: 'en', file_path: '/lo.jpg', vote_average: 1, vote_count: 1, width: 1000 },
+    { aspect_ratio: 0.667, height: 1500, iso_639_1: 'en', file_path: '/hi.jpg', vote_average: 7, vote_count: 9, width: 1000 },
+    { aspect_ratio: 0.667, height: 1500, iso_639_1: 'en', file_path: '/../evil.jpg', vote_average: 9, vote_count: 9, width: 1000 },
+    { aspect_ratio: 0.667, height: 1500, iso_639_1: 'en', file_path: 'https://evil.example/x.jpg', vote_average: 9, vote_count: 9, width: 1000 }] });
+
+test('images are asked for once, sorted, limited to TMDB paths, and not at all when the lookup is off', async (t) => {
+  const s = await setup(t);
+  s.answers['/3/movie/7/images'] = (q) => (s.lang = q.get('include_image_language'), IMAGES());
+  const a = await s.tmdb.images('movie', 7, 'de');
+  assert.equal(s.lang, 'de,null');
+  assert.deepEqual(a.posters.map((p) => p.path), ['/hi.jpg', '/lo.jpg']);
+  assert.deepEqual(a.backdrops, [{ path: '/bk1.jpg', w: 1920, h: 1080, lang: null }]);
+  await s.tmdb.images('movie', 7, 'de');
+  assert.equal(s.asked.length, 1, 'kept for a day');
+  s.time += 2 * DAY;
+  await s.tmdb.images('movie', 7, 'de');
+  assert.equal(s.asked.length, 2);
+  assert.equal(await s.tmdb.images('movie', '7'), null);
+  assert.equal(await s.tmdb.images('film', 7), null);
+  s.on(false);
+  assert.equal(await s.tmdb.images('movie', 7), null);
+  assert.equal(s.asked.length, 2);
+});
+
+test('a failed images request says so without the key, and the older list is used instead', async (t) => {
+  const s = await setup(t);
+  s.status = () => 500;
+  await assert.rejects(s.tmdb.images('movie', 7), (e) => !e.message.includes(KEY) && /error 500/.test(e.message));
+  s.status = null;
+  s.answers['/3/movie/7/images'] = IMAGES;
+  await s.tmdb.images('movie', 7);
+  s.time += 2 * DAY;
+  s.status = () => 500;
+  assert.equal((await s.tmdb.images('movie', 7)).posters.length, 2);
+});
+
+test('only a 404 or 410 says that a picture is gone: an outage, a limit, a page or no key do not', async (t) => {
+  const s = await setup(t);
+  const say = (p) => s.tmdb.image(p).then(() => 'ok', (e) => e.message);
+  assert.equal(await say('tmdb:w780/p7.jpg'), 'ok');
+  assert.equal(await say('tmdb:w780/p8.jpg'), 'no such picture'); // 404 from the fake
+  s.answers['/t/p/w780/p9.jpg'] = () => JPG;
+  for (const [status, want] of [[410, 'no such picture'], [503, 'TMDB did not give the picture'], [429, 'TMDB did not give the picture'], [500, 'TMDB did not give the picture']]) {
+    s.status = () => status;
+    assert.equal(await say('tmdb:w780/p9.jpg'), want, String(status));
+  }
+  s.status = null;
+  assert.equal(await say('tmdb:w1280/b7.jpg'), 'TMDB did not give the picture'); // 200 with a web page
+  // no connection at all, and no key
+  const dead = new Tmdb({ db: s.db, key: KEY, api: 'http://127.0.0.1:1/3', img: 'http://127.0.0.1:1/t/p', now: () => s.time });
+  const m = await dead.image('tmdb:w780/p7.jpg').then(() => 'ok', (e) => e.message);
+  assert.notEqual(m, 'no such picture');
+  const off = await setup(t, { on: false });
+  assert.equal(await off.tmdb.image('tmdb:w780/p7.jpg').then(() => 'ok', (e) => e.message), 'TMDB is off');
+});

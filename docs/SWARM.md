@@ -69,6 +69,11 @@ Without the gateway, on a real test ship with a few titles, measured by hand on 
 - **S4, low.** Search always waits 250 ms after the last key (`client/src/search.tsx`).
 - **S5, high, reproduced.** Without the gateway, a second seek within about a second of the first freezes a copied or converted film for 30 s. The first seek takes 1.1 s, and the next two take 30.7 s and 30.8 s each time it is run. The cause is in the media driver (`pkg/vere/io/media.c`). A request for a piece that is not ready waits in a list, and every 100 ms each waiting request may point the encoder at its own piece. When the player gives up on a piece and asks for another, both stay in the list and kill each other's encoder until the older one times out.
 
+- **S6, medium.** The gateway sent nothing compressed, so on a slow line a search in 5,000 titles took 3 s and the library page 0.7 s. Lists and the app now go out with gzip.
+- **S7, medium.** The glow at the top of the page, which came with the new theme on `main`, was computed for the whole length of the page. On a TV screen the slowest tap went from 56 to over 100 ms with it, and a scroll had a frame of 83 ms. It is now painted in the top 26 rem only, and every pixel is the same. The test browser has no graphics card, so a real screen may have felt less of it.
+- **Not done.** Posters with a low priority made that search faster still (0.7 s, not 1.2 s). But in each of four runs two or three frames of a scroll took over 50 ms, against none or one without it. A smooth scroll is a target, so the priority stays as it was.
+- **Accepted.** The first visit of a browser to a Home with no backdrop at all still moves by the height of the top bar, a score of 0.05 to 0.08. The page keeps room for the large picture, and it learns at that visit that there is none.
+
 ## Claims from the finders
 
 Each claim was checked by an agent that did not make it, and the ones marked high by three. The severity is the checker's.
@@ -341,7 +346,9 @@ Finders read and ran the merged fixes together. Those marked `low` without a ver
 | L8 | confirmed | medium | agents | A friend can choose years, genres or collections that make the library page take a minute without the gateway |
 | L9 | confirmed | low | agents | A stranger can answer a request of the owner's with 401 or 404 by guessing its id |
 | L10 | confirmed | low | gateway | The folder of a stream from a friend can stay behind when a part arrives as the stream ends |
+| M1 | confirmed | low | screenshots | On a phone the full screen button stands at the left when it is alone on a second line |
+| M2 | confirmed | low | screenshots | The search field shows two focus rings, one in the other |
 
 The last round over the two agents did not run. A safeguard of the model stopped the finder, and nobody did its work in another way. The round before it found only L9, so this area has one round with nothing above low, and not two. Two other agents reviewed the newest commits for correctness.
 
-Tests that failed only on a busy machine were each looked at. Two of them were real faults (L7 and L10). The others were waits that were too short or began too soon, and they are mended.
+Tests that failed only on a busy machine were each looked at. Two of them were real faults (L7 and L10). The others were waits that were too short or began too soon, and they are mended. One test failed once without a cause that was seen: the folder of an ended stream, in one of four full runs. It did not fail again in 53 more tries. The likely cause is the short wait for the other ship in these tests, which made a neighbouring test fail in the same way under load. That wait is now longer.
