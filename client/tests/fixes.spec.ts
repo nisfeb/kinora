@@ -814,3 +814,13 @@ test('[U20] the Search link stays where it is when the library tabs arrive', asy
   expect(after!.x).toBeCloseTo(before!.x, 0)
   expect(Math.abs(after!.y - before!.y)).toBeLessThan(2) // the bar of a phone may grow by a line of small type
 })
+
+test('[U67] Home asks for the rooms once at load', async ({ page }) => {
+  await owner(page)
+  let n = 0
+  page.on('request', r => { if (r.method() === 'GET' && new URL(r.url()).pathname === '/api/rooms') n++ })
+  await page.goto('/#/')
+  await expect(page.locator('.card').first()).toBeVisible()
+  await page.waitForTimeout(1500)
+  expect(n).toBe(1)
+})

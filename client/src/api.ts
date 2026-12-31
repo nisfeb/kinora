@@ -122,14 +122,15 @@ export function listen(before = false) {
   es.onerror = () => { if (es.readyState === EventSource.CLOSED) again = window.setTimeout(() => { stop = listen(true) }, 5000) }
   const hit = () => forget()
   // what happened while the line was down was not told
-  es.addEventListener('open', () => { if (before) hit(); before = true })
+  // The first open is not news: the page asked by itself.
+  es.addEventListener('open', e => { if (before) { hit(); room('open')(e) } before = true })
   for (const t of ['library', 'lists', 'watch', 'profiles', 'shares']) es.addEventListener(t, hit)
   const room = (type: RoomEvent['type']) => (e: Event) => {
     let data: any = null
     try { data = JSON.parse((e as MessageEvent).data) } catch { /* an open has no data */ }
     roomListeners.forEach(f => f({ type, data }))
   }
-  for (const t of ['room', 'room-over', 'open'] as const) es.addEventListener(t, room(t))
+  for (const t of ['room', 'room-over'] as const) es.addEventListener(t, room(t))
   return () => { clearTimeout(again); stop() }
 }
 
