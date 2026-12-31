@@ -29,7 +29,7 @@ function Opens({ lines, yes, onYes, onNo }: { lines: string[] | null; yes: strin
   )
 }
 
-const LATE = 15000
+const LATE = 120000
 // Who sees more after these changes: the ship's own answer for the titles, and the limits that lift.
 // Null when the ship cannot say, whatever the reason, and never an empty list for that.
 export async function whoOpens(acts: Act[]): Promise<string[] | null> {
@@ -42,9 +42,18 @@ export async function whoOpens(acts: Act[]): Promise<string[] | null> {
   } catch { return null }
 }
 
+// Shown while the question is on its way. A long list is asked in parts, so it can take a while, and the button that asked stays off.
+function Checking({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t) }, [])
+  const s = Math.floor((now - since) / 1000)
+  return s < 1 ? null : <p class="help" role="status">Checking who this reaches{s > 2 ? `. This can take a while for many titles (${s} s)` : ''}</p>
+}
+
 // Asks what the change would open. `go` runs at once if it opens nothing, or after the owner says yes.
 export function useOpens() {
   const [p, set] = useState<{ lines: string[] | null; go: () => void; no: () => void; yes: string } | null>(null)
+  const [since, setSince] = useState<number | null>(null)
   return {
     async guard(acts: Act[], go: () => Promise<unknown>, yes: string) {
       // The button that asked goes disabled while the question is on its way, which drops focus. The question hands it back when it closes.
@@ -55,12 +64,13 @@ export function useOpens() {
       // An owner who already said yes to "cannot tell" is not asked twice for that.
       const ask = (shown: string[] | null) => set({
         lines: shown, yes, no: back,
-        go: () => { set(null); (shown === null ? Promise.resolve(shown) : whoOpens(acts)).then(now => (shown === null || (now && now.every(l => shown.includes(l)))) ? (back(), go()) : ask(now)).then(undefined, fail) },
+        go: () => { set(null); setSince(Date.now()); (shown === null ? Promise.resolve(shown) : whoOpens(acts)).finally(() => setSince(null)).then(now => (shown === null || (now && now.every(l => shown.includes(l)))) ? (back(), go()) : ask(now)).then(undefined, fail) },
       })
-      const first = await whoOpens(acts)
+      setSince(Date.now())
+      const first = await whoOpens(acts).finally(() => setSince(null))
       if (first === null || first.length) ask(first); else await go()
     },
-    node: p && <Opens lines={p.lines} yes={p.yes} onYes={p.go} onNo={p.no} />,
+    node: <>{since !== null && <Checking since={since} />}{p && <Opens lines={p.lines} yes={p.yes} onYes={p.go} onNo={p.no} />}</>,
   }
 }
 

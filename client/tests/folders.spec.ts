@@ -94,7 +94,7 @@ test('a profile sees only the folders it is given, and nothing of the others', a
   const a = await page.request.get('/api/items?folder=privatefold1'), b = await page.request.get('/api/items?folder=nosuchfolder0')
   expect([a.status(), await a.json()]).toEqual([b.status(), await b.json()])
   // it may not change anything
-  for (const [m, u, d] of [['post', '/api/folders', { name: 'x' }], ['put', '/api/folders/cozyfolder01', { name: 'x' }], ['delete', '/api/folders/cozyfolder01'], ['post', '/api/folders/cozyfolder01/items', { add: ['~fed:lantern'] }], ['get', '/api/admin/groups'], ['get', '/api/admin/access']] as const) {
+  for (const [m, u, d] of [['post', '/api/folders', { name: 'x' }], ['put', '/api/folders/cozyfolder01', { name: 'x' }], ['delete', '/api/folders/cozyfolder01'], ['post', '/api/folders/cozyfolder01/items', { add: ['~fed:lantern'] }], ['get', '/api/admin/groups'], ['post', '/api/admin/would', { actions: [{ unshare: { ship: '~pel' } }] }]] as const) {
     const r = await (page.request as any)[m](u, { headers: H, data: d })
     expect(r.status(), m + ' ' + u).toBe(403)
   }
@@ -182,6 +182,7 @@ test('when the ship cannot say who a grant reaches, the owner is told so and not
     await expect(ask).toBeVisible()
     await expect(ask).not.toContainText('nothing changes')
     await ask.getByRole('button', { name: 'Cancel' }).click()
+    await dlg.getByRole('button', { name: 'Cancel' }).click()
     const grants = async () => (await (await page.request.get('/api/admin/profiles')).json()).find((p: any) => p.id === 'nora').limits.folders
     expect(await grants()).not.toContain('privatefold1')
     await page.unroute('**/api/admin/would')

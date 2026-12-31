@@ -122,3 +122,44 @@ test('a long filing is asked in parts that are added up, and a long list of othe
   assert.equal(two.status, 400);
   assert.equal(two.error, 'too-big');
 });
+
+test('a show is never split from its episodes, a part that fails fails the whole answer, and few parts run at once', async () => {
+  const { ctx, routes, seen } = setup(0);
+  const kids = Array.from({ length: 60 }, (_, i) => item('e' + String(i).padStart(7, '0'), { title: 'E' + i, kind: 'show', parent: 'm0000000' }));
+  const films = Array.from({ length: 700 }, (_, i) => item('f' + String(i).padStart(7, '0'), { title: 'F' + i }));
+  const all = [item('m0000000', { title: 'Show', kind: 'show' }), ...kids, ...films];
+  const ctx2 = makeCtx({ items: all, visible: { owner: new Set(all.map((i) => '~fed:' + i.id)) }, profiles: { owner: { owner: true }, kid: { owner: false, limits: {} } } });
+  const cur = { now: 0, most: 0 };
+  const parts = [];
+  ctx2.ship.scry = async (p) => {
+    if (p === '/access') return { folders: { [F('a')]: { name: 'A', parent: null, items: [] } }, groups: {}, profiles: {}, ships: {} };
+    if (p === '/shares') return {};
+    if (p.startsWith('/would/')) {
+      const a = asked(p)[0]['folder-items'].add;
+      parts.push(a);
+      const mine = parts.length;
+      cur.now++; cur.most = Math.max(cur.most, cur.now);
+      await new Promise((r) => setTimeout(r, 5));
+      cur.now--;
+      if (ctx2.failAt && mine === ctx2.failAt) throw new Error('down');
+      return { profiles: { kid: { gain: { count: a.length, refs: a.slice(0, 20) }, lose: none } }, ships: {} };
+    }
+    throw new Error('no scry ' + p);
+  };
+  const r2 = edit(ctx2);
+  const refs = [all[0], ...films, ...kids].map((i) => '~fed:' + i.id);
+  const r = await would(r2, [{ 'folder-items': { fid: F('a'), add: refs, del: [] } }]);
+  assert.equal(r.status, 200);
+  assert.ok(parts.length > 3);
+  assert.equal(r.body.profiles.kid.gain.count, refs.length, 'every title is counted once');
+  assert.ok(cur.most <= 3, 'at most three at a time');
+  const home = parts.filter((p) => p.includes('~fed:m0000000'));
+  assert.equal(home.length, 1);
+  assert.ok(kids.every((k) => home[0].includes('~fed:' + k.id)), 'the show and its episodes are one part');
+  // one part fails: an error for all, never a partial count
+  parts.length = 0;
+  ctx2.failAt = 2;
+  await assert.rejects(would(r2, [{ 'folder-items': { fid: F('a'), add: refs, del: [] } }]), /down/);
+  return;
+  void ctx; void routes; void seen;
+});

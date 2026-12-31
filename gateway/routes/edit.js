@@ -182,6 +182,42 @@ export function edit(ctx) {
     for (const r of refs) { const t = top(r); (fam.get(t) ?? fam.set(t, []).get(t)).push(r.slice(self().length + 1)); }
     return [...fam.values()];
   };
+  // A path of the agent has room for so many characters. A list of changes that does not fit is asked in parts only when
+  // that is exact: a filing that only adds, in parts that never split a show from its seasons and episodes. What one
+  // title gains then does not depend on the others, so the counts add up. A part that fails fails the whole answer.
+  const fits = async (acts) => `/would/`.length + JSON.stringify(acts).length * 2 <= WOULD_PATH;
+  const PARTS = { most: 80, at_once: 3 };
+  const parted = async ({ fid, add, del }, byRef) => {
+    if (del.length || !add.length) throw fail(400, 'too-big', 'This change is too long to check.');
+    // titles of friends cannot change what is seen of ours, so only ours are asked
+    const ours = add.filter((r) => byRef.get(r)?.ship === self());
+    const top = (r) => { const seen = new Set(); while (byRef.get(r)?.parent && !seen.has(r)) { seen.add(r); r = byRef.get(r).parent; } return r; };
+    const fam = new Map();
+    for (const r of ours) (fam.get(top(r)) ?? fam.set(top(r), []).get(top(r))).push(r);
+    const room = Math.floor((WOULD_PATH - '/would/'.length) / 2) - JSON.stringify([{ 'folder-items': { fid, add: [], del: [] } }]).length - 8;
+    const parts = [];
+    let cur = [], size = 0;
+    for (const f of fam.values()) {
+      const n = f.reduce((x, r) => x + JSON.stringify(r).length + 1, 0);
+      if (n > room) throw fail(400, 'too-big', 'This change is too long to check.');
+      if (cur.length && size + n > room) { parts.push(cur); cur = []; size = 0; }
+      cur.push(...f); size += n;
+    }
+    if (cur.length) parts.push(cur);
+    if (parts.length > PARTS.most) throw fail(400, 'too-big', 'Too many titles to check.');
+    // a few at once, so the ship still answers others. The first part to fail stops the rest.
+    const got = [];
+    let next = 0, failed = null;
+    const work = async () => {
+      while (!failed && next < parts.length) {
+        const i = next++;
+        try { got[i] = await ask([{ 'folder-items': { fid, add: parts[i], del: [] } }]); } catch (e) { failed ??= e; }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(PARTS.at_once, parts.length) }, work));
+    if (failed) throw failed;
+    return sum(got);
+  };
   // Folders, groups, profiles and shares: a list of changes, each checked as the route that does it checks it,
   // and asked in order, because a grant of a folder that is not made yet is dropped. Only one long filing
   // is asked in parts, since the parts do not depend on each other.
@@ -189,15 +225,7 @@ export function edit(ctx) {
     const acts = await planActions(ctx, who, list, ix);
     const byRef = (await ix()).byRef;
     const one = acts.length === 1 && acts[0]['folder-items'];
-    let whole;
-    if (one && JSON.stringify(acts).length * 2 > WOULD_PATH - 100) {
-      const { fid, add, del } = one;
-      const step = 100; // about 40 characters a title in JSON, twice that in hex
-      const parts = [];
-      for (let i = 0; i < Math.max(add.length, del.length); i += step) parts.push({ 'folder-items': { fid, add: add.slice(i, i + step), del: del.slice(i, i + step) } });
-      if (parts.length > 40) throw fail(400, 'too-big', 'Too many titles to check.');
-      whole = sum(await Promise.all(parts.map((p) => ask([p]))));
-    } else whole = await ask(acts);
+    const whole = one && !(await fits(acts)) ? await parted(one, byRef) : await ask(acts);
     return wouldShape(whole, byRef);
   };
   const wouldBoth = async ({ body, who }) => {
