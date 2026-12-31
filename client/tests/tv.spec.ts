@@ -192,3 +192,12 @@ test('Up from Pause reaches the seek bar, not the Back button (U28)', async ({ p
   await expect(page.getByRole('slider', { name: 'Seek' })).toBeFocused()
 })
 
+test('an empty page still takes the arrows, and Playlists offers a way on (U26)', async ({ page }) => {
+  await tvMode(page)
+  await owner(page)
+  await page.route('**/api/lists', r => r.fulfill({ json: { later: [], playlists: [] } }))
+  await page.goto('/#/playlists')
+  await expect(page.getByText('No playlists yet')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Browse films' })).toBeFocused()
+})
+

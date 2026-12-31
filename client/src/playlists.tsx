@@ -45,7 +45,7 @@ export function PlaylistsPage() {
     <section class="page">
       <div class="head"><h1>Playlists</h1>{data && <span class="muted">{data.playlists.length}</span>}</div>
       {error && !data ? <Failed e={error} reload={reload} /> : !data ? <Grid /> :
-        !data.playlists.length ? <p class="lede">No playlists yet. Open a film, show, episode or track and choose Add to playlist.</p> :
+        !data.playlists.length ? <><p class="lede">No playlists yet. Open a film, show, episode or track and choose Add to playlist.</p><a class="btn primary" data-autofocus href="#/all">Browse films</a></> :
         <div class="grid">{data.playlists.map(p => (
           <a key={p.id} class="card" href={href('playlist', p.id)} data-fk={p.id}>
             <div class="frame">{p.items[0] ? <Art c={p.items[0]} kind="poster" w={320} /> : <div class="tc" style={{ '--h': hue(p.name) }}><span class="tc-t">{p.name}</span></div>}</div>

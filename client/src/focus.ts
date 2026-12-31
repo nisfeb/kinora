@@ -35,7 +35,8 @@ function step(dir: string) {
   const from = cur && cur !== document.body ? cur.getBoundingClientRect() : null
   const all = [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(e => e !== cur && visible(e) && !e.closest('[inert]'))
   if (!from) {
-    const first = all.find(e => e.hasAttribute('data-autofocus')) || all.find(e => e.getBoundingClientRect().bottom > 0 && !e.closest('header'))
+    // a page with nothing in it still has its header
+    const first = all.find(e => e.hasAttribute('data-autofocus')) || all.find(e => e.getBoundingClientRect().bottom > 0 && !e.closest('header')) || all[0]
     return first ? (moved = true, go(first), true) : false
   }
   const cx = from.left + from.width / 2, cy = from.top + from.height / 2
