@@ -16,7 +16,7 @@ The state of the bug hunt on the branch `fix/swarm`, started 2026-12-30, so that
 - **F34, low.** A friend who opens a film of a ship with no films and no gateway waits for the timeout.
 - **F40, medium.** Without the gateway an MKV is converted in full. The media driver would have to learn to copy streams. It is in KNOWN.md.
 - **F9.** Changing between the two modes starts the library over. It is in KNOWN.md.
-- **F52, withdrawn.** The fix shut out guests (gate m10), so it was taken back. A later round showed that the open watch could hear the answers for the owner (K1). Now such an answer is held back, and only one watch of a stranger stays.
+- **F52, withdrawn.** The fix shut out guests (gate m10), so it was taken back. A later round showed that the open watch could hear the answers for the owner (K3). Now such an answer is held back, and only one watch of a stranger stays.
 - **U14, U45, U54.** New features, listed for the owner and not built.
 
 ## Speed before any fix
@@ -322,3 +322,17 @@ Finders read and ran the merged fixes together. Those marked `low` without a ver
 | H22 | confirmed | medium | scan | A show library with a grouping folder (Kids/Bluey/Season 1/...) makes one show named after the grouping folder |
 | H23 | confirmed | low | agents | Deleting a library is quadratic: one free per film, each scanning every remaining film (left behind when scan-end was fixed) |
 | H24 | confirmed | low | agents | One unreadable folder or one non-text file name stops all pruning in the library, so deleted and renamed films stay for ever |
+| K1 | confirmed | low | gateway | Sign-out and re-login remove the device but keep its streams and friend's slot |
+| K2 | confirmed | low | pages | Stream limit field: a refused number silently turns into its last valid prefix when the form redraws |
+| K3 | confirmed | high | agents | Any ship can subscribe to the response path of the owner's web requests and receive the answers |
+| K4 | confirmed | medium | scan | A held old id moves to a new show when it sorts first (Kids/ folders): history, edits and shares go to the wrong title |
+| K5 | confirmed | low | scan | Upgraded show keeps its season-folder id only while the first season folder exists |
+| K6 | confirmed | medium | agents | A friend's shelf with equal titles (or equal parent and index) freezes the ship on every library list and show page |
+| K7 | confirmed | medium | agents | GET /libraries is O(libraries x films), and a friend can pick both numbers |
+| K8 | confirmed | low | gateway | A device removed while its stream is still opening keeps a live play session |
+| K9 | confirmed | low | scan | A season folder that fits two shows gets the plain title and year of one of them, so two shows look the same |
+| L1 | confirmed | low | gateway | A device that is removed before its stream opens still gets a stream |
+| L2 | confirmed | low | gateway | The cache size takes an empty text as the default and true as 1 |
+| L3 | confirmed | low | agents | Without the gateway, a friend's empty library stays as an empty tab |
+| L4 | confirmed | low | scan | A checksum in a file name becomes the title of the episode |
+| L5 | confirmed | low | scan | A film whose end is slow to read is left out with "timed out" |
