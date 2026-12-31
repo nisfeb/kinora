@@ -405,7 +405,10 @@
       [%'GET' %history ~]
     =/  v=view  look
     =/  rows=(list json)
-      (sort ~(val by watch.v) |=([a=json b=json] (gth (nat:web (get:web a 'at')) (nat:web (get:web b 'at')))))
+      %+  turn
+        %+  sort  (turn ~(val by watch.v) |=(w=json [(nat:web (get:web w 'at')) w]))
+        |=([a=[@ud json] b=[@ud json]] (gth -.a -.b))
+      |=(p=[@ud json] +.p)
     %^  say  id  200
     :-  %a
     %+  murn  (scag 200 rows)
@@ -601,11 +604,15 @@
     ?:  |(?=(~ e) (gth i 3))  out
     $(e (up u.e), out [(card-of v u.e) out], i +(i))
   =/  kids=(list node)
-    %+  sort
-      %+  skim  ~(val by all.v)
-      |=  e=node
-      &(=(ship.ref.e ship.ref.d) =(s+iid.ref.d (in-node e 'parent')) (~(has in see.v) key.e))
-    |=([a=node b=node] (lth (nat:web (in-node a 'index')) (nat:web (in-node b 'index'))))
+    %+  turn
+      %+  sort
+        %+  turn
+          %+  skim  ~(val by all.v)
+          |=  e=node
+          &(=(ship.ref.e ship.ref.d) =(s+iid.ref.d (in-node e 'parent')) (~(has in see.v) key.e))
+        |=(e=node [(nat:web (in-node e 'index')) e])
+      |=([a=[@ud node] b=[@ud node]] (lth -.a -.b))
+    |=(p=[@ud node] +.p)
   =/  card  (card-of v d)
   ?>  ?=([%o *] card)
   :-  %o
@@ -626,16 +633,20 @@
     |=(p=[@ud node] +.p)
   =/  seen  |=(d=node (~(gut by watch.v) key.d ~))
   =/  going
-    %+  sort
-      %+  skim  ~(val by all.v)
-      |=  d=node
-      =/  w  (seen d)
-      =/  pos  (mul 100 (nat:web (get:web w 'pos')))
-      =/  len  (nat:web (get:web w 'duration'))
-      ?&  (~(has in see.v) key.d)  !(yes:web (get:web w 'done'))
-          (gth len 0)  (gte pos (mul 2 len))  (lth pos (mul 92 len))
-      ==
-    |=([a=node b=node] (gth (nat:web (get:web (seen a) 'at')) (nat:web (get:web (seen b) 'at'))))
+    %+  turn
+      %+  sort
+        %+  turn
+          %+  skim  ~(val by all.v)
+          |=  d=node
+          =/  w  (seen d)
+          =/  pos  (mul 100 (nat:web (get:web w 'pos')))
+          =/  len  (nat:web (get:web w 'duration'))
+          ?&  (~(has in see.v) key.d)  !(yes:web (get:web w 'done'))
+              (gth len 0)  (gte pos (mul 2 len))  (lth pos (mul 92 len))
+          ==
+        |=(d=node [(nat:web (get:web (seen d) 'at')) d])
+      |=([a=[@ud node] b=[@ud node]] (gth -.a -.b))
+    |=(p=[@ud node] +.p)
   =/  row
     |=  [id=@t title=@t kind=@t l=(list node)]
     ^-  (unit json)

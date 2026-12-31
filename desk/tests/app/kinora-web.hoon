@@ -159,6 +159,9 @@
 ::
 ++  stage
   |=  [l=(list @t) shelves=json lists=json]
+  (stage-w l shelves lists (j '[]'))
+++  stage-w
+  |=  [l=(list @t) shelves=json lists=json watch=json]
   =/  m  (mare ,~)
   ^-  form:m
   =/  film
@@ -389,7 +392,7 @@
       [%gx @ %kinora @ %shelves *]  `!>(shelves)
       [%gx @ %kinora @ %visible *]  `!>(refs)
       [%gx @ %kinora @ %may *]      `!>((j '{"ok":true}'))
-      [%gx @ %kinora @ %watch *]    `!>((j '[]'))
+      [%gx @ %kinora @ %watch *]    `!>(watch)
       [%gx @ %kinora @ %lists *]    `!>(lists)
       [%j @ %ryft *]                `!>(`(unit @ud)``0)
     ==
@@ -431,6 +434,32 @@
   =/  t=tape  (trip (snag 0 (bodies c)))
   =/  at  |=(x=tape (need (find x t)))
   (ex-equal !>(&((lth (at "\"aaa\"") (at "\"cc\"")) (lth (at "\"cc\"") (at "\"b\"")))) !>(&))
+::  F59: history is sorted on a key made once, newest first, and fast
+::
+++  test-history-sorts-fast
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  =/  n  4.000
+  =/  ts=(list @t)  (turn (gulf 1 n) |=(i=@ud (crip (a-co:co i))))
+  =/  w
+    |=  i=@ud
+    %-  pairs:enjs:format
+    :~  ['ref' s+(rap 3 '~fed:' (crip (a-co:co i)) ~)]
+        ['at' (numb:enjs:format (add 1.000.000 (mod (mul i 7.919) 10.007)))]
+        ['done' b+&]
+    ==
+  ;<  ~  bind:m  (stage-w ts o+~ nolists a+(turn (gulf 1 n) w))
+  ;<  a=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/history' '')
+  =/  r  (need (de:json:html (snag 0 (bodies a))))
+  ?>  ?=([%a *] r)
+  =/  ats=(list @ud)
+    %+  turn  p.r
+    |=  c=json
+    ?>  ?=([%o *] c)
+    =/  v  (~(got by p.c) 'at')
+    ?>(?=([%n *] v) (rash p.v dem))
+  (ex-equal !>(=(ats (sort ats gth))) !>(&))
 ::  F27: an exact title and a title that starts so come first, before the cut
 ::
 ++  test-search-ranks-before-it-cuts
