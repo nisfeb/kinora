@@ -540,10 +540,11 @@ export class Scanner extends EventEmitter {
     const get = this.#have(lid), s = this.#series.get(lid);
     if (!get) return false;
     if (s) return s.again || [...s.seen].some(([iid, k]) => limitsKey(get(iid)) !== k);
-    // not scanned since the gateway started: what the agent has now is what later edits are compared with
+    // Not scanned since the gateway started. The owner may have hidden an episode just before it ended, or while it was
+    // away, so one with episodes is scanned.
     const eps = this.#db.prepare('SELECT iid FROM pushed WHERE lid = ?').all(lid).filter((r) => get(r.iid)?.kind === 'episode');
-    this.#series.set(lid, { seen: new Map(eps.map((r) => [r.iid, limitsKey(get(r.iid))])) });
-    return false;
+    this.#series.set(lid, { seen: new Map(), again: eps.length > 0 });
+    return eps.length > 0;
   }
 
   async #redo(lid) {

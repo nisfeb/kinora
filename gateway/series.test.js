@@ -989,6 +989,19 @@ test('a hidden file that joins an episode which still waits for its show stays h
   assert.deepEqual(s.items.get(at(s, to)[0]).labels, ['adult']);
 });
 
+test('a hide that the gateway did not get to before it ended counts soon after its start', async (t) => {
+  const s = setup(t), id = (k) => createHash('sha256').update(`l\0${k}`).digest('hex').slice(0, 16), one = id('m|amber harbor|2008'), two = id('m|amber harbor s01e02|');
+  s.had('Amber Harbor (2008)/Amber Harbor (2008) - S01E02.mkv', one);
+  s.had('Amber Harbor (2008)/Season 1/Amber Harbor - S01E02.mkv', two);
+  await twice(s);
+  s.edit(one, { labels: ['adult'] });
+  assert.deepEqual(s.items.get(two).labels, []);
+  const next = s.scanner();
+  next.recheck(); // the ship is there
+  await until(() => s.items.get(two).labels.includes('adult'));
+  await next.stop();
+});
+
 test('what an NFO says of one of two items holds for both for as long as it says so', async (t) => {
   const { s, main, second } = await other(t), nfo = second.replace('.mkv', '.nfo'), now = () => [main, second].map((f) => s.items.get(at(s, f)[0])).map((i) => [i.rating, i.labels]);
   s.put(nfo, '<movie><title>x</title><mpaa>R</mpaa><tag>gore</tag></movie>');
