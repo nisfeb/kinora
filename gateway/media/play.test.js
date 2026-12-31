@@ -180,7 +180,8 @@ test('init is identical for every run, and a seek makes a joined timeline', asyn
   const b = await checkRun(path, {}, [5, 6]);
   assert.ok(readFileSync(a.init).equals(readFileSync(b.init)));
   const c = await checkRun(path, {}, [2, 3]);
-  assert.ok(Math.abs(audioGap(a.segs[1], a.segs[2])) < 0.01);
+  const gap = audioGap(a.segs[1], a.segs[2]);
+  assert.ok(Math.abs(gap) < 0.01, `audio gap of ${gap} ms, last ${JSON.stringify(a.segs[1].audio.at(-1))}, next ${JSON.stringify(a.segs[2].audio[0])}`);
   // across two runs the audio joins within one frame
   const one = a.segs[2].audio.at(-1), two = c.segs[1].audio[0];
   assert.ok(Math.abs(ms(two, two.dts) - ms(one, one.dts + one.dur)) <= frameMs(one) + 1);
