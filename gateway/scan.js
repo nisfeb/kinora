@@ -1317,6 +1317,20 @@ export class Scanner extends EventEmitter {
     const list = [...recs.values()].sort((a, b) => RANK[a.kind] - RANK[b.kind]);
     const art = [];
     const wants = [];
+    const namesake = (r, f) => {
+      const d = titleYear(basename(f.dir));
+      return f.dir !== f.root && (films.get(f.dir).size === 1 || (nk(d.title) === nk(r.names.title) && (d.year ?? r.names.year) === r.names.year));
+    };
+    // the pictures beside a file, before the ship is read, since there is no rest from there on
+    for (const r of list) for (const f of r.files) {
+      await rest();
+      if (r.kind === 'movie') {
+        const own = namesake(r, f);
+        r.art.poster ??= sidecar(f.dir, [`${f.base}-poster`, f.base, ...(own ? ['poster', 'folder', 'cover'] : [])]);
+        r.art.backdrop ??= sidecar(f.dir, [`${f.base}-fanart`, `${f.base}-backdrop`, ...(own ? ['fanart', 'backdrop', 'background'] : [])]);
+      } else r.art.thumb ??= sidecar(f.dir, [`${f.base}-thumb`, f.base]);
+    }
+    // From here on no rest: what the ship says is read, and written by, in one step. An edit of the owner between could be lost.
     // The limits that an item starts with, from others that it was or may be. They follow such a one while it is there, and
     // hold when it is gone: what comes later with that id is another one. The owner can still edit the item.
     // They only make it stricter. A rating on an item without one shows it to more people, so that takes a sure match (sure).
@@ -1474,18 +1488,19 @@ export class Scanner extends EventEmitter {
       return strictest([...nfos, ...like.map((l) => unsure(l, l.sure || rated))]);
     };
     // what TMDB said about a film or show before, and a note to ask when it said nothing yet
+    const [picked, found, lost] = ['SELECT tmdb FROM titles WHERE iid = ? AND picked = 1', 'INSERT INTO titles (iid, tmdb) VALUES (?, ?) ON CONFLICT(iid) DO UPDATE SET tmdb = excluded.tmdb WHERE picked = 0', 'DELETE FROM titles WHERE iid = ? AND picked = 0'].map((q) => this.#db.prepare(q));
     const look = (r, nfo) => {
       const q = { kind: r.kind, title: nfo?.title || r.names.title, year: nfo?.year ?? r.names.year, seasons: r.seasons };
       // what the owner picked is not looked for. The pick is kept in titles, by the id that the scanner made.
-      const pick = this.#db.prepare('SELECT tmdb FROM titles WHERE iid = ? AND picked = 1').get(r.iid);
+      const pick = picked.get(r.iid);
       if (pick) {
         if (pick.tmdb && this.#tmdb?.on) wants.push({ ...q, id: pick.tmdb }); // asked for again when it is old
         return (r.web = pick.tmdb && this.#tmdb?.byId(q.kind, pick.tmdb));
       }
       wants.push(q);
       r.web = this.#tmdb?.title(q.kind, q.title, q.year);
-      if (r.web) this.#db.prepare('INSERT INTO titles (iid, tmdb) VALUES (?, ?) ON CONFLICT(iid) DO UPDATE SET tmdb = excluded.tmdb WHERE picked = 0').run(r.iid, r.web.id);
-      else if (this.#tmdb?.on) this.#db.prepare('DELETE FROM titles WHERE iid = ? AND picked = 0').run(r.iid); // with the lookup off, what was found stays: it is only an id
+      if (r.web) found.run(r.iid, r.web.id);
+      else if (this.#tmdb?.on) lost.run(r.iid); // with the lookup off, what was found stays: it is only an id
       return r.web;
     };
     const web = (d, kind, size) => (d ? this.#tmdb.art(d[kind], size, d.at) : null);
@@ -1522,15 +1537,12 @@ export class Scanner extends EventEmitter {
         if (r.kind === 'movie') {
           // What a folder says in general is about the film that it is named after, or the only one in it.
           // Another film there may be a part of that one, so it is unrated, and at least as strict.
-          const d = titleYear(basename(f.dir));
-          const own = f.dir !== f.root && (films.get(f.dir).size === 1 || (nk(d.title) === nk(r.names.title) && (d.year ?? r.names.year) === r.names.year));
+          const own = namesake(r, f);
           const all = f.dir !== f.root ? await nfoAt(f.dir, 'movie.nfo', 'movie') : null;
           nfos.push((await nfoAt(f.dir, `${f.base}.nfo`, 'movie')) ?? (own || !all ? all : { rating: all.rating && nr(all.rating), labels: all.labels }));
           // an episode that stays a film, with an NFO that some program wrote for an episode
           const ep = await nfoAt(f.dir, `${f.base}.nfo`, 'episode');
           if (ep) nfos.push({ rating: ep.rating, labels: ep.labels });
-          r.art.poster ??= sidecar(f.dir, [`${f.base}-poster`, f.base, ...(own ? ['poster', 'folder', 'cover'] : [])]);
-          r.art.backdrop ??= sidecar(f.dir, [`${f.base}-fanart`, `${f.base}-backdrop`, ...(own ? ['fanart', 'backdrop', 'background'] : [])]);
         } else {
           nfos.push(await nfoAt(f.dir, `${f.base}.nfo`, 'episode'));
           if (kind === 'movie') {
@@ -1539,7 +1551,6 @@ export class Scanner extends EventEmitter {
             const all = own || f.dir === f.root ? null : await nfoAt(f.dir, 'movie.nfo', 'movie');
             nfos.push(own ?? (all && { rating: all.rating && nr(all.rating), labels: all.labels }));
           }
-          r.art.thumb ??= sidecar(f.dir, [`${f.base}-thumb`, f.base]);
         }
         each.push(nfos.slice(n).some(rates));
         tag ??= tagsOf(f.info);
