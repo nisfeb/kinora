@@ -5,6 +5,7 @@ import { statSync, existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import play, { tune } from './play.js';
+import { local, wants } from '../media/open.js';
 import { probe } from '../media/probe.js';
 import { keyframes } from '../media/keyframes.js';
 import { clip, tmp } from '../media/kit.js';
@@ -465,4 +466,18 @@ test('a player that reports every 30 s has each report saved', async () => {
   now += 10000;
   await prog(9000);
   assert.equal(t.pokes.length, 5, 'but not every few seconds');
+});
+
+test('two viewers share a play, and one that lets go twice does not end it for the other', async () => {
+  const t = await build(mkv);
+  const { open } = local(t.ctx);
+  const w = wants({ caps });
+  const a = await open(IID, w), b = await open(IID, w, { maxHeight: 100, remote: true });
+  assert.deepEqual(b.play.heights.filter((h) => h > 100), [], 'no choice above the limit');
+  const c = await open(IID, w);
+  assert.equal(a.handle, c.handle);
+  a.release(); a.release();
+  assert.equal(c.handle.viewers, 1);
+  assert.ok(await c.handle.seg(0), 'still plays');
+  c.release(); b.release();
 });

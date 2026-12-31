@@ -115,6 +115,10 @@ test('keyOf: same file and settings share, others do not', () => {
   assert.notEqual(keyOf(f, d, 'x'), keyOf({ ...f, size: 2 }, d, 'x'));
   assert.notEqual(keyOf(f, d, 'x'), keyOf(f, { ...d, audio: { n: 1, copy: true } }, 'x'));
   assert.notEqual(keyOf(f, { ...d, video: 'transcode' }, 'x'), keyOf(f, { ...d, video: 'transcode' }, 'y'));
+  // a friend with a height limit may not join the full stream, nor see the burned subtitle of another
+  assert.notEqual(keyOf(f, d, 'x'), keyOf(f, { ...d, height: 480 }, 'x'));
+  assert.notEqual(keyOf(f, d, 'x'), keyOf(f, { ...d, burn: { index: 1 } }, 'x'));
+  assert.notEqual(keyOf(f, d, 'x'), keyOf({ ...f, mtime: 3 }, d, 'x'));
 });
 
 test('copy of a B-frame mp4: segments follow the table, audio is continuous', async () => {

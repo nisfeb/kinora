@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDb } from './db.js';
 import { tmp } from './media/kit.js';
@@ -120,4 +120,19 @@ test('a lot from another ship is checked', () => {
   for (const bad of [null, {}, { ...good, len: 11 }, { ...good, len: 0 }, { ...good, root: 'A'.repeat(64) }, { ...good, grant: 'b' }, { ...good, ticket: 5 }, { ...good, ticket: 't'.repeat(1025) }, { ...good, ttl: 0 }, { ...good, ttl: 3601 }, { ...good, ttl: 1.5 }]) {
     assert.equal(isLot(bad, 10), false, JSON.stringify(bad));
   }
+});
+
+test('a blob that the ship no longer has is stored again, once', async (t) => {
+  const { ship, wire, dir } = setup(t);
+  const file = join(dir, 'x');
+  writeFileSync(file, 'hello');
+  await wire.lot(file, '~pel', 's1');
+  const real = ship.http, count = () => ship.calls.filter((c) => c.startsWith('PUT')).length;
+  let gone = 1;
+  ship.http = async (m, p, o) => (m === 'POST' && p.endsWith('/grant') && gone-- > 0 ? json({}, 404) : real(m, p, o));
+  assert.ok(isLot(await wire.lot(file, '~pel', 's1'), 10));
+  assert.equal(count(), 2, 'sent again');
+  gone = 9;
+  await assert.rejects(wire.lot(file, '~pel', 's1'), { http: 404 });
+  assert.equal(count(), 3, 'and not for ever');
 });
