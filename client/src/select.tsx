@@ -76,18 +76,22 @@ export function useSelection({ owner, items, total, base, filter }: { owner: boo
   add.current = cards => put(cards, true) // with what was picked meanwhile
 
   // A filing that failed may have been done in part, or wholly when the answer was lost. The folder itself says what is in it.
-  // Those titles leave the selection and the others stay, so what is selected is what is still to do.
-  const filed: OnFiled = async (f, err) => {
-    const say = (m: string) => setNotes(n => { const { [f.fid]: _, ...rest } = n; return m ? { ...rest, [f.fid]: m } : rest })
+  // Those titles leave the selection and the others stay, so what is selected is what is still to do. Titles that have gone leave it too, and the bar names them.
+  const filed: OnFiled = async (f, err, gone = []) => {
+    const say = (m: string) => setNotes(n => { const { [f.fid]: _, ...rest } = n; return m ? { ...rest, [f.fid]: `${f.name}: ${m}` } : rest })
+    const drop = (refs: Set<string>) => setPicked(p => new Map([...p].filter(([r]) => !refs.has(r))))
     const id = ++filing.current
-    if (!err) return say('')
-    const had = [...picked.keys()], what = `${f.name}: ${err}`
+    const lost = new Set(gone), had = [...picked.keys()].filter(r => !lost.has(r)), names = gone.map(r => picked.get(r)?.c.title ?? r)
+    if (lost.size) drop(lost)
+    const out = !lost.size ? '' : `${count(lost.size)} ${lost.size === 1 ? 'title is' : 'titles are'} gone and no longer selected: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${count(names.length - 5)} more` : ''}.`
+    if (!err || !had.length) return say(out) // a refusal of titles that are all gone says no more than that
+    const what = out ? err + ' ' + out : err
     say(what)
     try {
       const inside = new Set((await api<{ folders: Record<string, { items: string[] }> }>('/api/admin/access')).folders[f.fid]?.items), done = had.filter(r => inside.has(r)).length
       if (id !== filing.current) return // cleared, or filed again since
       if (!done) return
-      setPicked(p => new Map([...p].filter(([r]) => !inside.has(r))))
+      drop(inside)
       say(`${what} ${count(done)} of the ${count(had.length)} selected ${done === 1 ? 'is' : 'are'} in the folder and no longer selected.`)
     } catch { if (id === filing.current) say(what + ' Could not look what is in the folder, so all of them are still selected.') }
   }
@@ -116,6 +120,7 @@ export function SelectBar({ sel }: { sel: Selection }) {
     const el = inside && ((k && document.querySelector<HTMLElement>(`[data-fk="${CSS.escape(k)}"]`)) || document.querySelector<HTMLElement>('.selbtn'))
     if (el) focusEl(el)
   }
+  const first = () => { const b = box.current?.querySelector<HTMLElement>('.selacts .btn'); if (b) focusEl(b) }
   const now = useRef(leave)
   now.current = leave
   useLayoutEffect(() => {
@@ -142,13 +147,14 @@ export function SelectBar({ sel }: { sel: Selection }) {
       <div class="selacts">
         <button class="btn" aria-busy={sel.busy} onClick={sel.all}>{sel.busy && <span class="spin" aria-hidden="true" />}Select all{total ? ' ' + count(total) : ''}</button>
         <button class="btn" onClick={sel.clear}>Clear</button>
-        <AddToFolder owner refs={cards.map(c => c.ref)} onResult={sel.filed} />
+        <AddToFolder owner refs={cards.map(c => c.ref)} onResult={sel.filed}
+          onClosed={() => { if (!cards.length) setTimeout(first) }} /> {/* its button goes with the last title, and the focus with it */}
         {/* "Tag" goes here: a button that loads BulkTags from owner/edit.tsx and gives it `cards`. */}
         <button class="btn" onClick={leave}><Icon n="close" />Done</button>
       </div>
       <div class="selnotes" role="status">
         {sel.notes.map(n => <p key={n}>{n}</p>)}
-        {sel.notes.length > 0 && <button class="btn" onClick={() => { sel.hush(); focusEl(box.current!.querySelector<HTMLElement>('.selacts .btn')!) }}>Hide this</button>}
+        {sel.notes.length > 0 && <button class="btn" onClick={() => { sel.hush(); first() }}>Hide this</button>}
       </div>
       <p class="selhint">Back or Escape goes to these buttons, and from them out of select mode.</p>
     </div>

@@ -289,6 +289,49 @@ for (const [what, code, message, real] of [
     expect(all.filter(r => !got.includes(r))).toEqual([])
   })
 
+// Two titles that the gateway no longer has, between two that it has. The route is the real one.
+const GONE = ['~fed:gonegone1', '~fed:gonegone2']
+const ghosts = (page: Page) => page.route(/\/api\/items\?/, async r => {
+  const a = await r.fetch(), b = await a.json(), [x, y, ...z] = b.items
+  await r.fulfill({ response: a, json: { ...b, total: b.total + 2, items: [x, ...GONE.map((ref, i) => ({ ...x, ref, title: 'Ghost ' + (i + 1) })), y, ...z] } })
+})
+test('titles that have gone are named and left out, and the others are filed', async ({ page, csp }, info) => {
+  await owner(page); await ghosts(page)
+  const sent: string[][] = []
+  await page.route('**/api/folders/*/items', r => { sent.push(r.request().postDataJSON().add); return r.continue() })
+  await page.goto(LIB)
+  await expect(cards(page).first()).toBeVisible()
+  await select(page)
+  for (const i of [0, 1, 2, 3]) await cards(page).nth(i).click()
+  const all = await refs(page), here = [all[0], all[3]], bar = page.locator('.selbar')
+  await btn(page, 'Add to folder').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Private' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Added to Private. 2 titles are gone and left out.' }).first()).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveCount(0)
+  await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
+  await expect(bar).toContainText('Private: 2 titles are gone and no longer selected: Ghost 1, Ghost 2.')
+  expect(sent).toEqual([all, here])
+  expect(await refs(page)).toEqual(here)
+  const got = (await (await page.request.get('/api/admin/access')).json()).folders.privatefold1.items
+  expect(here.filter(r => !got.includes(r))).toEqual([])
+  await page.waitForTimeout(3500) // the toast goes
+  await page.screenshot({ path: `shots/select-${info.project.name}-gone.png` })
+})
+
+test('when all that is selected has gone, the bar says so and the focus stays in it', async ({ page }) => {
+  await owner(page); await ghosts(page); await page.goto(LIB)
+  await expect(cards(page).first()).toBeVisible()
+  await select(page)
+  await cards(page).nth(1).click(); await cards(page).nth(2).click()
+  await btn(page, 'Add to folder').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Private' }).click()
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('A title is not here.')
+  await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
+  await expect(page.locator('.selnum b')).toHaveText('0 selected')
+  await expect(page.locator('.selnotes p')).toHaveText('Private: 2 titles are gone and no longer selected: Ghost 1, Ghost 2.')
+  await expect(btn(page, /^Select all/)).toBeFocused()
+})
+
 test('a late look into the folder does not touch what was picked after a clear', async ({ page }) => {
   await owner(page); await page.goto(LIB)
   await expect(cards(page).first()).toBeVisible()

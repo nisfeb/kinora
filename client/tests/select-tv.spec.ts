@@ -43,3 +43,28 @@ test('a remote picks titles, reaches the actions from the middle of a long libra
   await expect(card).toHaveAttribute('data-fk', at!)
   await expect(page).toHaveURL(/#\/lib\//)
 })
+
+test('when the last title is filed the focus goes to the bar, and the remote goes on from there', async ({ page }) => {
+  await tvMode(page); await owner(page)
+  // the titles go in, and the answer is lost
+  await page.route('**/api/folders/*/items', async r => { await r.fetch(); await r.fulfill({ status: 409, json: { error: 'unknown', message: 'The ship may have applied this change.' } }) })
+  await page.goto('/#/lib/' + encodeURIComponent('~fed:movies'))
+  const press = async (...keys: string[]) => { for (const k of keys) { await page.keyboard.press(k); await page.waitForTimeout(60) } }
+  await expect(page.locator('.grid .card').first()).toBeVisible()
+  await page.locator('.selbtn').focus()
+  await press('Enter', 'ArrowDown', 'Enter', 'Backspace', 'ArrowRight', 'ArrowRight', 'Enter')
+  const dlg = page.getByRole('dialog')
+  await dlg.getByRole('switch', { name: 'Private' }).focus() // one title has a switch for each folder
+  await press('Enter')
+  await expect(page.locator('.selnum b')).toHaveText('0 selected')
+  await expect(dlg.getByRole('switch', { name: 'Private' })).toBeFocused() // it is off while it works
+  await press('Backspace')
+  await expect(dlg).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Select all/ })).toBeFocused()
+  await page.waitForTimeout(300) // the dialog looks once more where to give the focus
+  await expect(page.getByRole('button', { name: /^Select all/ })).toBeFocused()
+  await press('ArrowRight')
+  await expect(page.getByRole('button', { name: 'Clear' })).toBeFocused()
+  await press('ArrowUp')
+  await expect(page.locator('.grid .card:focus')).toHaveCount(1)
+})
