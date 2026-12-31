@@ -1,0 +1,133 @@
+// Series that are kept in a library of films: which of its files are episodes, and of what.
+import { sep } from 'node:path';
+import { ageOf } from './ages.js';
+import { parseName, titleYear } from './names.js';
+import { cert } from './nfo.js';
+
+// Only "S01E02" in the name of the file counts. "4x03" and dates are also found in the names of films.
+const SXE = /(?<![a-z0-9])s\d{1,2}[ ._-]?e\d{1,3}(?!\d)/i;
+const same = (a, b) => a.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '') === b.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '');
+
+// files: [{ path, root }]. Gives a map from the file to what parseName would give for an episode.
+// The file names the show, since a folder above may hold films too ("Complete Collection").
+export function episodesIn(files) {
+  const out = new Map(), sets = new Map();
+  for (const f of files) {
+    const dirs = f.path.slice(f.root.length + 1).split(sep), base = dirs.pop();
+    if (!SXE.test(base)) continue;
+    const p = parseName(base, 'show');
+    // ponytail: "S01E02.avi" names no show and stays a film. Take the name from the folder if that turns up.
+    if (!p.eps.length || p.show === 'Unknown') continue;
+    const at = dirs.map((d) => titleYear(d)), own = at.findIndex((d) => same(d.title, p.show));
+    const e = { ...p, show: at[own]?.title ?? p.show, year: at.find((d) => d.year && same(d.title, p.show))?.year ?? p.year, top: own < 0 ? null : dirs.slice(0, own + 1).join('/') };
+    out.set(f, e);
+    // each season may have its own year in its folder, and the show began in the first
+    const k = JSON.stringify([f.root, dirs[0] ?? e.year, e.show.toLowerCase()]);
+    (sets.get(k) ?? sets.set(k, []).get(k)).push(e);
+  }
+  for (const set of sets.values()) {
+    const years = set.map((e) => e.year).filter(Boolean);
+    for (const e of set) e.year = years.length ? Math.min(...years) : null;
+  }
+  return out;
+}
+
+// as the agent compares labels
+const low = (l) => l.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+// The limits for a show or a season with these episodes: who may see it may see at least one of them, and no episode
+// becomes visible to anybody by inheriting them. null when no limits do that, such as when each episode has another label.
+export function limitsOf(eps) {
+  const sets = eps.map((e) => new Set((e.labels ?? []).map(low)));
+  const labels = (eps[0].labels ?? []).filter((l) => sets.every((s) => s.has(low(l))));
+  const all = new Set(labels.map(low));
+  const fit = eps.filter((e, i) => [...sets[i]].every((l) => all.has(l)));
+  if (fit.some((e) => !e.rating)) return { rating: null, labels };
+  // an unrated episode would inherit a rating, and so be seen by those who may see nothing unrated
+  if (!fit.length || eps.some((e) => !e.rating)) return null;
+  return { rating: fit.map((e) => e.rating).sort((a, b) => (ageOf(a) ?? 99) - (ageOf(b) ?? 99))[0], labels };
+}
+
+const two = (n) => String(n).padStart(2, '0');
+const asFilm = (e, season, show) => {
+  const name = `${show.title} S${two(season.index)}E${two(e.index)}`;
+  const { thumb, ...art } = e.art;
+  return { ...e, kind: 'movie', parent: null, index: null, title: e.title === `Episode ${e.index}` ? name : `${name} ${e.title}`, sort: `${show.sort} ${e.sort} ${two(season.index)}`, art: thumb ? { ...art, poster: thumb } : art };
+};
+
+// The parent of what waits. No item has this id, and the agent shows an item without its parent to nobody. The owner
+// finds it all the same (mirror.visible).
+const NOWHERE = '0'.repeat(16);
+// whether what the agent has for a show or a season is at least as strict as these limits
+const covers = (i, lim) => {
+  const has = new Set((i.labels ?? []).map(low)), [a, b] = [ageOf(i.rating ?? ''), ageOf(lim.rating ?? '')];
+  return lim.labels.every((l) => has.has(low(l))) && (!lim.rating || i.rating === lim.rating || (a !== null && b !== null && a >= b));
+};
+const limited = (i) => !!i && (!!i.rating || i.labels?.length > 0);
+
+// Gives the shows of a film library and their seasons the limits of their episodes. They are new items where there were
+// only films, and a profile or a friend that may see none of the episodes must not learn the name.
+// The limits come from what the agent has for the episodes (now), so with the owner's edits, and they go on the show and
+// the season alone. On an episode they would make an edit permanent. Until the agent has every episode as it is now, the
+// show stays as it was, what was a film stays one, and a new episode is hidden.
+// A show that has to stay as it was is hidden when that is too mild for its episodes by now.
+// Changes items, art and kept, and gives the ids to wait for. bare: gets [iid, path] of the pictures that a show or a
+// season may not keep, since they are of an episode that has limits by now.
+export function settle({ items, art, kept, prev, digest, now, down, bare }) {
+  const kids = new Map(), swap = new Map(), wait = [];
+  for (const i of items) if (i.parent) (kids.get(i.parent) ?? kids.set(i.parent, []).get(i.parent)).push(i);
+  for (const show of items) {
+    if (show.kind !== 'show') continue;
+    const seasons = kids.get(show.id), groups = seasons.map((n) => kids.get(n.id)), eps = groups.flat(), ups = [show, ...seasons];
+    if (down) {
+      for (const i of [...ups, ...eps]) kept.add(i.id);
+      continue;
+    }
+    const film = new Map(seasons.flatMap((n) => kids.get(n.id).map((e) => [e, asFilm(e, n, show)])));
+    const hidden = (i) => ({ ...i, parent: NOWHERE });
+    const stale = eps.filter((e) => !now(e.id) || ![e, film.get(e), hidden(e)].some((i) => digest(i) === prev.get(e.id)));
+    if (stale.length || kept.has(show.id)) {
+      for (const i of ups) kept.add(i.id);
+      const fits = ups.every((i, n) => {
+        const has = now(i.id), known = (n ? groups[n - 1] : eps).map((e) => now(e.id)).filter(Boolean);
+        const lim = has && known.length ? limitsOf(known) : null;
+        return !has || (lim && covers(has, lim));
+      });
+      if (!fits) {
+        kept.delete(show.id);
+        swap.set(show.id, hidden(show));
+      }
+      const strict = new Set(eps.filter((e) => limited(now(e.id))).map((e) => e.id));
+      for (const [iid, k, , path] of art) if (k === 'thumb' && strict.has(iid)) for (const i of ups) bare.push([i.id, path]);
+      for (const e of eps) {
+        const was = now(e.id);
+        if (was?.kind === 'movie') swap.set(e.id, film.get(e));
+        else if (was?.parent !== e.parent || !now(e.parent) || !now(show.id)) swap.set(e.id, hidden(e));
+      }
+      for (const e of stale) if (!kept.has(e.id)) wait.push(e.id);
+      continue;
+    }
+    const lims = [eps, ...groups].map((l) => limitsOf(l.map((e) => now(e.id))));
+    if (!lims.includes(null)) {
+      ups.forEach((i, n) => {
+        const said = [...new Set([i.rating, lims[n].rating].filter(Boolean))];
+        swap.set(i.id, { ...i, rating: said.length > 1 ? cert(said.join(' / ')) : said[0] ?? null, labels: [...new Set([...i.labels, ...lims[n].labels])] });
+      });
+    } else if (ups.some((i) => limited(now(i.id)))) {
+      // As films they would lose what the show says, so the whole series is hidden. It goes out without the limits that
+      // were made here before. When it has none then, neither from an NFO nor from the owner, the next turn makes films.
+      swap.set(show.id, hidden(show));
+      for (const i of [hidden(show), ...seasons]) if (digest(i) !== prev.get(i.id)) wait.push(i.id);
+    } else {
+      // the episodes stay films, each with its own limits
+      for (const i of ups) swap.set(i.id, null);
+      for (const e of eps) swap.set(e.id, film.get(e));
+    }
+  }
+  const all = items.map((i) => (swap.has(i.id) ? swap.get(i.id) : i)).filter(Boolean);
+  items.splice(0, Infinity, ...all);
+  for (const a of art) if (a[1] === 'thumb' && swap.get(a[0])?.kind === 'movie') a[1] = 'poster';
+  const pics = art.filter((a) => swap.get(a[0]) !== null);
+  art.splice(0, Infinity, ...pics);
+  return wait;
+}

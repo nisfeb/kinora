@@ -104,7 +104,12 @@ export class Mirror extends EventEmitter {
     if (!PID.test(pid)) return new Set();
     let e = this.#vis.get(pid);
     if (!e || Date.now() - e.at > VISIBLE_MS) {
-      e = { at: Date.now(), p: this.#scry(`/visible/${pid}`, (r) => new Set(refs(r.refs)), () => new Set()) };
+      e = { at: Date.now(), p: this.#scry(`/visible/${pid}`, (r) => {
+        const out = new Set(refs(r.refs));
+        // The agent leaves out what has no parent, also for the owner, who must be able to find and edit it.
+        if (this.#profiles?.[pid]?.owner) for (const ref of this.#own.keys()) out.add(ref);
+        return out;
+      }, () => new Set()) };
       this.#vis.set(pid, e);
       e.p.catch(() => this.#vis.get(pid) === e && this.#vis.delete(pid));
     }
