@@ -33,6 +33,7 @@ export const SHIP = import.meta.env.MODE === 'ship'
 export class ApiError extends Error {
   status: number
   code: string
+  refs?: string[] // the titles that the answer is about
   constructor(status: number, code: string, message: string) {
     super(message)
     this.status = status
@@ -59,6 +60,7 @@ export async function api<T>(path: string, o: { method?: string; body?: unknown;
   if (SHIP && res.status === 401) location.href = '/~/login?redirect=/apps/kinora/'
   if (!res.ok) {
     const err = new ApiError(res.status, data?.error || 'error', data?.message || `Something went wrong (${res.status}).`)
+    if (Array.isArray(data?.refs)) err.refs = data.refs
     // a profile that the owner removed is chosen again
     const lost = res.status === 401 || (res.status === 403 && err.code === 'profile')
     if (lost && !path.startsWith('/api/me') && !path.startsWith('/api/login')) listeners.forEach(f => f('unauth'))

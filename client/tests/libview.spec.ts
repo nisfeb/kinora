@@ -1,5 +1,5 @@
 import { Page } from '@playwright/test'
-import { expect, owner, test } from './fixture'
+import { expect, fullRows, owner, test } from './fixture'
 
 const LIB = '/#/lib/' + encodeURIComponent('~fed:movies')
 
@@ -8,17 +8,6 @@ const many = (page: Page) => page.route(/\/api\/items\?/, async r => {
   const a = await r.fetch(), b = await a.json(), from = Number(new URL(r.request().url()).searchParams.get('offset') ?? 0)
   const items = Array.from({ length: Math.min(60, 200 - from) }, (_, i) => ({ ...b.items[(from + i) % b.items.length], ref: '~fed:many' + (from + i) }))
   await r.fulfill({ response: a, json: { ...b, items, total: 200 } })
-})
-
-// Rows whose posters and captions are all inside the window, under the header.
-export const fullRows = (page: Page) => page.evaluate(() => {
-  const top = document.querySelector('.top')!.getBoundingClientRect().bottom, rows = new Map<number, boolean>()
-  for (const c of document.querySelectorAll('.grid .card')) {
-    const f = c.querySelector('.frame')!.getBoundingClientRect(), t = c.querySelector('.cap')!.getBoundingClientRect()
-    const b = c.querySelector('.cap b')!.getBoundingClientRect(), y = Math.round(f.top)
-    rows.set(y, (rows.get(y) ?? true) && f.top >= top && t.bottom <= innerHeight && b.height > 10 && b.bottom <= t.bottom + 1)
-  }
-  return [...rows.values()].filter(Boolean).length
 })
 
 // Whole screens, then the windows that the bars of a browser leave. At 800x900 the tools take two lines.
