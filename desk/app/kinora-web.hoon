@@ -536,7 +536,14 @@
   ^-  @t
   =/  s  (low:web (str:web (in-node d 'sort')))
   ?.(=('' s) s (sort-of:web (str:web (in-node d 'title'))))
-++  by-title  |=(l=(list node) (sort l |=([a=node b=node] (aor (title-key a) (title-key b)))))
+::  each key is made once, and not at every comparison of a sort
+::
+++  by-title
+  |=  l=(list node)
+  %+  turn
+    %+  sort  (turn l |=(d=node [(title-key d) d]))
+    |=([a=[@t node] b=[@t node]] (aor -.a -.b))
+  |=(p=[@t node] +.p)
 ++  shown
   |=  v=view
   ^-  (list node)
@@ -590,8 +597,10 @@
   =/  all=(list node)  (shown v)
   =/  new
     |=  l=(list node)
-    %+  sort  l
-    |=([a=node b=node] (gth (nat:web (in-node a 'added')) (nat:web (in-node b 'added'))))
+    %+  turn
+      %+  sort  (turn l |=(d=node [(nat:web (in-node d 'added')) d]))
+      |=([a=[@ud node] b=[@ud node]] (gth -.a -.b))
+    |=(p=[@ud node] +.p)
   =/  seen  |=(d=node (~(gut by watch.v) key.d ~))
   =/  going
     %+  sort
@@ -708,12 +717,14 @@
       ?.  ?=(%rating by)  `(nat:web (in-node d by))
       (age-of:pol (str:web (in-node d 'rating')))
     =/  up  =('asc' (arg 'dir'))
-    %+  sort  l
-    |=  [a=node b=node]
-    =/  [x=(unit @ud) y=(unit @ud)]  [(key a) (key b)]
-    ?~  x  |
-    ?~  y  &
-    ?:(up (lth u.x u.y) (gth u.x u.y))
+    %+  turn
+      %+  sort  (turn l |=(d=node [(key d) d]))
+      |=  [a=[(unit @ud) node] b=[(unit @ud) node]]
+      =/  [x=(unit @ud) y=(unit @ud)]  [-.a -.b]
+      ?~  x  |
+      ?~  y  &
+      ?:(up (lth u.x u.y) (gth u.x u.y))
+    |=(p=[(unit @ud) node] +.p)
   =?  l  &(!?=(?(%added %year %duration %rating) by) =('desc' (arg 'dir')))  (flop l)
   %-  pairs:ej
   :~  ['total' (numb:ej (lent l))]

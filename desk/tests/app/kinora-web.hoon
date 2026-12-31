@@ -154,6 +154,23 @@
   =/  m  (mare ,~)
   ^-  form:m
   ;<  ~  bind:m  start
+
+::  a catalog of our films with these titles, and the shelves of friends
+::
+++  stage
+  |=  [l=(list @t) shelves=json lists=json]
+  =/  m  (mare ,~)
+  ^-  form:m
+  =/  film
+    |=  t=@t
+    %-  pairs:enjs:format
+    :~  ['id' s+t]  ['lib' s+'m']  ['kind' s+'movie']  ['title' s+t]  ['sort' s+'']
+        ['added' (numb:enjs:format (met 3 t))]
+    ==
+  =/  cat=json  (pairs:enjs:format ~[['libs' o+~] ['items' a+(turn l film)]])
+  =/  refs=json
+    (pairs:enjs:format ~[['refs' a+(turn l |=(t=@t s+(rap 3 '~fed:' t ~)))]])
+  ;<  ~  bind:m  (jab-bowl |=(b=bowl b(our ~fed, src ~fed, now ~2026.6.1)))
   ;<  ~  bind:m
     %-  set-scry-gate
     |=  p=path
@@ -367,6 +384,53 @@
     ?.  ?=([%give %fact * %http-response-data *] c)  ~
     `!<((unit octs) q.cage.p.c)
   (ex-equal !>(sent) !>(`(list (unit octs))`~[`font]))
+
+      [%gx @ %kinora @ %catalog *]  `!>(cat)
+      [%gx @ %kinora @ %shelves *]  `!>(shelves)
+      [%gx @ %kinora @ %visible *]  `!>(refs)
+      [%gx @ %kinora @ %may *]      `!>((j '{"ok":true}'))
+      [%gx @ %kinora @ %watch *]    `!>((j '[]'))
+      [%gx @ %kinora @ %lists *]    `!>(lists)
+      [%j @ %ryft *]                `!>(`(unit @ud)``0)
+    ==
+  ;<  *  bind:m  (do-init %kinora-web agent)
+  (pure:m ~)
+++  nolists  (j '{"later":[],"playlists":{}}')
+++  bodies
+  |=  caz=(list card)
+  ^-  (list @t)
+  %+  murn  caz
+  |=  c=card
+  ?.  ?=([%give %fact * %http-response-data *] c)  ~
+  =/  d  !<((unit octs) q.cage.p.c)
+  ?~(d ~ `q.u.d)
+++  titles
+  |=  b=@t
+  ^-  (list @t)
+  =/  r  (need (de:json:html b))
+  ?>  ?=([%o *] r)
+  =/  a  (~(got by p.r) 'items')
+  ?>  ?=([%a *] a)
+  %+  turn  p.a
+  |=  c=json
+  ?>  ?=([%o *] c)
+  =/  t  (~(got by p.c) 'title')
+  ?>(?=([%s *] t) p.t)
+::  the order of the lists: newest first, and oldest first when asked
+::
+++  test-sorts-by-added
+  %-  eval-mare
+  =/  m  (mare ,~)
+  ^-  form:m
+  ;<  ~  bind:m  (stage ~['aaa' 'b' 'cc'] o+~ nolists)
+  ;<  a=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/items?sort=added' '')
+  ;<  b=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/items?sort=added&dir=asc' '')
+  ;<  c=(list card)  bind:m  (http & 'GET' '/apps/kinora/api/home' '')
+  ;<  ~  bind:m  (ex-equal !>((turn (bodies a) titles)) !>(`(list (list @t))`~[~['aaa' 'cc' 'b']]))
+  ;<  ~  bind:m  (ex-equal !>((turn (bodies b) titles)) !>(`(list (list @t))`~[~['b' 'cc' 'aaa']]))
+  =/  t=tape  (trip (snag 0 (bodies c)))
+  =/  at  |=(x=tape (need (find x t)))
+  (ex-equal !>(&((lth (at "\"aaa\"") (at "\"cc\"")) (lth (at "\"cc\"") (at "\"b\"")))) !>(&))
 ++  test-scan
   (eval-mare scanned)
 ::  Iris drops a request on a wire that is in use, so each has its own
