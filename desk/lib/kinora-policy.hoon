@@ -211,9 +211,10 @@
   ==
 ++  is-label  |=(t=@t &(!=('' t) (chars 100 t)))
 ::  +amend: an %edit poke on the stored edit, ~ when it is refused. keys are
-::  the fields that it had. An older page does not know the newer fields, so
-::  one that it left out stays: else it would bring a cleared rating back.
-::  Tags and art have pokes of their own and always stay.
+::  the fields that it had. One that was left out stays, so two saves at once
+::  keep both changes, and an older page, which does not know the newer
+::  fields, does not bring a cleared rating back. A cleared field holds no
+::  value. Tags and art have pokes of their own and always stay.
 ::
 ++  amend
   |=  [old=edit new=edit keys=(set @t)]
@@ -237,14 +238,20 @@
   =?  clear  ?=(^ year.new)    (~(del in clear) %year)
   =?  clear  ?=(^ rating.new)  (~(del in clear) %rating)
   %-  some
-  %=  new
-    people   ?:((has 'people') people.new people.old)
-    studio   ?:((has 'studio') studio.new studio.old)
-    tagline  ?:((has 'tagline') tagline.new tagline.old)
-    aired    ?:((has 'aired') aired.new aired.old)
-    clear    clear
-    tags     tags.old
-    art      art.old
+  %=  old
+    title        ?:((has 'title') title.new title.old)
+    sort         ?:((has 'sort') sort.new sort.old)
+    year         ?:((~(has in clear) %year) ~ ?:((has 'year') year.new year.old))
+    rating       ?:((~(has in clear) %rating) ~ ?:((has 'rating') rating.new rating.old))
+    labels       ?:((has 'labels') labels.new labels.old)
+    summary      ?:((has 'summary') summary.new summary.old)
+    genres       ?:((has 'genres') genres.new genres.old)
+    collections  ?:((has 'collections') collections.new collections.old)
+    people       ?:((has 'people') people.new people.old)
+    studio       ?:((has 'studio') studio.new studio.old)
+    tagline      ?:((has 'tagline') tagline.new tagline.old)
+    aired        ?:((has 'aired') aired.new aired.old)
+    clear        clear
   ==
 ::  +chain: the item, then its ancestors. ~ when one is missing or on a loop.
 ::

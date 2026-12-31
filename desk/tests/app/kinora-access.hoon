@@ -119,7 +119,7 @@
   =/  w
     %+  dos  (mk-base %.n)
     ^-  (list action:sur)
-    :~  (kid l)  [%share pel l %.n]  [%edit 'a1' e ~]  [%edit 'b1' to-r ~]
+    :~  (kid l)  [%share pel l %.n]  [%edit 'a1' e (sy ~['title' 'sort' 'year' 'rating' 'labels' 'summary' 'genres' 'collections'])]  [%edit 'b1' to-r (sy ~['rating'])]
         [%later 'kid' (fr 'b1') %.y]
         [%progress 'owner' (fr 'a1') 10 100.000]
         [%playlist 'owner' 'p1' ['P' ~[(fr 'a1')] t0]]
@@ -761,6 +761,9 @@
     (ok %cleared =(~ (sees w 'kid')))
     (ok %stays-cleared =(~ (sees w1 'kid')))
     (ok %stored =(new(title `'New', clear (sy ~[%rating]), tags (sy ~['t'])) (ed w1 'a1')))
+    ::  a later save of the labels alone keeps the rating, and the other way
+    =/  w2  (dos w ~[[%edit 'a1' to-r (sy ~['rating'])] [%edit 'a1' new(labels `(sy ~['x'])) (sy ~['labels'])]])
+    (ok %both-saves =(new(rating `'R', labels `(sy ~['x']), tags (sy ~['t'])) (ed w2 'a1')))
     (no %both w [%edit 'a1' new(rating `'PG', clear (sy ~[%rating])) (sy ~['rating' 'clear'])])
     (no %no-title w [%edit 'a1' new(title `'') (sy ~['title'])])
     (no %unknown w [%edit 'zz' new(title `'x') (sy ~['title'])])

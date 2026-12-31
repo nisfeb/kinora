@@ -862,7 +862,43 @@
     %^  e  "new values"
       new(people `~, studio `'', tagline `'x', aired `'', clear (sy ~[%year]), tags tags.old, art art.old)
     [new(people `~, studio `'', tagline `'x', aired `'', clear (sy ~[%year])) every]
-    (e "one key" old(title ~, studio ~) new (sy ~['studio']))
+    (e "one key" old(studio ~) new (sy ~['studio']))
+    (e "no key" old new(title `'New', studio `'X') (sy ~['tags']))
+  ==
+::  two pages save at once: each field stays as the one that sent it has it
+::
+++  test-amend-one-field-at-a-time
+  ^-  tang
+  =/  n=edit  *edit
+  =/  old=edit
+    %=  n
+      title  `'T'  sort  `'t'  year  `2.001  rating  `'R'  labels  `(sy ~['x'])
+      summary  `'s'  genres  `~['g']  collections  `~['c']
+    ==
+  =/  new=edit
+    %=  n
+      title  `'T2'  sort  `'t2'  year  `2.002  rating  `'PG'  labels  `~
+      summary  `''  genres  `~  collections  `~['c2']
+    ==
+  =/  e
+    |=  [k=@t set=edit undone=edit]
+    ;:  weld
+      (category "{(trip k)} set" (expect-eq !>(`(unit edit)``set) !>((amend old new (sy ~[k])))))
+      (category "{(trip k)} null" (expect-eq !>(`(unit edit)``undone) !>((amend old n (sy ~[k])))))
+    ==
+  ;:  weld
+    (e 'title' old(title title.new) old(title ~))
+    (e 'sort' old(sort sort.new) old(sort ~))
+    (e 'labels' old(labels labels.new) old(labels ~))
+    (e 'summary' old(summary summary.new) old(summary ~))
+    (e 'genres' old(genres genres.new) old(genres ~))
+    (e 'collections' old(collections collections.new) old(collections ~))
+    (e 'year' old(year year.new) old(year ~))
+    (e 'rating' old(rating rating.new) old(rating ~))
+    ::  what is cleared holds no value, so nothing comes back when that ends
+    %+  category  "clear"
+    %+  expect-eq  !>(`(unit edit)``old(year ~, rating ~, clear (sy ~[%year %rating])))
+    !>((amend old n(clear (sy ~[%year %rating])) (sy ~['clear'])))
   ==
 ++  test-amend-refuses
   ^-  tang

@@ -441,9 +441,9 @@
   ==
 ++  test-edit-hides-an-item
   =/  w  base
-  =^  l  w  (go w fed t0 [%edit 'a1' to-r ~])
+  =^  l  w  (go w fed t0 [%edit 'a1' to-r (sy ~['rating'])])
   =/  s1  (~(got by shelves:(sav w pel)) fed)
-  =^  l  w  (go w fed t0 [%edit 'a1' *edit:sur ~])
+  =^  l  w  (go w fed t0 [%edit 'a1' *edit:sur (sy ~['rating'])])
   =/  s2  (~(got by shelves:(sav w pel)) fed)
   ;:  weld
     (ok %gone !(~(has by items.s1) 'a1'))
@@ -463,9 +463,9 @@
     ?.  ?=([%give %fact [[%shelf @ ~] ~] *] c)  ~
     `+<:!<(shelf-fact:sur q.cage.p.c)
   =/  w  base
-  =^  k1  w  (told w [%edit 'a1' to-r ~])
-  =^  k2  w  (told w [%edit 'a1' *edit:sur ~])
-  =^  k3  w  (told w [%edit 'b1' to-r ~])
+  =^  k1  w  (told w [%edit 'a1' to-r (sy ~['rating'])])
+  =^  k2  w  (told w [%edit 'a1' *edit:sur (sy ~['rating'])])
+  =^  k3  w  (told w [%edit 'b1' to-r (sy ~['rating'])])
   =^  k4  w  (told w [%library 'movies' ['Movies' %movie]])
   =^  k5  w  (told w [%library 'movies' ['Films' %movie]])
   =/  w2  base
@@ -482,7 +482,7 @@
   ==
 ++  test-edit-outlives-a-disk-that-was-away
   =/  w  base
-  =^  l  w  (go w fed t0 [%edit 'a1' to-r ~])
+  =^  l  w  (go w fed t0 [%edit 'a1' to-r (sy ~['rating'])])
   =^  l  w  (go w fed t0 [%items ~ ~['a1']])
   =^  l  w  (go w fed t0 [%items ~[(mk 'a1' `'PG')] ~])
   =/  s  (~(got by shelves:(sav w pel)) fed)
@@ -632,7 +632,7 @@
 ++  test-serve-checks-again-after-an-edit
   =/  w  base
   =^  l  w  (go w pel t0 ask1)
-  =^  l1  w  (go w fed t0 [%edit 'a1' to-r ~])
+  =^  l1  w  (go w fed t0 [%edit 'a1' to-r (sy ~['rating'])])
   =^  l2  w  (go w fed t0 [%serve 'q1' pel &+'secret'])
   =/  h  (sav w fed)
   ;:  weld
@@ -696,7 +696,7 @@
 ++  test-art-second-look
   =/  w  base
   =^  l  w  (go w pel t0 [%ask 'q1' %owner fed [%art ~['a1'] '{}']])
-  =^  l  w  (go w fed t0 [%edit 'a1' to-r ~])
+  =^  l  w  (go w fed t0 [%edit 'a1' to-r (sy ~['rating'])])
   =^  l2  w  (go w fed t0 [%serve 'q1' pel &+'{}'])
   (ok %refused =((ups l2 pel) ~[[%answer 'q1' |+%missing]]))
 ::  the host drops hidden ids itself, whatever the viewer sent

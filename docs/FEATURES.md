@@ -206,7 +206,7 @@ The agent already keeps edits apart from what was scanned, so no scan and no TMD
 - **Clearing.** Text clears to `''` and a list to `~`. Only the year and the rating need `clear`, because `~` already means "untouched" there. A poke that sets and clears the same field is refused. A cleared rating counts as unrated, so an age limit hides the title. An episode then takes its show's rating, as one without a rating does today. The title cannot be empty.
 - **Going back.** `null` for one field gives the scanned value again.
 - **Two pokes do not fight.** `%edit` never changes `tags` and `art`. Those two have their own pokes.
-- **An older page must not undo a new field.** For the eight fields of today, a missing key resets the field, as now. For `people`, `studio`, `tagline`, `aired` and `clear`, a missing key keeps what is stored and only `null` resets it. Otherwise an older page would bring a cleared rating back and could show a title to a child. The decoder therefore hands the agent the names of the keys that were there, and the agent applies the rule, so it holds for every gateway and for `%kinora-web`. A year or rating that is set to a value drops its own `clear`.
+- **An older page must not undo a new field.** A missing key keeps what is stored, and only `null` resets it. That holds for every field. Otherwise an older page would bring a cleared rating back and could show a title to a child, and two saves at once could lose a rating or a label. The gateway of today sends its eight keys every time, so nothing changes for it. The decoder therefore hands the agent the names of the keys that were there, and the agent applies the rule, so it holds for every gateway and for `%kinora-web`. A year or rating that is set to a value drops its own `clear`.
 - **Size.** A friend's ship drops an item of more than 16,384 bytes. The agent refuses an edit, a tag or a picture that makes an item larger than that, unless the item was as large before. Otherwise a long cast list would make a film vanish for friends and nobody would know why.
 - **Bounds:** 100 people, names and roles of 300 characters, `job` one of `actor`, `director`, `writer` or `artist`, studio and tagline 300.
 
@@ -353,7 +353,7 @@ Today's score needs genres or people, and an install without a TMDB key and with
 
 ### `desk/lib/kinora-json.hoon`
 
-Encodes and reads the new fields. When `folders` is missing it is read as empty, so an older client that saves limits can only take grants away. A new field that is missing in `edit` keeps the stored value, by the rule in section 6, so `%edit` carries the names of the keys that were present.
+Encodes and reads the new fields. When `folders` is missing it is read as empty, so an older client that saves limits can only take grants away. A field that is missing in `edit` keeps the stored value, by the rule in section 6, so `%edit` carries the names of the keys that were present.
 
 ### `gateway/db.js`
 
