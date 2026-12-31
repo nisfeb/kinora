@@ -47,17 +47,30 @@ export function folders(ctx) {
     const [rows, vis, x] = await Promise.all([ctx.mirror.folders(who.pid), ctx.mirror.visible(who.pid), ix()]);
     const kids = new Map();
     for (const f of rows) (kids.get(f.parent) ?? kids.set(f.parent, []).get(f.parent)).push(f);
-    const titles = (f, seen = new Set()) => {
-      if (seen.has(f.fid)) return new Set();
-      seen.add(f.fid);
+    // ponytail: 1,000 folders of 5,000 titles each (5M entries) still takes about 0.5 s, a real library takes 30 ms. Counts that the agent keeps would fix it.
+    // Each folder is worked out once. One met again while it is being worked out is a loop and counts as empty.
+    const memo = new Map();
+    const titles = (f) => {
+      if (memo.has(f.fid)) return memo.get(f.fid);
+      memo.set(f.fid, new Set());
       const out = new Set([...f.refs].filter((r) => vis.has(r) && x.byRef.has(r)));
-      for (const k of kids.get(f.fid) ?? []) for (const r of titles(k, seen)) out.add(r);
+      for (const k of kids.get(f.fid) ?? []) for (const r of titles(k)) out.add(r);
+      memo.set(f.fid, out);
       return out;
     };
+    // The titles with a poster, in the order of the sort. Once for the whole list, so a folder only picks its first four.
+    const rank = new Map([...x.byRef.values()].filter((n) => TAG.test(n.it.art?.poster ?? '')).sort((a, b) => (a.it.sort || a.t).localeCompare(b.it.sort || b.t)).map((n, i) => [n.ref, i]));
     const out = rows.map((f) => {
       const all = titles(f);
-      const art = [...all].map((r) => x.byRef.get(r)).sort((a, b) => (a.it.sort || a.t).localeCompare(b.it.sort || b.t))
-        .filter((n) => TAG.test(n.it.art?.poster ?? '')).slice(0, 4).map((n) => `/api/art/${n.ref}/poster/${n.it.art.poster}`);
+      const first = [];
+      for (const r of all) {
+        const k = rank.get(r);
+        if (k === undefined) continue;
+        let at = first.length;
+        while (at && first[at - 1][0] > k) at--;
+        if (at < 4) { first.splice(at, 0, [k, r]); first.length = Math.min(first.length, 4); }
+      }
+      const art = first.map(([, r]) => { const n = x.byRef.get(r); return `/api/art/${n.ref}/poster/${n.it.art.poster}`; });
       return { fid: f.fid, name: f.name, parent: f.parent, count: all.size, art, ...(q.ref && { has: f.refs.has(q.ref) && vis.has(q.ref) }) };
     });
     return out.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || a.fid.localeCompare(b.fid));
