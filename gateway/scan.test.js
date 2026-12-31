@@ -40,6 +40,7 @@ function setup(kind = 'movie', opts = {}) {
     probe: 'probe' in opts ? opts.probe : async (p) => (s.probed.push(p), info()),
     keyframes: opts.keyframes ?? (async () => [0, 6000]),
     ...(opts.limit ? { limit: opts.limit } : {}),
+    ...(opts.soon ? { soon: opts.soon } : {}),
     ...(opts.fs ? { fs: opts.fs } : {}),
     ...(opts.have ? { have: (lid) => opts.have(s, lid) } : {}),
   });
@@ -993,7 +994,7 @@ test('F37 an unreadable nfo file keeps the rating and labels', { skip: process.g
 
 test('shows that an older gateway took for one are all as hidden as that one was', async (t) => {
   let up = false;
-  const edits = new Map(), s = setup('show', { have: (s) => (up ? (id) => (s.items.has(id) ? { ...s.items.get(id), ...edits.get(id) } : null) : null) });
+  const edits = new Map(), s = setup('show', { soon: 5, have: (s) => (up ? (id) => (s.items.has(id) ? { ...s.items.get(id), ...edits.get(id) } : null) : null) });
   t.after(s.done);
   const files = ['Amber', 'Birch'].map((n) => `Shows/${n}/Season 1/${n} - S01E01.mkv`);
   for (const f of files) s.put(f);
@@ -1010,10 +1011,18 @@ test('shows that an older gateway took for one are all as hidden as that one was
   });
   await s.scanner.scan('l'); // the limits are not known without the ship, so nothing is sent
   assert.equal(s.items.size, 3);
+  await new Promise((r) => setTimeout(r, 50));
   up = true;
-  await s.scanner.scan('l');
+  s.scanner.recheck(); // what the gateway does when the ship is there again
+  for (let n = 0; n < 200 && s.items.size !== 6; n++) await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(labels(), [[['no0'], ['no1'], ['no2']], [['no0'], ['no1'], ['no2']]]);
   assert.equal(s.byTitle('Birch', 'show').rating, 'R');
+  await s.scanner.scan('l');
+  let scans = 0;
+  s.scanner.on('scan', () => scans++);
+  s.scanner.recheck();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(scans, 0, 'and only once');
   // what the owner does later with one of them is not for the other, and they are kept while the disk is away
   edits.clear();
   edits.set(old[0], { labels: ['later'] });

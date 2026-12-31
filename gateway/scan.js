@@ -508,7 +508,7 @@ export class Scanner extends EventEmitter {
   recheck() {
     if (this.#timer || this.#ctl.signal.aborted) return;
     const lids = this.#db.prepare("SELECT lid FROM libraries WHERE kind = 'movie'").all().map((r) => r.lid);
-    if (lids.filter((lid) => this.#stale(lid)).length) this.#later();
+    if ([...new Set([...lids, ...this.#series.keys()])].filter((lid) => this.#stale(lid)).length) this.#later();
   }
 
   #later() {
@@ -829,6 +829,7 @@ export class Scanner extends EventEmitter {
     const wait = series ? settle({ items, art, kept, prev, digest, now, down: down || have === null, bare, seen }) : [];
     const again = series && (down || have === null);
     if (lib.kind === 'movie') this.#series.set(lid, { seen, again, ...(series && { roots, dirs, failed }) });
+    else this.#series.delete(lid);
     if (again) this.#later(); // the agent may be back by now, and then nothing else tells of it
     const before = new Map(wait.map((iid) => [iid, now(iid)]));
     this.#tx(() => {
@@ -984,7 +985,11 @@ export class Scanner extends EventEmitter {
     if (kind === 'show') for (const [key, ...old] of lists) {
       const id = ids.get(key), from = old.map((k) => makeId(lid, k)).find((x) => known.get(x) === null);
       if (!from || known.has(id)) continue;
-      if (this.#have(lid) === null) throw new Error('waits for the ship, to keep the limits of the shows');
+      if (this.#have(lid) === null) {
+        this.#series.set(lid, { again: true }); // scanned again when the ship is there
+        this.#later();
+        throw new Error('waits for the ship, to keep the limits of the shows');
+      }
       const i = now(from);
       if (i?.rating || i?.labels?.length) likes[id] = [{ from: null, rating: i.rating ?? null, labels: i.labels ?? [] }];
     }
