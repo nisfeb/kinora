@@ -299,8 +299,11 @@ test('devices: approve a pairing code and remove a device', async () => {
   ctx.auth.approve = () => { throw Object.assign(new Error('none'), { status: 404, error: 'missing' }); };
   assert.equal((await pair({ code: 'K7Q2MX', name: 'T', profiles: ['kid'] })).status, 404);
   assert.deepEqual((await call(routes, 'GET', '/api/admin/devices')).body, []);
+  const gone = [];
+  ctx.plays = { drop: (id) => gone.push(id) };
   await call(routes, 'DELETE', '/api/admin/devices/abc_123');
   assert.deepEqual(ctx.calls.at(-1), ['remove', 'abc_123']);
+  assert.deepEqual(gone, ['abc_123'], 'its streams are closed');
   assert.equal((await call(routes, 'DELETE', '/api/admin/devices/a%20b')).status, 404);
 });
 

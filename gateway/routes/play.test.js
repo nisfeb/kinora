@@ -417,6 +417,14 @@ test('the sweep lets go of a response whose device is gone', async () => {
   } finally { Object.assign(tune, old); }
 });
 
+test('a device that is removed gives its places back at once', async () => {
+  const t = await build(mkv);
+  await begin(t);
+  await begin(t, { ...DEV, device: { id: 'd2', name: 'phone' } });
+  t.ctx.plays.drop('d1');
+  assert.equal(t.ctx.plays.list().length, 1);
+});
+
 test('a file with two episodes is seen as both, once', async () => {
   const t = await build(mkv);
   t.ctx.db.prepare("INSERT INTO file_items VALUES (1, 'secondepisode')").run();

@@ -114,6 +114,8 @@ export default function play(ctx) {
       if (!s.ac) for (const r of s.out ?? []) r.destroy(); // a download is let go by its own watch, which tells why
       return true;
     },
+    // a device that was removed gives its places back at once, also the one on a friend's ship
+    drop: (device) => { for (const s of [...sessions.values()]) if (s.device === device) release(s); },
     close: () => { clearInterval(sweep); for (const s of [...sessions.values()]) release(s); },
   };
 

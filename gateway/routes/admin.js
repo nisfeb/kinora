@@ -374,6 +374,7 @@ export function admin(ctx) {
   const dropDevice = async ({ params }) => {
     if (!DEVICE.test(params.id)) throw fail(404, 'missing', 'No such device.');
     if (!ctx.auth.remove(params.id)) throw fail(404, 'missing', 'No such device.');
+    ctx.plays?.drop?.(params.id);
     return { ok: true };
   };
 
