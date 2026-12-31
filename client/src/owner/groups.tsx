@@ -2,12 +2,14 @@ import { useEffect, useState } from 'preact/hooks'
 import { forget, useApi } from '../api'
 import { useRestore } from '../focus'
 import { Folder, useFolders } from '../folders'
-import { copy, gains, Group as Body, loadWorld } from './access'
 import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, Prof, Switch, useAct } from './common'
-import { FolderPick, useOpens } from './foldertools'
+import { FolderPick, useOpens, whoOpens } from './foldertools'
 import { Labels, useLibRefs } from './limits'
 
+export type Body = { name: string; pids: string[]; ships: string[]; libs: string[]; folders: string[]; age: number | null; unrated: boolean; block: string[] }
 export type Group = Body & { gid: string }
+// A group that is not made yet is asked about under an id chosen here, which no group has.
+const newGid = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('')
 export const useGroups = () => useApi<Group[]>('/api/admin/groups')
 
 // What the groups of one person or ship set, as one line for a list or a form.
@@ -37,7 +39,7 @@ function GroupForm({ g, ship, done, onClose }: { g: Group | null; ship: string; 
     const body: Partial<Body> = g ? Object.fromEntries(Object.entries(full).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify((g as any)[k]))) : full
     const go = async () => { if (g) await adm('/groups/' + enc(g.gid), 'PUT', body); else await adm('/groups', 'POST', body); forget(); done(); return true }
     run(async () => {
-      await opens.guard(d => { d.groups[g?.gid ?? 'new'] = { ...(g ? d.groups[g.gid] : blank), ...body } }, async () => { await run(go, 'Group saved') }, 'Save the group')
+      await opens.guard([{ group: { gid: g?.gid ?? newGid(), group: body } }], async () => { await run(go, 'Group saved') }, 'Save the group')
     })
   }
   const people = (profiles ?? []).filter(p => !p.owner)
@@ -84,14 +86,13 @@ function GroupForm({ g, ship, done, onClose }: { g: Group | null; ship: string; 
 function DeleteGroup({ g, onClose, done }: { g: Group; onClose: () => void; done: () => void }) {
   const { busy, run } = useAct()
   const [lines, setLines] = useState<string[] | null | 'failed'>(null)
-  const check = () => { setLines(null); loadWorld().then(w => setLines(gains(w, copy(w, d => { delete d.groups[g.gid] }))), () => setLines('failed')) }
-  useEffect(check, [])
+  useEffect(() => { whoOpens([{ 'drop-group': { gid: g.gid } }]).then(l => setLines(l ?? 'failed')) }, [])
   const n = g.pids.length + g.ships.length
   const text = [
     `${n === 0 ? 'Nobody is in it.' : `Its ${n} member${n === 1 ? '' : 's'} stay${n === 1 ? 's' : ''}, with their own limits.`} What the group opened closes for them, unless they have it in another way.`,
-    lines === null ? '' : lines === 'failed' ? 'Could not check who would see more. Try again.' : lines.length ? 'Its age limit and blocked labels end for them as well, so more can show: ' + lines.join(' ') : 'Nobody sees more.',
+    lines === null ? '' : lines === 'failed' ? 'Cannot tell who this changes. Deleting the group may let someone see more.' : lines.length ? 'Its age limit and blocked labels end for them as well, so more can show: ' + lines.join(' ') : 'Nobody sees more.',
   ].filter(Boolean).join(' ')
-  return <Confirm title={`Delete the group ${g.name}?`} text={text} yes="Delete group" busy={busy} wait={!Array.isArray(lines)} onNo={onClose}
+  return <Confirm title={`Delete the group ${g.name}?`} text={text} yes="Delete group" busy={busy} wait={lines === null} onNo={onClose}
     onYes={() => run(async () => { await adm('/groups/' + enc(g.gid), 'DELETE'); forget(); done() }, 'Group deleted')} />
 }
 

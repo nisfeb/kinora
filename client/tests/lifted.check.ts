@@ -1,16 +1,17 @@
-// Run with: node --test tests/gains.check.ts (the pure part of the warning, no browser)
+// Run with: node --test tests/lifted.check.ts (the sentences about lifted limits, no browser)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { copy, gains, pkey, type Group, type World } from '../src/owner/gains.ts'
+import { lifted, type Act, type G, type View } from '../src/owner/lifted.ts'
 
 const L = { libs: [] as string[], items: [] as string[], age: null as number | null, unrated: false, allow: [] as string[], block: [] as string[], downloads: false, height: null, streams: null, until: null as number | null, folders: [] as string[] }
-const G: Group = { name: 'Kids', pids: ['pip'], ships: [], libs: [], folders: [], age: null, unrated: false, block: [] }
-const world = (own: Partial<typeof L>, g?: Partial<Group>): World => ({
-  folders: {}, groups: g ? { g1: { ...G, ...g } } : {}, libs: {}, titles: {},
-  people: { [pkey('pip')]: { name: 'Pip', limits: { ...L, ...own } } },
+const KIDS: G = { name: 'Kids', pids: ['pip'], ships: [], folders: [], age: null, unrated: false, block: [] }
+const world = (own: Partial<typeof L>, g?: Partial<G>): View => ({
+  groups: g ? { g1: { ...KIDS, ...g } } : {},
+  people: { 'p:pip': { name: 'Pip', limits: { ...L, ...own } } },
 })
-const say = (a: World, f: (d: World) => void) => gains(a, copy(a, f)).join(' ')
-const own = (p: Partial<typeof L>) => (d: World) => { Object.assign(d.people[pkey('pip')].limits, p) }
+const say = (a: View, acts: Act[]) => lifted(a, acts).join(' ')
+const own = (p: Partial<typeof L>): Act[] => [{ profile: { pid: 'pip', profile: { limits: p } } }]
+const leave = (gid = 'g1'): Act[] => [{ group: { gid, group: { pids: [] } } }]
 
 test('own unrated off to on, with an age limit', () => {
   assert.match(say(world({ age: 8 }), own({ unrated: true })), /no longer has the block on titles with no rating/)
@@ -34,19 +35,13 @@ test('an end date cleared or moved later opens titles, and one moved nearer does
 })
 test('leaving a group with unrated off, at the same age, opens unrated titles', () => {
   const w = world({ age: 8, unrated: true }, { age: 8, unrated: false })
-  assert.match(say(w, d => { d.groups.g1.pids = [] }), /block on titles with no rating/)
+  assert.match(say(w, leave()), /block on titles with no rating/)
 })
 test('leaving a group that has an age limit lifts it', () => {
-  assert.match(say(world({}, { age: 8 }), d => { d.groups.g1.pids = [] }), /age limit of 8/)
+  assert.match(say(world({}, { age: 8 }), leave()), /age limit of 8/)
 })
 test('a blocked label is compared without regard to case', () => {
   assert.equal(say(world({ block: ['Gore'] }), own({ block: ['gore'] })), '')
   assert.match(say(world({ block: ['Gore'] }), own({ block: [] })), /gore/)
 })
 
-test('a folder with titles that are not in the catalog says how many', () => {
-  const w = world({})
-  w.folders.f1 = { name: 'F', parent: null, items: ['~fed:gone1', '~fed:gone2'] }
-  assert.match(say(w, own({ folders: ['f1'] })), /also given 2 titles that are not in the catalog now/)
-  assert.equal(say(w, d => { d.folders.f1.items = [] }), '')
-})

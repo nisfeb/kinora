@@ -6,7 +6,6 @@ import { Avatar } from '../ui'
 import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, Prof, useAct } from './common'
 import { groupNote, useGroups } from './groups'
 import { useOpens } from './foldertools'
-import { pkey } from './access'
 import { describe, everything, Limits, LimitsForm, useLibRefs } from './limits'
 
 const COLOURS = ['#c9733a', '#4f7cac', '#7a6a9c', '#4c9a78', '#b5546b', '#c2a13b', '#5f8f9e', '#8a8f98']
@@ -34,7 +33,7 @@ function ProfileForm({ p, ship, libs, used, note, done, onClose }: { p: Prof | n
     }
     // A change of limits on a profile that exists can open titles to it. The gateway cannot say so without the agent, so a ship alone does not ask.
     if (!p || owner || SHIP) return void run(go, 'Profile saved')
-    run(() => opens.guard(d => { d.people[pkey(p.id)].limits = lim }, async () => { await run(go, 'Profile saved') }, 'Save anyway'))
+    run(() => opens.guard([{ profile: { pid: p.id, profile: { limits: lim } } }], async () => { await run(go, 'Profile saved') }, 'Save anyway'))
   }
   return (
     <Modal label={p ? 'Edit profile ' + p.name : 'Add a profile'} onClose={onClose} wide>

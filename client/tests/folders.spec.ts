@@ -124,7 +124,7 @@ test('a move that opens a folder says to whom and what, and nothing moves until 
   await page.getByRole('menuitemradio', { name: 'Cozy', exact: true }).click()
   await dlg.getByRole('button', { name: 'Save' }).click()
   const ask = page.getByRole('alertdialog')
-  await expect(ask).toContainText('Nora can see 1 more title: The Lantern Keepers.')
+  await expect(ask).toContainText('Nora will see 1 more title: The Lantern Keepers.')
   await expect(ask).not.toContainText('Guest') // Guest has the library already
   expect((await named(page, 'Private')).parent).toBeNull()
   await ask.getByRole('button', { name: 'Cancel' }).click()
@@ -158,7 +158,7 @@ test('a title goes into a folder from its own page, and a warning names who sees
   await expect(dlg.getByRole('switch', { name: 'Private' })).toHaveAttribute('aria-checked', 'true')
   await dlg.getByRole('switch', { name: /^Cozy$/ }).click()
   const ask = page.getByRole('alertdialog')
-  await expect(ask).toContainText('Nora can see 1 more title: Vesper.')
+  await expect(ask).toContainText('Nora will see 1 more title: Vesper.')
   await ask.getByRole('button', { name: 'Cancel' }).click()
   await expect(dlg.getByRole('switch', { name: /^Cozy$/ })).toHaveAttribute('aria-checked', 'false')
   expect(await unnamed(page)).toEqual([])
@@ -167,6 +167,32 @@ test('a title goes into a folder from its own page, and a warning names who sees
   await toast(page, 'Taken out of Private.')
   const vis = (await (await page.request.get('/api/folders?ref=~fed:vesper')).json()).filter((f: any) => f.has)
   expect(vis).toEqual([])
+})
+
+test('when the ship cannot say who a grant reaches, the owner is told so and nothing is saved until they confirm', async ({ page }) => {
+  await nora(page)
+  for (const how of ['abort', 'refused'] as const) {
+    await page.route('**/api/admin/would', r => (how === 'abort' ? r.abort() : r.fulfill({ status: 409, json: { error: 'refused', message: 'The ship would not accept that change.' } })))
+    await page.goto('/#/owner/profiles')
+    await page.getByRole('button', { name: 'Edit Nora' }).click()
+    const dlg = page.getByRole('dialog')
+    await dlg.getByRole('switch', { name: 'Private' }).click()
+    await dlg.getByRole('button', { name: 'Save' }).click()
+    const ask = page.getByRole('alertdialog', { name: 'Cannot tell who this changes' })
+    await expect(ask).toBeVisible()
+    await expect(ask).not.toContainText('nothing changes')
+    await ask.getByRole('button', { name: 'Cancel' }).click()
+    const grants = async () => (await (await page.request.get('/api/admin/profiles')).json()).find((p: any) => p.id === 'nora').limits.folders
+    expect(await grants()).not.toContain('privatefold1')
+    await page.unroute('**/api/admin/would')
+  }
+  await page.goto('/#/owner/profiles')
+  await page.getByRole('button', { name: 'Edit Nora' }).click()
+  await page.route('**/api/admin/would', r => r.abort())
+  await page.getByRole('dialog').getByRole('switch', { name: 'Private' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('alertdialog', { name: 'Cannot tell who this changes' }).getByRole('button', { name: 'Save anyway' }).click()
+  await toast(page, 'Profile saved')
 })
 
 test('a title that nobody gains is not warned about', async ({ page }) => {
@@ -186,7 +212,7 @@ test('a grant on a profile warns, and a refusal keeps the old grant', async ({ p
   await dlg.getByRole('switch', { name: 'Private' }).click()
   await dlg.getByRole('button', { name: 'Save' }).click()
   const ask = page.getByRole('alertdialog')
-  await expect(ask).toContainText('Nora can see 1 more title: The Lantern Keepers.')
+  await expect(ask).toContainText('Nora will see 1 more title: The Lantern Keepers.')
   await ask.getByRole('button', { name: 'Cancel' }).click()
   const guest = async () => (await (await page.request.get('/api/admin/profiles')).json()).find((p: any) => p.id === 'nora').limits.folders
   expect(await guest()).not.toContain('privatefold1')
@@ -211,7 +237,7 @@ test('a group opens folders and limits for its members, and leaving it takes the
   await dlg.getByLabel('Highest age that may be shown').fill('13') // The Lantern Keepers is PG-13
   await dlg.getByRole('button', { name: 'Save group' }).click()
   const ask = page.getByRole('alertdialog')
-  await expect(ask).toContainText('Nora can see 1 more title: The Lantern Keepers.')
+  await expect(ask).toContainText('Nora will see 1 more title: The Lantern Keepers.')
   expect(await (await page.request.get('/api/admin/groups')).json()).toEqual([])
   await ask.getByRole('button', { name: 'Save the group' }).click()
   await toast(page, 'Group saved')
@@ -245,7 +271,7 @@ test('a share is warned about the same way, and a ship in a group needs its shar
   const dlg = page.getByRole('dialog')
   await dlg.getByRole('switch', { name: 'Private' }).click()
   await dlg.getByRole('button', { name: 'Save share' }).click()
-  await expect(page.getByRole('alertdialog')).toContainText('~dun can see 1 more title: The Lantern Keepers.')
+  await expect(page.getByRole('alertdialog')).toContainText('The friend ~dun will see 1 more title: The Lantern Keepers.')
   await page.getByRole('alertdialog').getByRole('button', { name: 'Save anyway' }).click()
   await toast(page, 'Share saved')
   const share = (await (await page.request.get('/api/admin/shares')).json()).find((s: any) => s.ship === '~dun')
@@ -266,7 +292,7 @@ test('adding a member to a group that opens a folder warns, and a refusal change
   await dlg.getByRole('switch', { name: 'Nora' }).click()
   await dlg.getByRole('button', { name: 'Save group' }).click()
   const ask = page.getByRole('alertdialog')
-  await expect(ask).toContainText('Nora can see 1 more title: The Lantern Keepers.')
+  await expect(ask).toContainText('Nora will see 1 more title: The Lantern Keepers.')
   await ask.getByRole('button', { name: 'Cancel' }).click()
   expect((await groups(page))[0].pids).toEqual([])
   await dlg.getByRole('button', { name: 'Save group' }).click()
@@ -351,16 +377,16 @@ test('a failed filing says which titles went in, and a retry does not make the f
   expect((await folders(page)).filter((f: any) => f.name === 'Fresh')).toHaveLength(1)
 })
 
-test('deleting a group waits for the check, and a failed check does not say that nobody gains', async ({ page }) => {
+test('deleting a group when the ship cannot say does not say that nobody gains, and asks for a clear yes', async ({ page }) => {
   await pip(page)
   await group(page, { pids: ['pip'], age: 8 })
-  await page.route('**/api/admin/access', r => r.abort())
+  await page.route('**/api/admin/would', r => r.abort())
   await page.goto('/#/owner/groups')
   await page.getByRole('button', { name: 'Delete Little' }).click()
   const ask = page.getByRole('alertdialog')
-  await expect(ask).toContainText('Could not check who would see more. Try again.')
+  await expect(ask).toContainText('Cannot tell who this changes')
   await expect(ask).not.toContainText('Nobody sees more.')
-  await expect(ask.getByRole('button', { name: 'Delete group' })).toBeDisabled()
+  await ask.getByRole('button', { name: 'Cancel' }).click()
   expect(await groups(page)).toHaveLength(1)
 })
 

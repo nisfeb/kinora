@@ -1,4 +1,4 @@
-import { core, fail, guard, obj, poke, qs } from './browse.js';
+import { fail, guard, obj, poke } from './browse.js';
 import { access, name } from './folders.js';
 
 // Groups, owner only. The agent combines a group with each member's own limits.
@@ -7,7 +7,6 @@ const FID = /^[a-z0-9]{12}$/;
 const PID = /^[a-z0-9-]{1,32}$/;
 const SHIP = /^~[a-z]+(--?[a-z]+)*$/;
 // ponytail: 1 to 32, not 8, so the mock's short ids pass. Real ids are longer, and the check that a title exists and is visible follows.
-const REF = /^~[a-z-]+:[a-z0-9]{1,32}$/;
 const LREF = /^~[a-z-]+:[a-z0-9_-]+$/;
 const MAX = { groups: 100, members: 200, folders: 200, block: 100 };
 const bad = (m) => fail(400, 'bad-request', m);
@@ -53,7 +52,6 @@ export const newGroup = (acc, b, have) => {
 };
 
 export function groups(ctx) {
-  const { ix } = core(ctx);
 
   const one = (acc, gid) => {
     if (!GID.test(gid) || !Object.hasOwn(acc.groups ?? {}, gid)) throw fail(404, 'missing', 'No such group.');
@@ -81,24 +79,8 @@ export function groups(ctx) {
     return { ok: true };
   };
 
-  // What each profile and ship really has after groups and folders, and the titles of the folders by name
-  // `refs` (a comma list) adds titles that are not in a folder yet, so a form can ask who would gain them
-  const all = async ({ query }) => {
-    const acc = await access(ctx);
-    const x = await ix();
-    const titles = {};
-    const asked = (qs(query).refs ?? '').split(',').filter(Boolean);
-    if (asked.length > 200 || !asked.every((r) => REF.test(r))) throw bad('refs is not a list of titles.');
-    const all = [...Object.values(acc.folders ?? {}).flatMap((f) => f.items ?? []), ...asked];
-    for (const r of all) {
-      const n = x.byRef.get(r);
-      if (n && !titles[r]) titles[r] = { title: n.it.title, lib: `${n.ship}:${n.it.lib}`, kind: n.kind };
-    }
-    return { ...acc, titles };
-  };
-
   const r = (m, p, f) => [m, `/api/admin${p}`, 'owner', guard(f)];
-  return [r('GET', '/groups', getAll), r('POST', '/groups', make), r('PUT', '/groups/:gid', change), r('DELETE', '/groups/:gid', drop), r('GET', '/access', all)];
+  return [r('GET', '/groups', getAll), r('POST', '/groups', make), r('PUT', '/groups/:gid', change), r('DELETE', '/groups/:gid', drop)];
 }
 
 export default groups;

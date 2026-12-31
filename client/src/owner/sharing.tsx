@@ -3,7 +3,6 @@ import { Card, forget, SHIP as ALONE, useApi } from '../api'
 import { useRestore } from '../focus'
 import { Art } from '../ui'
 import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, Switch, useAct, when } from './common'
-import { skey } from './access'
 import { useOpens } from './foldertools'
 import { groupNote, useGroups } from './groups'
 import { describe, Limits, LimitsForm, NO_LIMITS, useLibRefs } from './limits'
@@ -46,7 +45,7 @@ function ShareForm({ s, taken, ship, libs, note, done, onClose, onPreview }: { s
     const go = async () => { await adm('/shares/' + enc(name), 'PUT', { limits: lim, comet }); forget(); done() }
     // Without the gateway there is no agent to ask, and no folders to open.
     if (!s || ALONE) return void run(go, 'Share saved')
-    run(() => opens.guard(d => { d.people[skey(s.ship)].limits = lim }, async () => { await run(go, 'Share saved') }, 'Save anyway'))
+    run(() => opens.guard([{ share: { ship: s.ship, limits: lim, comet } }], async () => { await run(go, 'Share saved') }, 'Save anyway'))
   }
   return (
     <Modal label={s ? 'Edit share with ' + s.ship : 'Share with a ship'} onClose={onClose} wide>

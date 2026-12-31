@@ -5,6 +5,7 @@
 import { EventEmitter } from 'node:events'
 import folderRoutes from '../../gateway/routes/folders.js'
 import groupRoutes from '../../gateway/routes/groups.js'
+import editRoutes from '../../gateway/routes/edit.js'
 
 const AGE = { G: 0, 'TV-Y': 0, PG: 10, 'TV-PG': 10, 'PG-13': 13, 'TV-14': 14, R: 17, 'TV-MA': 17 }
 const err = (status, error, message) => Object.assign(new Error(message), { status, error })
@@ -110,6 +111,49 @@ export function makeAccess(S, seed) {
     S.emit('profiles') // the gateway is told with a profiles fact, and the pages read again
   }
 
+  // Who would see more or less after a list of actions: do them one after the other, look, and put everything
+  // back, as the agent does on a copy. Our own titles only, for each profile that is not an owner and each share.
+  function would(list) {
+    const clone = v => structuredClone(v)
+    const keep = { folders: new Map([...folders].map(([k, f]) => [k, { ...f, items: new Set(f.items) }])), groups: clone([...groups]), profiles: clone(profiles.map(p => p.limits)), shares: clone([...(S.shares ?? [])]) }
+    const ours = () => [...items.values()].filter(i => !i.from && ['movie', 'show', 'artist', 'album', 'track'].includes(i.kind))
+    const look = () => {
+      lookup()
+      const out = new Map()
+      for (const p of profiles) if (!p.owner) out.set('profiles/' + p.id, new Set(ours().filter(visibleOf(p.id)).map(i => i.ref)))
+      for (const [s, v] of S.shares ?? []) { const ok = sees(effective(v.limits, mine(s, true))); out.set('ships/' + s, new Set(ours().filter(ok).map(i => i.ref))) }
+      return out
+    }
+    const was = look()
+    let now
+    try {
+      for (const a of list) {
+        const [k, v] = Object.entries(a)[0]
+        if (k === 'profile') profiles.find(p => p.id === v.pid).limits = clone(v.profile.limits)
+        else if (k === 'share') S.shares.set(v.ship, { ...(S.shares.get(v.ship) ?? {}), limits: clone(v.limits), comet: v.comet })
+        else if (k === 'unshare') { S.shares.delete(v.ship); dropMember(v.ship) }
+        else poke(a)
+      }
+      now = look()
+    } catch (e) {
+      if (e.error !== 'refused') throw e
+      return { error: 'refused' }
+    } finally {
+      folders.clear(); keep.folders.forEach((f, k) => folders.set(k, f))
+      groups.clear(); keep.groups.forEach(([k, g]) => groups.set(k, g))
+      profiles.forEach((p, i) => { p.limits = keep.profiles[i] })
+      S.shares?.clear(); keep.shares.forEach(([k, v]) => S.shares.set(k, v))
+    }
+    const r = { profiles: {}, ships: {} }
+    for (const [key, b] of was) {
+      const [k, who] = key.split('/')
+      const a = now.get(key) ?? new Set()
+      const [gain, lose] = [[...a].filter(x => !b.has(x)), [...b].filter(x => !a.has(x))]
+      if (gain.length || lose.length) r[k][who] = { gain: { count: gain.length, refs: gain.slice(0, 20) }, lose: { count: lose.length, refs: lose.slice(0, 20) } }
+    }
+    return r
+  }
+
   const scry = path => {
     let m
     if (path === '/access') {
@@ -121,6 +165,7 @@ export function makeAccess(S, seed) {
       }
     }
     if (path === '/shares') return Object.fromEntries(S.shares ?? [])
+    if (path.startsWith('/would/')) return would(JSON.parse(Buffer.from(path.slice(7), 'hex').reverse().toString()))
     if ((m = /^\/folders-for\/(.+)$/.exec(path))) return foldersFor(m[1]).map(f => ({ ...f, refs: [...f.refs] }))
     throw err(404, 'missing', path)
   }
@@ -133,7 +178,8 @@ export function makeAccess(S, seed) {
     folders: async pid => foldersFor(pid),
   })
   const ctx = { ship: { name: '~fed', up: true, poke: async a => poke(a), scry: async p => scry(p) }, mirror }
-  const routes = [...folderRoutes(ctx), ...groupRoutes(ctx)]
+  // the one route that asks who gains is the gateway's own, and asks the mock agent above
+  const routes = [...folderRoutes(ctx), ...groupRoutes(ctx), ...editRoutes(ctx).filter(r => r[1] === '/api/admin/would')]
 
   // Runs a request of the gateway routes. `owner` is true for an owner profile on an owner device.
   async function call(method, path, q, body, who) {
