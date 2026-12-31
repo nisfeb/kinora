@@ -36,8 +36,10 @@ export function Modal({ label, onClose, children, role, wide }: { label: string;
   // A list that was drawn again behind the dialog has a new button in the place of the old one, which data-fk finds.
   useEffect(() => () => {
     const k = from?.dataset.fk
-    const el = from && document.contains(from) ? from : k ? [...document.querySelectorAll<HTMLElement>('[data-fk]')].find(e => e.dataset.fk === k) : null
-    el?.focus({ preventScroll: true })
+    const back = () => (from && document.contains(from) ? from : k ? [...document.querySelectorAll<HTMLElement>('[data-fk]')].find(e => e.dataset.fk === k) : null)?.focus({ preventScroll: true })
+    back()
+    // a list that is fetched again just after the dialog closes draws its buttons anew, so look once more
+    setTimeout(() => { if (document.activeElement === document.body) back() }, 250)
   }, [])
   const key = (e: KeyboardEvent) => {
     if (e.defaultPrevented) return // a menu inside the dialog has already taken the key

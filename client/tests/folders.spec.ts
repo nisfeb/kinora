@@ -329,7 +329,7 @@ test('a group that blocks unrated titles is left, and the warning says that too'
 
 test('an artist in a folder is counted and not left out without a word', async ({ page }) => {
   // the items route lists films and shows only, so a folder with an artist counts one more than it lists. The mock has no music here.
-  await page.route('**/api/folders', async r => { const l = await (await r.fetch()).json(); await r.fulfill({ json: l.map((f: any) => f.fid === 'cozyfolder01' ? { ...f, count: f.count + 1 } : f) }) })
+  await page.route('**/api/folders', async r => { try { const l = await (await r.fetch()).json(); await r.fulfill({ json: l.map((f: any) => f.fid === 'cozyfolder01' ? { ...f, count: f.count + 1 } : f) }) } catch {} }) // a page that moved on drops the call
   await page.goto('/#/folders/cozyfolder01')
   await expect(page.getByRole('link', { name: /Paper Moons/ })).toBeVisible()
   await expect(page.getByRole('note')).toHaveText('1 title in this folder is an artist or album and cannot be listed here yet.')
