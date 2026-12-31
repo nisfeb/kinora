@@ -77,7 +77,7 @@ try {
   const open = async (p, viewport = { width: 1280, height: 720 }) => { const q = await (await b.newContext({ viewport })).newPage(); q.setDefaultTimeout(20000); await q.goto(p.gw.url); return q }
   const btn = (p, name) => p.getByRole('button', { name, exact: true }).click()
   const sw = (d, name) => d.getByRole('switch', { name, exact: true }).setChecked(true)
-  const section = async (p, name) => { if (!await p.getByRole('navigation', { name: 'Owner sections' }).count()) { await btn(p, 'Profile'); await p.getByRole('menuitemradio', { name: /Owner/ }).click() } await p.getByRole('navigation', { name: 'Owner sections' }).getByRole('link', { name, exact: true }).click() }
+  const section = async (p, name) => { if (!await p.getByRole('navigation', { name: 'Owner sections' }).count()) { await btn(p, 'Profile'); await p.getByRole('menuitem', { name: /Owner/ }).click() } await p.getByRole('navigation', { name: 'Owner sections' }).getByRole('link', { name, exact: true }).click() }
   const play = async (p, title) => {
     await p.locator('.top nav a', { hasText: 'Movies' }).first().click()
     await p.locator('.grid .card', { hasText: title }).first().click(); await p.locator('.info h1', { hasText: title }).waitFor()

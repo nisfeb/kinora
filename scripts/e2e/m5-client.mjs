@@ -67,7 +67,7 @@ try {
     const back = () => tv ? p.keyboard.press('Escape') : p.goBack()
     const title = t => p.locator('.info h1', { hasText: t }).waitFor()
     const wake = async () => { if (tv) await p.keyboard.press('ArrowUp'); else { await p.mouse.move(100, 200); await p.mouse.move(120, 220) } }
-    const menu = async name => { await tap(role('button', 'Profile')); await tap(role('menuitemradio', name)) }
+    const menu = async name => { await tap(role('button', 'Profile')); await tap(role('menuitem', name)) }
 
     await check('sign in and choose a profile', async () => {
       await shot('welcome'); await tap(role('tab', 'I am the owner'))
