@@ -51,7 +51,7 @@ export async function start(raw, { log = defaultLog } = {}) {
   const auth = new Auth({ db, ship, mirror });
   const tmdb = new Tmdb({ db, key: config.tmdbKey });
   const art = new Art({ db, dataDir: config.data, tmdb });
-  const ctx = { config, db, ship, mirror, auth, art, log };
+  const ctx = { config, db, ship, mirror, auth, art, tmdb, log };
   ctx.rooms = new Rooms(ship);
   ctx.wire = new Wire({ ship, db, log });
   ctx.local = local(ctx);
@@ -59,13 +59,14 @@ export async function start(raw, { log = defaultLog } = {}) {
   ctx.host = host(ctx);
 
   // at most 200 items a poke, in order, so parents come before children
-  const push = async ({ set = [], del = [], library }) => {
+  const push = async ({ set = [], del = [], library, moved }) => {
     if (library) return ship.poke({ library });
+    if (moved) return ship.poke({ moved });
     for (let i = 0; i < Math.max(set.length, del.length, 1); i += 200) {
       await ship.poke({ items: { set: set.slice(i, i + 200), del: del.slice(i, i + 200) } });
     }
   };
-  const scanner = ctx.scanner = new Scanner({ db, push, tmdb, probes: Number(process.env.KINORA_PROBES) || 4, have: (lid) => {
+  const scanner = ctx.scanner = new Scanner({ db, push, tmdb, probes: Number(process.env.KINORA_PROBES) || 4, edits: () => ship.scry('/catalog').then((c) => c?.edits ?? null, () => null), have: (lid) => {
     if (!mirror.up) return null;
     return mirror.libs().some((l) => l.ship === ship.name && l.lid === lid) && ((iid) => mirror.item(`${ship.name}:${iid}`));
   } });

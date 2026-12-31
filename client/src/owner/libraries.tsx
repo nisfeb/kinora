@@ -4,7 +4,7 @@ import { useRestore } from '../focus'
 import { Icon } from '../ui'
 import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, useAct } from './common'
 
-type Scan = { loading?: boolean; running: boolean; lid?: string | null; seen?: number; total?: number; errors?: string[] }
+type Scan = { loading?: boolean; running: boolean; lid?: string | null; seen?: number; total?: number; phase?: string; errors?: string[] }
 type Folders = { path: string; parent: string | null; dirs: string[] }
 
 // A scan reports itself over the event stream, which keeps this live.
@@ -33,11 +33,11 @@ function FolderPicker({ onPick, onClose }: { onPick: (p: string) => void; onClos
   if (data) last.current = data
   const f = data ?? last.current
   const list = useRef<HTMLUListElement>(null)
-  // Going into a folder removes the button that had focus, and opening it leaves focus behind it. Keep focus in the dialog, on the first folder.
+  // Going into a folder removes the button that had focus, and opening it leaves focus on the dialog itself. Keep focus in the dialog, on the first folder.
   useEffect(() => {
     const a = document.activeElement
     const dlg = list.current?.closest<HTMLElement>('[role=dialog]')
-    if (f && dlg && !dlg.contains(a)) dlg.querySelector<HTMLElement>('.folders button, .btn.primary')?.focus()
+    if (f && dlg && (a === dlg || !dlg.contains(a))) dlg.querySelector<HTMLElement>('.folders button, .btn.primary')?.focus()
   }, [f?.path])
   return (
     <Modal label="Choose a folder" onClose={onClose}>
@@ -152,7 +152,7 @@ export function Libraries() {
       <div class="panel" role="status" aria-live="polite" data-scan={scan.running ? 'running' : 'idle'}>
         {scan.running ? (
           <>
-            <p><span class="spin" /> Scanning {nameOf(scan.lid) ?? 'every library'}: {scan.seen ?? 0} of {scan.total || '…'} files</p>
+            <p><span class="spin" /> {scan.phase === 'tmdb' ? 'Looking up titles on TMDB' : 'Scanning ' + (nameOf(scan.lid) ?? 'every library')}: {scan.seen ?? 0} of {scan.total || '…'} {scan.phase === 'tmdb' ? 'titles' : 'files'}</p>
             <progress aria-label="Scan progress" max={scan.total || undefined} value={scan.total ? scan.seen ?? 0 : undefined}>{pct}%</progress>
           </>
         ) : scan.loading ? <p class="muted"><span class="spin" /> Reading</p>

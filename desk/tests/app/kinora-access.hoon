@@ -505,6 +505,27 @@
   =^  l  w  (go w pel t0 [%ask 'q1' %owner fed %open 's1' 'a1' %play '{}'])
   (ok %no-items =((ups l fed) ~[[%serve 'q1' pel [%open 's1' 'a1' %play '{}'] shut]]))
 ::
+++  test-unrated-and-at-least-pg-on-every-path
+  =/  try
+    |=  [n=@tas age=@ud unrated=? want=?]
+    ^-  tang
+    =/  l=limits:sur  wide
+    =.  l  l(age `age, unrated unrated)
+    =/  w  (dos wide-world ~[[%items ~[(mk 'x1' `'NR / PG')] ~] (kid l) [%share pel l %.n]])
+    ;:  weld
+      (ok (cat 3 n '-profile') =(want (~(has in (sees w 'kid')) '~fed:x1')))
+      (ok (cat 3 n '-share') =(want (~(has in (shown w pel)) '~fed:x1')))
+      (ok (cat 3 n '-shelf') =(want (~(has in (shelf w)) 'x1')))
+      ::  what the page without a gateway asks on the friend's own ship
+      (ok (cat 3 n '-page') =(want (has-atom (jsn w pel /x/visible/owner) '~fed:x1')))
+      (ok (cat 3 n '-play') =(want =(`json`[%o (my ~[['ok' b+&] ['height' ~]])] (jsn w pel /x/may/owner/'~fed'/x1/play))))
+    ==
+  ;:  weld
+    (try %no-unrated 18 %.n %.n)
+    (try %too-young 9 %.y %.n)
+    (try %old-enough 10 %.y %.y)
+  ==
+::
 ++  test-a-strict-group-on-every-path
   =/  w  wide-world
   =/  w1  (do w [%group g1 strict])

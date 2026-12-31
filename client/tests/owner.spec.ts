@@ -331,6 +331,18 @@ test.describe('settings and status', () => {
     expect(await a.get('/settings')).toMatchObject({ cacheGiB: 50, encoder: 'vaapi', tmdb: true, tmdbKey: true })
   })
 
+  test('the TMDB credit shows in settings only while the lookup is on', async ({ page }) => {
+    await go(page, 'settings')
+    await expect(page.locator('.tmdb-credit')).toHaveCount(0) // no key
+    await page.request.post('/mock/config', { data: { tmdbKey: true } })
+    await page.reload()
+    const sw = page.getByRole('switch', { name: 'Look up posters and descriptions online (TMDB)' })
+    await expect(sw).toBeVisible()
+    await expect(page.locator('.tmdb-credit')).toHaveCount(0) // a key, and the lookup off
+    await sw.click()
+    await expect(page.locator('.tmdb-credit')).toHaveCount(1)
+  })
+
   test('status names what is missing', async ({ page, csp }) => {
     await go(page, 'status')
     await expect(page.locator('.st', { hasText: 'ffmpeg' })).toContainText('ffmpeg version')
@@ -358,9 +370,10 @@ test.describe('item edit', () => {
     await expect(dlg.getByText('Use a year between 1800 and 2200')).toBeVisible()
     await dlg.getByLabel('Year', { exact: true }).fill('2012')
     await expect(dlg.getByText(/No profile or friend sees more|will see \d+ more|will no longer see|Cannot tell who/).first()).toBeVisible()
+    const opens = await dlg.getByText(/will see \d+ more/).count() // the form has said by now if it asks
     await dlg.getByRole('button', { name: 'Save' }).click()
     const more = page.getByRole('alertdialog', { name: 'This lets people see more' })
-    await more.waitFor({ timeout: 700 }).then(() => more.getByRole('button', { name: 'Save and let them see it' }).click(), () => {})
+    if (opens) await more.getByRole('button', { name: 'Save and let them see it' }).click()
     await expect(page.locator('.info h1')).toHaveText('Marigold Road (restored)')
     await expect(page.locator('.info .chip')).toHaveText('PG-13')
     const c = await (await page.request.get('/api/items/~fed:marigold')).json()
@@ -376,10 +389,11 @@ test.describe('item edit', () => {
       const dlg = page.getByRole('dialog', { name: /^Edit / })
       await dlg.getByLabel(label, { exact: true }).fill(text)
       await expect(dlg.getByText(/No profile or friend sees more|will see \d+ more|will no longer see|Cannot tell who/).first()).toBeVisible()
+      const opens = await dlg.getByText(/will see \d+ more/).count() // the form has said by now if it asks
       await dlg.getByRole('button', { name: 'Save' }).click()
       if (text === '') await page.getByRole('alertdialog').getByRole('button', { name: 'Clear the rating' }).click()
       const more = page.getByRole('alertdialog', { name: 'This lets people see more' })
-      await more.waitFor({ timeout: 700 }).then(() => more.getByRole('button', { name: 'Save and let them see it' }).click(), () => {})
+      if (opens) await more.getByRole('button', { name: 'Save and let them see it' }).click()
       await expect(dlg).toHaveCount(0)
     }
     await save('Title', 'Marigold Lane')
@@ -425,6 +439,25 @@ test.describe('owner dialogs, found by the hunt', () => {
     await page.keyboard.press('Escape')
     await expect(pick).toHaveCount(0)
     await expect(page.getByRole('dialog', { name: 'Add a library' })).toBeVisible()
+  })
+
+  test('a dialog has the focus as soon as it is drawn, so a key never goes to what lies below', async ({ page }) => {
+    await go(page, 'libraries')
+    // the first moment that each dialog is on the page, before the browser paints
+    await page.evaluate(() => {
+      const w = window as any
+      w.first = []
+      new MutationObserver(ms => {
+        for (const m of ms) for (const n of m.addedNodes) {
+          const d = n instanceof HTMLElement && (n.matches('[role=dialog]') ? n : n.querySelector('[role=dialog]'))
+          if (d) w.first.push([d.getAttribute('aria-label'), d.contains(document.activeElement)])
+        }
+      }).observe(document.body, { childList: true, subtree: true })
+    })
+    await page.getByRole('button', { name: 'Add a library' }).click()
+    await page.getByRole('dialog', { name: 'Add a library' }).getByRole('button', { name: 'Add a folder' }).click()
+    await expect(page.getByRole('dialog', { name: 'Choose a folder' })).toBeVisible()
+    expect(await page.evaluate(() => (window as any).first)).toEqual([['Add a library', true], ['Choose a folder', true]])
   })
 
   test('U8 the remove button of a chosen folder stays small', async ({ page }) => {

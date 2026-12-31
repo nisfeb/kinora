@@ -782,12 +782,13 @@ test('[U32] a new page takes the focus, and the arrows still scroll it', async (
   await expect(page.locator('#main')).toBeFocused()
   await page.keyboard.press('ArrowDown')
   await expect(page.locator('#main')).toBeFocused()
-  // a dialog keeps its own focus
+  // a dialog goes with its page, and the focus goes to the new page and not to nothing
   await page.goto('/#/owner/libraries')
   await page.getByRole('button', { name: 'Add a library' }).click()
   await expect(page.locator('[aria-modal]')).toBeVisible()
   await page.evaluate(() => { location.hash = '#/search' })
-  await expect(page.locator('#main')).not.toBeFocused()
+  await expect(page.locator('[aria-modal]')).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('#main'))).toBe(true)
 })
 
 test('[U67] one save reads the lists again once', async ({ page }) => {

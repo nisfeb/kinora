@@ -5,6 +5,7 @@ import { ageOf } from '../ages.js';
 const REF = /^~[a-z-]+:[a-z0-9]{8,32}$/;
 const TAG = /^[a-z0-9]{1,64}$/;
 const ID = /^[a-z0-9-]{1,32}$/;
+const FOTO = /^[0-9a-f]{12}$/;
 const TYPES = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
 
 export const fail = (status, error, message) => Object.assign(new Error(message), { status, error });
@@ -98,6 +99,22 @@ function upNext(list, watch) {
 
 const cores = new WeakMap();
 
+// Who is in which title. It takes a while with many titles, so it is built when a search or a person asks, in small turns, and once for each index.
+// A season has none, and a track's artist is no person.
+const peopleOf = (x) => x.pp ??= (async () => {
+  const people = new Map();
+  let t = performance.now();
+  for (const n of x.byRef.values()) {
+    if (n.kind === 'season' || n.kind === 'track') continue;
+    for (const p of (n.it.people ?? []).slice(0, 100)) {
+      const k = norm(p.name);
+      if (k) (people.get(k) ?? people.set(k, { k, name: p.name, w: words(p.name).slice(0, 20), ns: [] }).get(k)).ns.push(n);
+    }
+    if (performance.now() - t > 10) { await new Promise((r) => setImmediate(r)); t = performance.now(); }
+  }
+  return people;
+})();
+
 // The index and the card builder, shared with the admin preview.
 export function core(ctx) {
   if (cores.has(ctx)) return cores.get(ctx);
@@ -118,14 +135,9 @@ export function core(ctx) {
       // a friend may send any number of words, and every search goes through them
       n.wo = [...n.w, ...[...(it.genres ?? []), ...(it.collections ?? [])].slice(0, 100).flatMap(words)].slice(0, 100);
     }
-    const kids = new Map(), eps = new Map(), people = new Map();
+    const kids = new Map(), eps = new Map();
     for (const n of byRef.values()) if (n.parent) push(kids, n.parent, n);
     for (const n of byRef.values()) {
-      if (n.kind === 'season' || n.kind === 'track') continue; // a track's artist is no person
-      for (const p of (n.it.people ?? []).slice(0, 100)) {
-        const k = norm(p.name);
-        if (k) (people.get(k) ?? people.set(k, { name: p.name, w: words(p.name).slice(0, 20), ns: [] }).get(k)).ns.push(n);
-      }
       if (n.kind !== 'episode') continue;
       let root = n, hops = 0, season = 0;
       while (root.parent && byRef.has(root.parent) && hops++ < 4) {
@@ -138,8 +150,9 @@ export function core(ctx) {
       push(eps, root.ref, n);
     }
     for (const l of eps.values()) l.sort((a, b) => specials(a.season) - specials(b.season) || a.season - b.season || byIndex(a, b));
-    return { byRef, kids, eps, people };
+    return { byRef, kids, eps };
   }
+
 
   function card(x, n, st, vis) {
     const it = n.it;
@@ -186,6 +199,67 @@ export function browse(ctx) {
     ]);
     const st = { watch, later: new Set(lists?.later ?? []) };
     return { x, vis, st, lists, card: (n) => card(x, n, st, vis) };
+  }
+
+  // What TMDB gave for each of our own films and shows, as ids only: cast, collection, recommendations.
+  // It tells nothing about who may see what. Every user of it asks `vis` first.
+  // The match of a title is the id that the scan kept for it in `titles`, whatever the title is called now.
+  // It is kept row by row: only a row that changed is read again, and the work is cut into short turns,
+  // so that a large library never holds up the streams. A change of the mirror does not drop it.
+  const idx = { meta: new Map(), byTag: new Map(), known: new Map(), applied: new Map() };
+  const NONE = { meta: new Map(), byTag: new Map() };
+  let done = null, building = null;
+  const turn = () => new Promise((r) => setImmediate(r));
+  async function refresh(x, t, a, b) {
+    const picks = new Map(ctx.db.prepare('SELECT iid, tmdb FROM titles').all().map((r) => [r.iid, r.tmdb]));
+    await turn();
+    const at = new Map(ctx.db.prepare("SELECT key, at a FROM tmdb WHERE key LIKE 'by|%'").all().map((r) => [r.key, r.a]));
+    const seen = new Set();
+    let t0 = performance.now();
+    for (const n of x.byRef.values()) {
+      if (performance.now() - t0 > 10) { await turn(); t0 = performance.now(); }
+      if (n.from || (n.kind !== 'movie' && n.kind !== 'show')) continue;
+      seen.add(n.ref);
+      const id = picks.get(n.it.id) ?? null; // "none of these" is a choice too
+      const when = id && at.get(`by|${n.kind}|${id}`);
+      const sig = `${id}@${when || 0}`;
+      if (idx.known.get(n.ref) === sig) continue;
+      idx.known.set(n.ref, sig);
+      const d = when ? t.byId(n.kind, id) : null;
+      if (!d) { idx.meta.delete(n.ref); continue; }
+      idx.meta.set(n.ref, { id: d.id, coll: d.coll ?? null, recs: new Set(d.recs ?? []), faces: (d.faces ?? []).map((f) => ({ k: norm(f.name), id: f.id, path: f.photo, tag: null })) });
+    }
+    for (const ref of idx.known.keys()) if (!seen.has(ref)) { idx.known.delete(ref); idx.meta.delete(ref); }
+    done = { x, a, b, at: Date.now() };
+  }
+  async function web(x) {
+    const t = ctx.tmdb;
+    if (!t?.on) return NONE;
+    for (;;) {
+      const a = ctx.titlesRev ?? 0, b = t.rev;
+      if (done && done.x === x && done.a === a && done.b === b && Date.now() - done.at < 600_000) return idx;
+      if (building) { await building.catch(() => {}); continue; }
+      building = refresh(x, t, a, b).finally(() => { building = null; });
+      await building;
+    }
+  }
+  // The addresses of pictures come from a hash of the path, so they are made when a page needs them.
+  const photoUrl = (f) => (f.path ? `/api/person/photo/${(f.tag ??= ctx.tmdb.tag(f.path))}` : null);
+  // tag to picture, for the photo route only, made from what changed since it was asked last
+  async function tagged(x) {
+    const w = await web(x);
+    if (w === NONE) return w;
+    let t0 = performance.now();
+    const off = (ref, m) => { for (const f of m.faces) { const e = f.path && w.byTag.get(f.tag); e?.refs.delete(ref); if (e && !e.refs.size) w.byTag.delete(f.tag); } };
+    for (const [ref, m] of w.meta) {
+      if (w.applied.get(ref) === m) continue;
+      if (performance.now() - t0 > 10) { await turn(); t0 = performance.now(); }
+      if (w.applied.has(ref)) off(ref, w.applied.get(ref));
+      w.applied.set(ref, m);
+      for (const f of m.faces) if (f.path) { photoUrl(f); (w.byTag.get(f.tag) ?? w.byTag.set(f.tag, { path: f.path, refs: new Set() }).get(f.tag)).refs.add(ref); }
+    }
+    for (const [ref, m] of w.applied) if (w.meta.get(ref) !== m) { off(ref, m); w.applied.delete(ref); }
+    return w;
   }
 
   const refOf = (v) => {
@@ -275,7 +349,8 @@ export function browse(ctx) {
     const year = int(q.year, null, 0, 3000), offset = int(q.offset, 0, 0, 1e7), limit = int(q.limit, 60, 1, 200);
     const { x, vis, st, card: c } = await scope(who);
     if (q.kind && !['movie', 'show', 'artist', 'album', 'track'].includes(q.kind)) throw fail(400, 'bad-request', 'Unknown kind.');
-    const kinds = q.kind ? [q.kind] : q.lib ? ['movie', 'show', 'artist'] : ['movie', 'show'];
+    // a folder holds films, shows, artists and albums, and its count in /api/folders has all of them
+    const kinds = q.kind ? [q.kind] : q.lib ? ['movie', 'show', 'artist'] : q.folder !== undefined ? ['movie', 'show', 'artist', 'album'] : ['movie', 'show'];
     let list = [...x.byRef.values()].filter((n) => kinds.includes(n.kind) && vis.has(n.ref));
     if (q.lib) list = list.filter((n) => `${n.ship}:${n.it.lib}` === q.lib);
     if (q.folder !== undefined) {
@@ -283,7 +358,7 @@ export function browse(ctx) {
       const rows = await ctx.mirror.folders(who.pid);
       if (!rows.some((f) => f.fid === q.folder)) throw missing();
       const ids = new Set([q.folder]);
-      if (q.deep === '1') for (let grew = true; grew;) { grew = false; for (const f of rows) if (!ids.has(f.fid) && ids.has(f.parent)) grew = !!ids.add(f.fid); }
+      if (q.deep !== '0') for (let grew = true; grew;) { grew = false; for (const f of rows) if (!ids.has(f.fid) && ids.has(f.parent)) grew = !!ids.add(f.fid); }
       const inside = new Set(rows.filter((f) => ids.has(f.fid)).flatMap((f) => [...f.refs]));
       list = list.filter((n) => inside.has(n.ref));
     }
@@ -321,20 +396,39 @@ export function browse(ctx) {
     const list = (n.kind === 'episode' ? x.eps.get(n.show) : n.kind === 'show' ? x.eps.get(ref) : n.kind === 'season' ? children.filter((k) => k.kind === 'episode') : null)?.filter((e) => vis.has(e.ref));
     if (list && n.kind === 'episode') next = list.slice(list.indexOf(n) + 1).find((e) => !e.season === !n.season) ?? null; // as in the player: no running on into the specials
     else if (list) next = upNext(list, s.st.watch) ?? list.find((e) => e.season) ?? list[0] ?? null; // all watched: from the start
-    let related = [];
+    let related = [], faces = null;
     if (n.kind === 'movie' || n.kind === 'show') {
-      const mine = (it) => [...(it.genres ?? []).map((g) => 'g' + g), ...(it.collections ?? []).map((g) => 'c' + g), ...(it.people ?? []).map((p) => 'p' + norm(p.name))];
-      const have = new Set(mine(n.it));
-      const w = { g: 2, c: 3, p: 1 };
+      const w = await web(x);
+      const me = w.meta.get(ref);
+      // only folders that this viewer may see give points, or the order would show the others
+      const inFolder = new Map();
+      for (const f of await ctx.mirror.folders(who.pid)) for (const r of f.refs) push(inFolder, r, f.fid);
+      const mine = inFolder.get(ref) ?? [];
+      // who is in both: counted from the people of this title, not by walking the names of all the others
+      const together = new Map(), pp = await peopleOf(x);
+      for (const k of new Set((n.it.people ?? []).map((p) => norm(p.name)))) for (const o of pp.get(k)?.ns ?? []) together.set(o, (together.get(o) ?? 0) + 1);
       const scored = [];
       for (const o of x.byRef.values()) {
         if (o === n || o.kind !== n.kind || !vis.has(o.ref)) continue;
+        const both = (a, b) => (a ?? []).filter((v) => b?.includes(v)).length;
+        const you = w.meta.get(o.ref);
         let sc = 0;
-        for (const k of mine(o.it)) if (have.has(k)) sc += w[k[0]];
+        if (both(n.it.collections, o.it.collections) || (me?.coll && me.coll === you?.coll)) sc += 5;
+        if (me && you && (me.recs.has(you.id) || you.recs.has(me.id))) sc += 4;
+        sc += 3 * both(mine, inFolder.get(o.ref));
+        sc += 2 * (both(n.it.labels, o.it.labels) + both(n.it.genres, o.it.genres));
+        sc += Math.min(3, together.get(o) ?? 0);
         if (sc) scored.push([sc, o]);
       }
       scored.sort((a, b) => b[0] - a[0] || cmpTitle(a[1], b[1]));
       related = scored.slice(0, 12).map((p) => p[1]);
+      // a picture for each person that the page lists, by name, so that a name the owner typed never gets one by chance
+      if (me) {
+        for (const p of n.it.people ?? []) {
+          const f = me.faces.find((g) => g.k === norm(p.name) && g.path);
+          if (f) (faces ??= {})[p.name] = photoUrl(f);
+        }
+      }
     }
     // the agent decides, and only a yes or no is told
     let download = false;
@@ -342,7 +436,7 @@ export function browse(ctx) {
       try { download = !!(await ctx.mirror.may(who.pid, ref, 'load')).ok; } catch { /* no answer is no */ }
     }
     return {
-      ...c(n), parents: parents.map(c), children: children.map(c), next: next && c(next), related: related.map(c), download,
+      ...c(n), parents: parents.map(c), children: children.map(c), next: next && c(next), related: related.map(c), ...(faces && { faces }), download,
     };
   };
 
@@ -369,7 +463,7 @@ export function browse(ctx) {
     const rank = { artist: 0, album: 1, track: 2 };
     hits.sort((a, b) => a[0] - b[0] || (rank[a[1].kind] ?? 0) - (rank[b[1].kind] ?? 0) || cmpTitle(a[1], b[1]));
     const names = [];
-    for (const p of x.people.values()) {
+    for (const p of (await peopleOf(x)).values()) {
       const s = allTok(p.w, toks);
       if (s < Infinity) names.push([s, p]);
     }
@@ -377,7 +471,8 @@ export function browse(ctx) {
     const people = [];
     for (const [, p] of names) {
       const ns = p.ns.filter((n) => vis.has(n.ref));
-      if (ns.length) people.push({ name: p.name, items: ns.sort(cmpTitle).slice(0, 20).map(c) });
+      // the first spelling that was seen may be of a title that is hidden: say it as a visible title does
+      if (ns.length) people.push({ name: ns[0].it.people?.find((q) => norm(q.name) === p.k)?.name ?? p.name, items: ns.sort(cmpTitle).slice(0, 20).map(c) });
       if (people.length === 10) break;
     }
     return { items: hits.slice(0, 40).map((h) => c(h[1])), people };
@@ -386,8 +481,36 @@ export function browse(ctx) {
   const person = async ({ who, query }) => {
     const name = String(qs(query).name ?? '').slice(0, 200);
     const { x, vis, card: c } = await scope(who);
-    const ns = (x.people.get(norm(name))?.ns ?? []).filter((n) => vis.has(n.ref));
-    return { name, items: ns.sort(cmpTitle).slice(0, 200).map(c) };
+    const ns = ((await peopleOf(x)).get(norm(name))?.ns ?? []).filter((n) => vis.has(n.ref));
+    const out = { name, items: ns.sort(cmpTitle).slice(0, 200).map(c), bio: null, born: null, died: null, place: null, photo: null };
+    // Only the titles that this viewer sees name a TMDB id. One id gives a page, two give none.
+    const w = await web(x), key = norm(name), found = new Map();
+    for (const n of ns) for (const f of w.meta.get(n.ref)?.faces ?? []) if (f.k === key) found.set(f.id, f);
+    if (found.size !== 1) return out;
+    const [[id, f]] = found;
+    out.photo = photoUrl(f);
+    const p = await ctx.tmdb.person(id).catch(() => null);
+    if (p) Object.assign(out, { bio: p.bio || null, born: p.born || null, died: p.died || null, place: p.place || null });
+    return out;
+  };
+
+  // The photo of a person who is in a title that this viewer may see. Any other tag is missing.
+  const shots = new Map();
+  const photo = async ({ req, res, who, params, query }) => {
+    const { x, vis } = await scope(who);
+    const e = typeof params.tag === 'string' && FOTO.test(params.tag) && (await tagged(x)).byTag.get(params.tag);
+    if (!e || ![...e.refs].some((r) => vis.has(r))) throw missing();
+    const w = int(qs(query).w, 185, 16, 4000);
+    const at = `tmdb:${w <= 64 ? 'w45' : w <= 190 ? 'w185' : 'h632'}${e.path}`;
+    let buf = shots.get(at);
+    if (!buf) {
+      buf = await ctx.tmdb.image(at).catch(() => { throw missing(); });
+      if (shots.size >= 100) shots.delete(shots.keys().next().value);
+      shots.set(at, buf);
+    }
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.end(buf);
   };
 
   const art = async ({ req, res, who, params, query }) => {
@@ -486,6 +609,7 @@ export function browse(ctx) {
     r('GET', '/api/items/:ref', detail),
     r('GET', '/api/search', search),
     r('GET', '/api/person', person),
+    r('GET', '/api/person/photo/:tag', photo),
     r('GET', '/api/art/:ref/:kind/:tag', art),
     r('POST', '/api/watched', watched),
     r('POST', '/api/later', later),

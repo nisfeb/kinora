@@ -1,7 +1,7 @@
 // Series that are kept in a library of films: which of its files are episodes, and of what.
 import { sep } from 'node:path';
 import { ageOf } from './ages.js';
-import { parseName, titleYear } from './names.js';
+import { looseTitle, parseName, titleYear } from './names.js';
 import { cert } from './nfo.js';
 
 // Only "S01E02" in the name of the file counts. "4x03" and dates are also found in the names of films.
@@ -9,7 +9,7 @@ const SXE = /(?<![a-z0-9])s\d{1,2}[ ._-]?e\d{1,3}(?!\d)/i;
 const same = (a, b) => a.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '') === b.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '');
 
 // files: [{ path, root, dir, p }], p being the film that parseName made of it. Gives a map from the file to what
-// parseName would give for an episode. sent(e): whether the agent was sent an episode with the id of this one.
+// parseName would give for an episode. sent(e, f): the key that the agent was sent this episode for, or just whether it was.
 // The file names the show, since a folder above may hold films too ("Complete Collection").
 export function episodesIn(files, sent) {
   const out = new Map(), sets = new Map();
@@ -35,8 +35,30 @@ export function episodesIn(files, sent) {
   // One that was sent as an episode stays one, or it would lose its id when the others are away for a while.
   // ponytail: two such files with numbers of their own still make a show, as a series may have a film of its name.
   const lone = new Set([...sets.values()].filter((set) => new Set(set.map((e) => `${e.season} ${e.eps}`)).size === 1).flat());
-  for (const [f, e] of out) if (lone.has(e) && !sent(e) && files.some((o) => o.dir === f.dir && !SXE.test(o.path.slice(o.dir.length)) && same(o.p.title, e.show))) out.delete(f);
+  for (const [f, e] of out) if (lone.has(e) && !sent(e, f) && files.some((o) => o.dir === f.dir && !SXE.test(o.path.slice(o.dir.length)) && same(o.p.title, e.show))) out.delete(f);
+  oneName(out, [...sets.values()], sent);
   return out;
+}
+
+// "Lodgers S01E01" and "The Lodgers (2008) S01E01" are of "Lodgers (2008)", as copies of a film are one item (sameFilms).
+// Two shows that the agent has already stay two, since the limits of one would go.
+function oneName(out, sets, sent) {
+  const info = new Map([...out].map(([f, e]) => [e, { ms: f.ms, key: String(sent(e, f)) }])), names = new Map();
+  for (const set of sets.map((x) => x.filter((e) => info.has(e))).filter((x) => x.length)) {
+    const k = looseTitle(set[0].show);
+    (names.get(k) ?? names.set(k, []).get(k)).push({ set, show: set[0].show, year: set[0].year, as: set.map((e) => info.get(e).key).filter((x) => x.startsWith('e|')).map((x) => x.split('|', 3).join('|')) });
+  }
+  for (const all of names.values()) {
+    const years = [...new Set(all.map((s) => s.year).filter(Boolean))];
+    all.sort((a, b) => !a.year - !b.year || (a.show < b.show ? -1 : 1));
+    for (const s of all) {
+      const to = all.find((o) => o.year === (s.year ?? (years.length === 1 ? years[0] : null)));
+      if (!to || to.show === s.show && to.year === s.year || (to.as.length && s.as.length && !s.as.some((x) => to.as.includes(x)))) continue;
+      const both = s.set.flatMap((e) => to.set.filter((o) => o.season === e.season && o.eps[0] === e.eps[0]).map((o) => [info.get(e).ms, info.get(o).ms]));
+      if (both.filter(([a, b]) => Math.max(a, b) > Math.min(a, b) * 1.15).length * 2 > both.length) continue; // a remake
+      for (const e of s.set) Object.assign(e, { show: to.show, year: to.year });
+    }
+  }
 }
 
 // as the agent compares labels

@@ -142,7 +142,7 @@
 ++  test-not-rated-under-rated
   ^-  tang
   =/  w=(map iid item)
-    (cat ~[(mk 'g' ~ %show `'G' ~) (mk 'gnr' `'g' %episode `'NR' ~) (mk 'ma' ~ %show `'TV-MA' ~) (mk 'manr' `'ma' %episode `'NR' ~) (mk 'mag' `'ma' %episode `'G' ~)])
+    (cat ~[(mk 'g' ~ %show `'G' ~) (mk 'gnr' `'g' %episode `'NR' ~) (mk 'ma' ~ %show `'TV-MA' ~) (mk 'manr' `'ma' %episode `'NR' ~) (mk 'mag' `'ma' %episode `'G' ~) (mk 'mix' ~ %movie `'NR / PG' ~)])
   =/  l=limits  no-limits
   =.  age.l  `13
   =/  no  l(unrated %.n)
@@ -155,6 +155,10 @@
     (expect-eq !>(`(unit reason)``%rating) !>((see no 'manr')))
     (expect-eq !>(`(unit reason)`~) !>((see no 'mag')))
     (expect-eq !>(`(unit reason)`~) !>((see l(age `17) 'manr')))
+    ::  one rating that says both: unrated, and at least PG
+    (expect-eq !>(`(unit reason)``%unrated) !>((see no 'mix')))
+    (expect-eq !>(`(unit reason)``%rating) !>((see l(age `9) 'mix')))
+    (expect-eq !>(`(unit reason)`~) !>((see l(age `10) 'mix')))
     ::  its show is hidden, and the friend's own limits still see both
     %+  expect-eq  !>(`(unit @t)``'TV-MA / NR')
     !>(rating:(~(got by (for-shelf one me w now)) 'manr'))

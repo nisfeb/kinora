@@ -107,4 +107,5 @@ html[data-tv] .owner { max-width: 80rem; }
   .switch i { transition: background .15s; }
   .switch i::after { transition: transform .15s; }
 }
+.plain-list { list-style: none; margin: 0; padding: 0; }
 .help .hint { display: block; }

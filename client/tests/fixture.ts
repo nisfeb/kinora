@@ -26,6 +26,9 @@ export const musicTest = test.extend({
 
 // Signs in as the owner through the API, which is what the form does.
 export async function owner(page: Page, profile: string | null = 'owner') {
+  // A device that is signed in only changes its profile. A new sign-in has no profile for a moment, and a page that is
+  // open and asks just then shows "Who is watching?" and stays there.
+  if (profile && (await page.request.post('/api/profile', { headers: { 'X-Kinora': '1' }, data: { id: profile } })).ok()) return
   await page.request.post('/api/login', { headers: { 'X-Kinora': '1' }, data: { code: CODE, name: 'test' } })
   if (profile) await page.request.post('/api/profile', { headers: { 'X-Kinora': '1' }, data: { id: profile } })
 }

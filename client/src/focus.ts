@@ -28,8 +28,9 @@ const visible = (el: HTMLElement) => {
   return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'
 }
 
-// Nothing is focused, or only the main region, which takes the focus after a route change.
-const idle = (el: Element | null) => !el || el === document.body || el.id === 'main'
+// Nothing is focused, or only the main region, which takes the focus after a route change,
+// or a dialog itself, which has it while there is nothing in it to press.
+const idle = (el: Element | null) => !el || el === document.body || el.id === 'main' || el.matches('[role$=dialog][data-trap]')
 
 // Spatial navigation: the nearest focusable element in the pressed direction.
 // Elements that handle an arrow key themselves call preventDefault first.
@@ -98,7 +99,7 @@ export function installKeys(canGoBack: () => boolean) {
       // Tab goes round inside a dialog. The page behind it is out of reach.
       const box = t.closest('[aria-modal]') || [...document.querySelectorAll('[aria-modal]')].pop()
       const all = box ? [...box.querySelectorAll<HTMLElement>(FOCUSABLE + ', select:not([disabled])')].filter(e => e.tabIndex >= 0 && visible(e)) : []
-      if (all.length && (!box!.contains(t) || t === (e.shiftKey ? all[0] : all[all.length - 1]))) { e.preventDefault(); all[e.shiftKey ? all.length - 1 : 0].focus() }
+      if (all.length && (!box!.contains(t) || t === box || t === (e.shiftKey ? all[0] : all[all.length - 1]))) { e.preventDefault(); all[e.shiftKey ? all.length - 1 : 0].focus() }
     } else if (e.key.startsWith('Arrow')) {
       if (typing && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return
       if (t instanceof HTMLSelectElement) return

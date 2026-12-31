@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { call, item, makeCtx } from '../routes-testkit.js';
-import browse, { within1 } from './browse.js';
+import browse, { core, within1 } from './browse.js';
 
 const OWNER = { pid: 'owner', owner: true };
 const KID = { pid: 'kid', owner: false };
@@ -611,7 +611,8 @@ test('folder and label filters show nothing that the profile may not see', async
   const get = (u, who = KID) => call(routes, 'GET', u, { who });
   const ids = async (u, who) => (await get(u, who)).body.items.map((i) => i.id);
 
-  assert.deepEqual(await ids('/api/items?folder=kidsfolder001'), ['m0000001']);
+  assert.deepEqual(await ids('/api/items?folder=kidsfolder001&deep=0'), ['m0000001']);
+  assert.deepEqual((await ids('/api/items?folder=kidsfolder001')).sort(), ['m0000001', 'm0000002'], 'the folders inside count, as in /api/folders');
   assert.deepEqual((await ids('/api/items?folder=kidsfolder001&deep=1')).sort(), ['m0000001', 'm0000002']);
   assert.deepEqual(await ids('/api/items?folder=secretfolder', OWNER), ['m0000003']);
   const hidden = await get('/api/items?folder=secretfolder'), unknown = await get('/api/items?folder=nosuchfolder');
@@ -623,4 +624,240 @@ test('folder and label filters show nothing that the profile may not see', async
   assert.equal((await get('/api/items?label=horror', OWNER)).body.total, 1);
   assert.deepEqual((await get('/api/items')).body.labels, []);
   assert.deepEqual((await get('/api/items', OWNER)).body.labels, ['horror']);
+});
+
+test('a folder lists every kind that can be filed, and its total is the count of /api/folders', async () => {
+  const items = [
+    item('m0000001', { title: 'Film' }), item('a0000001', { lib: 'music', kind: 'artist', title: 'Band' }),
+    item('b0000001', { lib: 'music', kind: 'album', parent: 'a0000001', title: 'Record' }), item('t0000001', { lib: 'music', kind: 'track', parent: 'b0000001', title: 'Song' }),
+    item('a0000002', { lib: 'music', kind: 'artist', title: 'Hidden Band' }),
+  ];
+  const all = new Set(items.map((i) => F + i.id)), kid = new Set([...all].filter((r) => !r.endsWith('a0000002')));
+  const fold = { fid: 'mixedfolder01', name: 'Mixed', parent: null, refs: new Set(['m0000001', 'a0000001', 'b0000001', 'a0000002'].map((i) => F + i)) };
+  const ctx = makeCtx({ items, visible: { owner: all, kid }, profiles: { owner: { owner: true }, kid: { owner: false } }, libs: [], folders: { kid: [fold], owner: [fold] } });
+  const r = (await call(browse(ctx), 'GET', '/api/items?folder=mixedfolder01', { who: KID })).body;
+  assert.deepEqual(r.items.map((i) => i.id).sort(), ['a0000001', 'b0000001', 'm0000001']);
+  assert.equal(r.total, 3, 'the hidden artist is not counted, and the track was never in the folder');
+});
+
+// ---- TMDB data: related titles, cast pictures and person pages. Rows are in the shape that gateway/tmdb.js keeps.
+import { Tmdb } from '../tmdb.js';
+
+const KEY = '0123456789abcdef0123456789abcdef';
+const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+const row = (id, over = {}) => ({ v: 2, id, faces: [], recs: [], coll: null, ...over });
+
+function webWorld(o = {}) {
+  const w = world();
+  w.items = [
+    item('m0000001', { title: 'Harbor Lights', year: 2001, people: [{ name: 'Ann Example', role: 'Mara', job: 'actor' }, { name: 'Typed Name', role: '', job: 'actor' }] }),
+    item('m0000002', { title: 'Cafe Noir', year: 1999 }),
+    item('m0000003', { title: 'Secret Horror', year: 2005, people: [{ name: 'Ann Example', role: '', job: 'actor' }] }),
+    item('m0000004', { title: 'Plain', year: 2010 }),
+    item('m0000005', { title: 'Folder Mate', year: 2011 }),
+  ];
+  const all = new Set(w.items.map((i) => F + i.id));
+  w.visible = { owner: all, kid: new Set([...all].filter((r) => !r.endsWith('m0000003'))) };
+  const ctx = makeCtx({ ...w, folders: o.folders ?? {} });
+  ctx.db.exec("INSERT INTO settings VALUES ('tmdb', 'true')");
+  ctx.tmdb = new Tmdb({ db: ctx.db, key: KEY, api: 'http://127.0.0.1:1/3', img: 'http://127.0.0.1:1/t/p', now: () => 1e12 });
+  // a title is its id in titles, and what TMDB said about it is kept by that id
+  const put = (iid, d) => {
+    ctx.db.prepare('INSERT OR REPLACE INTO tmdb VALUES (?, ?, ?)').run(`by|movie|${d.id}`, 1e12, JSON.stringify(d));
+    ctx.db.prepare('INSERT OR REPLACE INTO titles (iid, tmdb) VALUES (?, ?)').run(iid, d.id);
+  };
+  put('m0000001', row(7, { faces: [{ name: 'Ann Example', id: 31, photo: '/ann.jpg' }], recs: [8], coll: 99 }));
+  put('m0000002', row(8, { coll: 99 }));
+  put('m0000003', row(9, { faces: [{ name: 'Ann Example', id: 32, photo: '/ann.jpg' }, { name: 'Zed Hidden', id: 77, photo: '/zed.jpg' }], recs: [7] }));
+  put('m0000004', row(10, { recs: [] }));
+  ctx.tmdb.person = async (id) => (id === 31 ? { id: 31, bio: 'Ann is an actor.', born: '1970-01-02', died: '', place: 'Pier', photo: '/ann.jpg' } : null);
+  ctx.tmdb.image = async (p) => { ctx.shot = p; return JPG; };
+  return { ctx, routes: browse(ctx), tag: (p) => ctx.tmdb.tag(p) };
+}
+const ids = (b) => b.related.map((i) => i.id);
+
+test('related titles use TMDB data, and never name or rank by a hidden title', async () => {
+  const { ctx, routes } = webWorld();
+  const get = (u, who = KID) => call(routes, 'GET', u, { who });
+  // the owner sees the hidden film, which recommends this one, so it ranks first
+  assert.deepEqual(ids((await get('/api/items/~fed:m0000001', OWNER)).body).slice(0, 2), ['m0000002', 'm0000003']);
+  const kid = (await get('/api/items/~fed:m0000001')).body;
+  assert.deepEqual(ids(kid), ['m0000002']);
+  assert.ok(!JSON.stringify(kid).includes('m0000003') && !JSON.stringify(kid).includes('Zed'));
+  // a title that only the hidden one recommends has nothing related for the kid
+  assert.deepEqual(ids((await get('/api/items/~fed:m0000004')).body), []);
+  // without the lookup the data is not used
+  ctx.db.exec("UPDATE settings SET value = 'false'");
+  const off = (await call(routes, 'GET', '/api/items/~fed:m0000001', { who: KID })).body;
+  assert.ok(Array.isArray(off.related));
+  assert.equal(off.faces, undefined);
+});
+
+test('a folder that the viewer may not see gives no points, and one that it may see does', async () => {
+  const f = (fid, ...i) => ({ fid, name: fid, parent: null, refs: new Set(i.map((x) => F + x)) });
+  const mate = f('matefolder001', 'm0000004', 'm0000005');
+  const { routes } = webWorld({ folders: { kid: [mate], owner: [mate, f('hiddenfold001', 'm0000001', 'm0000005')] } });
+  const kidSees = ids((await call(routes, 'GET', '/api/items/~fed:m0000004', { who: KID })).body);
+  assert.deepEqual(kidSees, ['m0000005']);
+  // m1 and m5 share only a folder that the kid cannot see: nothing for the kid, 3 points for the owner
+  assert.ok(!ids((await call(routes, 'GET', '/api/items/~fed:m0000001', { who: KID })).body).includes('m0000005'));
+  assert.ok(ids((await call(routes, 'GET', '/api/items/~fed:m0000001', { who: OWNER })).body).includes('m0000005'));
+});
+
+test('cast pictures come only for names that TMDB lists, and the page names no other', async () => {
+  const { routes, tag } = webWorld();
+  const d = (await call(routes, 'GET', '/api/items/~fed:m0000001', { who: KID })).body;
+  assert.deepEqual(d.faces, { 'Ann Example': `/api/person/photo/${tag('/ann.jpg')}` });
+  assert.ok(!('Typed Name' in d.faces), 'a typed name has no picture');
+  assert.ok(!JSON.stringify(d).includes('ann.jpg'), 'no TMDB path goes to the client');
+  assert.ok(!JSON.stringify(d).includes(KEY));
+});
+
+test('a person page shows what TMDB says only for the titles the viewer sees, and says nothing of hidden ones', async () => {
+  const { routes } = webWorld();
+  const get = (n, who = KID) => call(routes, 'GET', '/api/person?name=' + encodeURIComponent(n), { who });
+  const p = (await get('Ann Example')).body;
+  assert.deepEqual(p.items.map((i) => i.id), ['m0000001']);
+  assert.deepEqual([p.bio, p.born, p.place, p.died], ['Ann is an actor.', '1970-01-02', 'Pier', null]);
+  assert.match(p.photo, /^\/api\/person\/photo\/[0-9a-f]{12}$/);
+  assert.equal((await get('Ann Example', OWNER)).body.items.length, 2);
+  assert.equal((await get("Ann Example", OWNER)).body.bio, null, "the hidden film names another id, which only the owner sees");
+  // a name that only a hidden title has looks like a name that nobody has
+  const hidden = (await get('Zed Hidden')).body, none = (await get('Nobody At All')).body;
+  assert.deepEqual({ ...hidden, name: '' }, { ...none, name: '' });
+  assert.deepEqual(hidden.items, []);
+  // a name that the owner typed, and TMDB does not list, has no page of TMDB's
+  const typed = (await get('Typed Name')).body;
+  assert.deepEqual([typed.bio, typed.photo, typed.items.length], [null, null, 1]);
+});
+
+test('two TMDB ids under one name give no biography', async () => {
+  const { ctx, routes } = webWorld();
+  ctx.db.prepare('INSERT OR REPLACE INTO tmdb VALUES (?, ?, ?)').run('by|movie|10', 1e12 + 1, JSON.stringify(row(10, { faces: [{ name: 'Ann Example', id: 32, photo: '/other.jpg' }] })));
+  ctx.mirror.emit('changed');
+  const items = ctx.mirror.all;
+  ctx.mirror.all = async () => (await items()).map((i) => (i.id === 'm0000004' ? { ...i, people: [{ name: 'Ann Example', role: '', job: 'actor' }] } : i));
+  ctx.mirror.emit('changed');
+  const p = (await call(routes, 'GET', '/api/person?name=Ann Example', { who: KID })).body;
+  assert.deepEqual([p.items.length, p.bio, p.photo], [2, null, null]);
+});
+
+test('a person photo is served only to a viewer who may see a title with that person', async () => {
+  const { ctx, routes, tag } = webWorld();
+  const get = async (u, who = KID) => {
+    const res = { h: {}, setHeader(k, v) { this.h[k] = v; }, end(b) { this.body = b; } };
+    const r = await call(routes, 'GET', u, { who, res });
+    return { ...r, res };
+  };
+  const ok = await get(`/api/person/photo/${tag('/ann.jpg')}?w=300`);
+  assert.equal(ok.status, 200);
+  assert.equal(ctx.shot, 'tmdb:h632/ann.jpg');
+  assert.deepEqual(ok.res.body, JPG);
+  assert.equal(ok.res.h['Content-Type'], 'image/jpeg');
+  const hidden = await get(`/api/person/photo/${tag('/zed.jpg')}`), unknown = await get('/api/person/photo/000000000000'), bad = await get('/api/person/photo/..%2Fx');
+  for (const r of [hidden, unknown, bad]) assert.deepEqual([r.status, r.error, r.message], [404, 'missing', 'That item is not here.']);
+  assert.equal((await get(`/api/person/photo/${tag('/zed.jpg')}`, OWNER)).status, 200);
+  // the lookup switched off: nothing is served
+  ctx.db.exec("UPDATE settings SET value = 'false'");
+  ctx.mirror.emit('changed');
+  assert.equal((await get(`/api/person/photo/${tag('/ann.jpg')}`)).status, 404);
+});
+
+test('without a TMDB key the page and the person are plain and without errors', async () => {
+  const w = world();
+  const ctx = makeCtx(w);
+  ctx.tmdb = new Tmdb({ db: ctx.db, key: '' });
+  const routes = browse(ctx);
+  const d = (await call(routes, 'GET', '/api/items/~fed:m0000001', { who: KID })).body;
+  assert.equal(d.faces, undefined);
+  const p = (await call(routes, 'GET', '/api/person?name=Ann Example', { who: KID })).body;
+  assert.deepEqual([p.bio, p.born, p.died, p.place, p.photo], [null, null, null, null, null]);
+  assert.equal((await call(routes, 'GET', '/api/person/photo/000000000000', { who: KID })).status, 404);
+});
+
+test('a pick of the owner shows on the page at once, and a stale cache is not used after it', async () => {
+  const { ctx, routes } = webWorld();
+  const rel = async () => ids((await call(routes, 'GET', '/api/items/~fed:m0000004', { who: OWNER })).body);
+  assert.deepEqual(await rel(), []); // the page was built, and is kept for a minute
+  // the owner says that Plain is TMDB 8, the film that m0000002 is: the same collection and a recommendation
+  ctx.db.prepare('INSERT OR REPLACE INTO tmdb VALUES (?, ?, ?)').run('by|movie|7', 1e12 + 1, JSON.stringify(row(7, { recs: [8] })));
+  ctx.db.prepare('INSERT OR REPLACE INTO titles VALUES (?, 7, 1)').run('m0000004');
+  assert.deepEqual(await rel(), [], 'still the old page until it is told');
+  ctx.titlesRev = 1;
+  assert.ok((await rel()).includes('m0000002'));
+});
+
+test('the match goes by the id kept for the title, not by its name, so an edited title or a missing year still has its faces', async () => {
+  const { ctx, routes } = webWorld();
+  const items = ctx.mirror.all;
+  // by hand: another title and no year. The row that the name would have found is another film's.
+  ctx.mirror.all = async () => (await items()).map((i) => (i.id === 'm0000001' ? { ...i, title: 'Cafe Noir', year: null } : i));
+  ctx.mirror.emit('changed');
+  const d = (await call(routes, 'GET', '/api/items/~fed:m0000001', { who: KID })).body;
+  assert.deepEqual(Object.keys(d.faces ?? {}), ['Ann Example'], 'its own cast, not the cast of the film that its name is now');
+  assert.ok(ids(d).includes('m0000002'), 'its own recommendation');
+});
+
+test('a library of 12,000 titles with 20 people each never holds up the loop for long, and a page is quick when warm', async () => {
+  const N = 12_000;
+  const people = (n) => Array.from({ length: 20 }, (_, k) => ({ name: `Person ${(n * 7 + k) % 3000}`, role: '', job: 'actor' }));
+  const items = Array.from({ length: N }, (_, n) => item(`m${String(n).padStart(7, '0')}`, { title: `Film ${n}`, year: 1950 + (n % 70), genres: [`G${n % 20}`], people: people(n) }));
+  const all = new Set(items.map((i) => F + i.id));
+  const ctx = makeCtx({ items, visible: { owner: all }, profiles: { owner: { owner: true } }, libs: [] });
+  ctx.db.exec("INSERT INTO settings VALUES ('tmdb', 'true')");
+  ctx.tmdb = new Tmdb({ db: ctx.db, key: KEY, api: 'http://127.0.0.1:1/3', img: 'http://127.0.0.1:1/t/p', now: () => 1e12 });
+  ctx.db.exec('BEGIN');
+  const ins = ctx.db.prepare('INSERT INTO tmdb VALUES (?, ?, ?)'), it = ctx.db.prepare('INSERT INTO titles (iid, tmdb) VALUES (?, ?)');
+  items.forEach((i, n) => {
+    const faces = Array.from({ length: 20 }, (_, k) => ({ name: `Person ${(n * 7 + k) % 3000}`, id: 1000 + ((n * 7 + k) % 3000), photo: `/f${(n * 7 + k) % 3000}.jpg` }));
+    ins.run(`by|movie|${n + 1}`, 1e12, JSON.stringify(row(n + 1, { faces, recs: [(n + 5) % N + 1], coll: n % 500 })));
+    it.run(i.id, n + 1);
+  });
+  ctx.db.exec('COMMIT');
+  const routes = browse(ctx);
+  let worst = 0, last = performance.now(), run = true;
+  const beat = () => { const t = performance.now(); worst = Math.max(worst, t - last); last = t; if (run) setImmediate(beat); };
+  setImmediate(beat);
+  // the index of the titles is the router's, and is made first: what is timed is what this lane adds
+  await core(ctx).ix();
+  worst = 0;
+  last = performance.now();
+  const t0 = performance.now();
+  const d = (await call(routes, 'GET', '/api/items/~fed:m0000010', { who: OWNER })).body;
+  const cold = performance.now() - t0;
+  assert.ok(Object.keys(d.faces).length > 0);
+  // the mirror says something changed, and TMDB did not: no rebuild from nothing
+  ctx.mirror.emit('changed');
+  await core(ctx).ix();
+  last = performance.now();
+  const t1 = performance.now();
+  await call(routes, 'GET', '/api/items/~fed:m0000011', { who: OWNER });
+  const changed = performance.now() - t1;
+  const t2 = performance.now();
+  await call(routes, 'GET', '/api/items/~fed:m0000012', { who: OWNER });
+  const warm = performance.now() - t2;
+  // who is in which title is built when a page or a search asks, in turns
+  ctx.mirror.emit('changed');
+  assert.equal((await core(ctx).ix()).pp, undefined);
+  last = performance.now();
+  assert.ok((await call(routes, 'GET', '/api/search?q=person%2012', { who: OWNER })).body.people.length > 0);
+  assert.ok((await core(ctx).ix()).pp);
+  run = false;
+  console.log(`# 12,000 titles: first page ${cold.toFixed(0)} ms, after a change ${changed.toFixed(0)} ms, warm ${warm.toFixed(0)} ms, longest block of the loop ${worst.toFixed(0)} ms`);
+  assert.ok(worst < 100, `the loop was held up for ${worst} ms`);
+  assert.ok(warm < 40, `a warm page took ${warm} ms`);
+});
+
+test('a search says a name as a visible title spells it, and builds who is in which title only when it is asked', async () => {
+  const items = [
+    item('m0000001', { title: 'Hidden One', people: [{ name: 'ZED SECRET', role: '', job: 'actor' }] }),
+    item('m0000002', { title: 'Open Two', people: [{ name: 'Zed Secret', role: '', job: 'actor' }] }),
+  ];
+  const all = new Set(items.map((i) => F + i.id));
+  const ctx = makeCtx({ items, visible: { owner: all, kid: new Set([F + 'm0000002']) }, profiles: { owner: { owner: true }, kid: { owner: false } }, libs: [] });
+  const routes = browse(ctx);
+  assert.equal((await core(ctx).ix()).pp, undefined);
+  const r = (await call(routes, 'GET', '/api/search?q=zed', { who: KID })).body;
+  assert.deepEqual(r.people.map((p) => p.name), ['Zed Secret']);
+  assert.ok((await core(ctx).ix()).pp);
 });
