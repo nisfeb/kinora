@@ -27,7 +27,7 @@ const DEFAULTS = { title: '', sort: '', year: null, rating: null, genres: [], la
 const fold = (s) => s.normalize('NFC').toLowerCase();
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const norm = (s) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
-// what norm was before marks such as kana voicing and vowel signs counted. Ids made with it are kept (see ider).
+// what norm was before marks such as kana voicing and vowel signs counted. Ids made with it are kept (see idsOf).
 const normOld = (s) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export const sortKey = (t) => norm(t).replace(/^(?:the|a|an) /, '');
 const pad = (n) => String(n).padStart(4, '0');
@@ -55,18 +55,24 @@ function tagsOf(info) {
 
 const nk = (s) => norm(s) || s.toLowerCase(); // "!!!" must not be the same name as "???"
 const nkOld = (s) => normOld(s) || s.toLowerCase();
-// The id of an item: from its key made with nk. A library that was sent before has the id from the key made with
-// nkOld for a title with marks, and keeps it, unless another title already took it.
-function ider(lid, known) {
-  const taken = new Map();
-  return (key, old) => {
-    const id = makeId(lid, key);
-    if (old === key || known.has(id)) return id;
-    const o = makeId(lid, old);
-    if (!known.has(o) || (taken.get(o) ?? key) !== key) return id;
-    taken.set(o, key);
-    return o;
-  };
+// The ids of the items, by key. Each list has the key of an item and the older ones that one of its files gives. An item
+// that was sent under an older key keeps that id, and with it the history, edits and shares. No two items get one id.
+function idsOf(lid, known, lists) {
+  const older = new Map();
+  for (const [key, ...old] of lists) {
+    const o = older.get(key) ?? older.set(key, new Set()).get(key);
+    if (known.size) for (const k of old) o.add(k);
+  }
+  const ids = new Map([...older.keys()].map((k) => [k, makeId(lid, k)]));
+  const taken = new Set(ids.values());
+  for (const [key, id] of ids) {
+    if (known.has(id)) continue;
+    const o = [...older.get(key)].map((k) => makeId(lid, k)).find((x) => known.has(x) && !taken.has(x));
+    if (!o) continue;
+    taken.add(o);
+    ids.set(key, o);
+  }
+  return ids;
 }
 const under = (p, dirs) => dirs.some((d) => p === d || p.startsWith(d + sep));
 
@@ -263,6 +269,8 @@ export function sameFilms(list) {
   return as;
 }
 
+const SEASONED = /\b(?:(?:seasons?|series) \d|s\d)/i;
+
 // The same for a show in several folders, such as one for each season.
 export function sameShows(list) {
   const all = new Map();
@@ -295,6 +303,17 @@ export function sameShows(list) {
     const hits = own.filter((o) => same(o, e));
     if (hits.length === 1) as.set(e.k, hits[0]);
     else own.push(e);
+  }
+  // "The Reach S01" goes by the plain title, so that its ids do not depend on which seasons are there. A folder that
+  // stands alone needs a season number in its name for that, and two shows of one name keep the names of their folders.
+  const plain = (e) => `${nk(showTitle(e.title))}|${e.at ?? ''}`;
+  const many = new Map();
+  for (const e of own) many.set(plain(e), (many.get(plain(e)) ?? 0) + 1);
+  const joined = new Set(as.values());
+  for (const e of own) {
+    if (!e.part || many.get(plain(e)) > 1 || !(joined.has(e) || SEASONED.test(e.title))) continue;
+    e.plain = showTitle(e.title);
+    as.set(e.k, e);
   }
   return as;
 }
@@ -653,7 +672,6 @@ export class Scanner extends EventEmitter {
 
   async #build(lid, kind, roots, rows, dirs, since, known) {
     if (kind === 'music') return buildMusic(lid, roots, rows, dirs, since, known);
-    const id = ider(lid, known);
     const recs = new Map();
     const get = (iid, init) => {
       let r = recs.get(iid);
@@ -682,24 +700,39 @@ export class Scanner extends EventEmitter {
     for (const f of files) f.p = parseName(f.path.slice(f.root.length + 1).split(sep).join('/'), kind, titles.get(f.dir)?.size > 1);
     const named = files.filter((f) => f.p);
     const as = kind === 'movie' ? sameFilms(named) : sameShows(named);
+    // The keys of each item of a file: the one it has now, and those that it had with its own name or in older versions.
+    const lists = [];
     for (const f of named) {
       const one = as.get(kind === 'movie' ? filmKey(f.p) : showKey(f.p));
-      const p = !one ? f.p : kind === 'movie' ? { ...f.p, title: one.title, year: one.year } : { ...f.p, show: one.title, year: one.year };
+      const p = f.p = { ...f.p, own: f.p };
+      if (one) Object.assign(p, { [kind === 'movie' ? 'title' : 'show']: one.plain ?? one.title, year: one.year });
+      if (kind === 'movie') {
+        p.keys = [p, p.own].flatMap((x) => [nk, nkOld].map((q) => `m|${q(x.title)}|${x.year ?? ''}`));
+        lists.push(p.keys);
+        continue;
+      }
+      const names = [{ show: p.show, year: one?.plain ? null : p.year }, ...(one ? [{ show: one.title, year: one.year }] : []), p.own, ...(p.wasShow ? [p.wasShow] : [])];
+      const shows = names.flatMap((x) => [nk, nkOld].map((q) => ({ q, k: `${q(x.show)}|${x.year ?? ''}` })));
+      p.keys = shows.map(({ k }) => `s|${k}`);
+      p.seasonKeys = shows.map(({ k }) => `n|${k}|${p.season}`);
+      p.epKeys = (p.eps.length ? p.eps : [null]).map((n) => shows.flatMap(({ q, k }) => (n != null ? [`e${n}`] : p.aired ? [`d${p.aired}`] : [p.title, ...(p.wasTitle == null ? [] : [p.wasTitle])].map((x) => `t${q(x || f.base)}`)).map((e) => `e|${k}|${p.season}|${e}`)));
+      lists.push(p.keys, p.seasonKeys, ...p.epKeys);
+    }
+    const ids = idsOf(lid, known, lists);
+    for (const f of named) {
+      const p = f.p;
       let leafs;
       if (p.type === 'movie') {
-        const mk = (q) => `m|${q(p.title)}|${p.year ?? ''}`;
-        leafs = [get(id(mk(nk), mk(nkOld)), { kind: 'movie', names: { title: p.title, year: p.year } })];
+        leafs = [get(ids.get(p.keys[0]), { kind: 'movie', names: { title: p.title, year: p.year } })];
         add(films, f.dir, leafs[0]);
       } else {
-        const sk = (q) => `${q(p.show)}|${p.year ?? ''}`;
-        const show = get(id(`s|${sk(nk)}`, `s|${sk(nkOld)}`), { kind: 'show', added: 0, names: { title: p.show, year: p.year }, dirs: new Set() });
+        const show = get(ids.get(p.keys[0]), { kind: 'show', added: 0, names: { title: p.show, year: p.year }, dirs: new Set() });
         if (p.top) show.dirs.add(join(f.root, p.top));
-        const season = get(id(`n|${sk(nk)}|${p.season}`, `n|${sk(nkOld)}|${p.season}`), { kind: 'season', index: p.season, added: 0, names: { title: p.season === 0 ? 'Specials' : `Season ${p.season}` }, up: show });
-        const eps = p.eps.length ? p.eps : [null];
-        leafs = eps.map((n) => {
-          const key = (q) => (n != null ? `e${n}` : p.aired ? `d${p.aired}` : `t${q(p.title || f.base)}`);
+        const season = get(ids.get(p.seasonKeys[0]), { kind: 'season', index: p.season, added: 0, names: { title: p.season === 0 ? 'Specials' : `Season ${p.season}` }, up: show });
+        leafs = p.epKeys.map((keys, i) => {
+          const n = p.eps[i] ?? null;
           const title = p.title || (n != null ? `Episode ${n}` : f.base);
-          return get(id(`e|${sk(nk)}|${p.season}|${key(nk)}`, `e|${sk(nkOld)}|${p.season}|${key(nkOld)}`), { kind: 'episode', index: n, names: { title, aired: p.aired }, up: season });
+          return get(ids.get(keys[0]), { kind: 'episode', index: n, names: { title, aired: p.aired }, up: season });
         });
       }
       for (const l of leafs) {
@@ -897,6 +930,7 @@ async function buildMusic(lid, roots, rows, dirs, since, known) {
   const items = [];
   const picture = (a) => ({ tag: sha(`auto:${a.row.path}|${a.row.size}|${a.row.mtime}`).slice(0, 12), path: `auto:${a.row.path}` });
   const artists = new Map();
+  const ids = idsOf(lid, known, [...albums.values()].map((a) => [nk, nkOld].map((q) => `r|${q(a.artist)}`)));
   for (const a of [...albums.values()].sort((x, y) => (x.key < y.key ? -1 : 1))) {
     const root = a.files[0].root;
     const tracks = new Map();
@@ -930,7 +964,7 @@ async function buildMusic(lid, roots, rows, dirs, since, known) {
     const added = Math.max(...recs.map((t) => t.added));
     const label = a.files.find((f) => f.label)?.label ?? '';
     const al = { ...a, nfo, poster, added, track: recs, label, genres: [...new Set(a.files.flatMap((f) => f.genres))].slice(0, 20) };
-    const ar = artists.get(nk(a.artist)) ?? artists.set(nk(a.artist), { id: ider(lid, known)(`r|${nk(a.artist)}`, `r|${nkOld(a.artist)}`), title: a.artist, albums: [] }).get(nk(a.artist));
+    const ar = artists.get(nk(a.artist)) ?? artists.set(nk(a.artist), { id: ids.get(`r|${nk(a.artist)}`), title: a.artist, albums: [] }).get(nk(a.artist));
     ar.albums.push(al);
   }
 

@@ -1340,6 +1340,69 @@ test('F15 a remaster does not take the id of the album with one shared year', as
 });
 
 
+// ids made with the keys of an older version, as if the library was sent with it
+const sent = (s, ...keys) => keys.map((k) => {
+  const id = createHash('sha256').update(`l\0${k}`).digest('hex').slice(0, 16);
+  s.db.prepare("INSERT INTO pushed (iid, lid, hash) VALUES (?, 'l', 'x')").run(id);
+  return id;
+});
+const ids = (s, kind) => [...s.items.values()].filter((i) => i.kind === kind).map((i) => i.id).sort();
+
+test('folders of seasons make a show with the plain title, whose ids stay when one goes', async (t) => {
+  const s = await titles(t, 'show', { 'The.Reach.S01.1080p.BluRay/The.Reach.S01E01.mkv': 42, 'The.Reach.S02.1080p.BluRay/The.Reach.S02E01.mkv': 43 });
+  assert.deepEqual(s.list('show').map((x) => x[0]), ['The Reach']);
+  const was = [ids(s, 'show'), ids(s, 'season'), ids(s, 'episode')];
+  rmSync(join(s.root, 'The.Reach.S01.1080p.BluRay'), { recursive: true });
+  await s.scanner.scan('l');
+  assert.deepEqual(s.list('show').map((x) => x[0]), ['The Reach']);
+  assert.deepEqual(ids(s, 'show'), was[0]);
+  assert.ok(was[1].includes(ids(s, 'season')[0]) && was[2].includes(ids(s, 'episode')[0]));
+});
+
+test('seasons that were shows of their own keep the ids of their episodes', async (t) => {
+  const s = setup('show');
+  t.after(s.done);
+  s.put('The.Reach.S01.1080p.BluRay/The.Reach.S01E01.mkv');
+  s.put('The.Reach.S02.1080p.BluRay/The.Reach.S02E01.mkv');
+  const [show] = sent(s, 's|the reach s01|');
+  const eps = sent(s, 'e|the reach s01||1|e1', 'e|the reach s02||2|e1');
+  sent(s, 's|the reach s02|');
+  await s.scanner.scan('l');
+  assert.deepEqual(ids(s, 'show'), [show]);
+  assert.deepEqual(ids(s, 'episode'), eps.sort());
+});
+
+test('a film keeps its id when a copy with another spelling comes', async (t) => {
+  const s = await titles(t, 'movie', { 'The Phantom of the Pier (2004).mkv': 141 });
+  const was = ids(s, 'movie');
+  s.put('Phantom of the Pier (2004).mp4', '141');
+  await s.scanner.scan('l');
+  assert.deepEqual(ids(s, 'movie'), was);
+  assert.equal(s.list('movie')[0][2], 2);
+});
+
+test('an episode without a number keeps the id from before its year was read', async (t) => {
+  const s = setup('show');
+  t.after(s.done);
+  s.put('Reach/Specials/Behind 1999 Scenes.mkv');
+  s.put('Reach/Specials/Behind.mkv'); // the id is that of this one now
+  s.put('Reach/Specials/Party 2001 Cut.mkv');
+  const [taken, party] = sent(s, 'e|reach||0|tbehind', 'e|reach||0|tparty');
+  await s.scanner.scan('l');
+  assert.equal(ids(s, 'episode').length, 3);
+  assert.equal(s.byTitle('Behind').id, taken);
+  assert.ok(ids(s, 'episode').includes(party));
+});
+
+test('shows in a folder for a kind of show stay apart', async (t) => {
+  const s = await titles(t, 'show', {
+    'Kids/Bluey/Season 1/Bluey - S01E01.mkv': 7, 'Kids/Peppa/Season 1/Peppa - S01E01.mkv': 7, 'Kids/Peppa/Peppa - S02E01.mkv': 7,
+    'Reach/East/Reach - S01E01.mkv': 42, // a part of the show has a folder
+  });
+  assert.deepEqual(s.list('show').map((x) => x[0]), ['Bluey', 'Peppa', 'Reach']);
+  assert.equal(s.list('episode').length, 4);
+});
+
 test('a folder of films with subtitles is read in time that grows with its size', async () => {
   const names = Array.from({ length: 6000 }, (_, i) => `Film number ${i} (2001)`);
   const t0 = performance.now();
@@ -1355,4 +1418,15 @@ test('a subtitle of a film with a Turkish name has its language', async (t) => {
   s.put('İstanbul (2010).en.srt');
   await s.scanner.scan('l');
   assert.equal(JSON.parse(s.db.prepare('SELECT subs FROM files').get().subs)[0].lang, 'en');
+});
+
+test('two artists whose names once had one key stay two', async (t) => {
+  const s = music();
+  t.after(s.done);
+  s.put('かさ/One/01 - A.flac');
+  s.put('がざ/Two/01 - B.flac');
+  const [id] = sent(s, 'r|かさ');
+  await s.scanner.scan('l');
+  assert.equal(s.of('artist').length, 2);
+  assert.ok(s.of('artist').some((a) => a.id === id && a.title === 'かさ'));
 });
