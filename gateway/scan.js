@@ -207,8 +207,10 @@ async function nfoIn(dirs, dir, name, type) {
 // others: the names of the other videos in the folder. A subtitle of a longer name is theirs.
 function subsFor(base, rec, others) {
   const pre = `${fold(base)}.`;
-  const longer = others.map((o) => `${fold(o)}.`).filter((o) => o.length > pre.length && o.startsWith(pre));
-  return (rec?.subs ?? []).filter((n) => fold(n).startsWith(pre) && !longer.some((o) => fold(n).startsWith(o))).sort().map((n) => {
+  const mine = (rec?.subs ?? []).filter((n) => fold(n).startsWith(pre));
+  // only a folder with subtitles needs the others, so a big folder of films costs nothing
+  const longer = mine.length ? others.map((o) => `${fold(o)}.`).filter((o) => o.length > pre.length && o.startsWith(pre)) : [];
+  return mine.filter((n) => !longer.some((o) => fold(n).startsWith(o))).sort().map((n) => {
     const nn = n.normalize('NFC');
     const words = nn.slice(pre.length, nn.lastIndexOf('.')).split('.');
     const tokens = words.map((w) => w.toLowerCase());

@@ -1261,3 +1261,14 @@ test('F37 one unreadable nfo does not stop the others', { skip: process.getuid?.
   await s.scanner.scan('l');
   assert.equal(s.byTitle('Bad').rating, 'R');
 });
+test('F44 a folder of many films is scanned in linear time', { timeout: 60000 }, async (t) => {
+  const s = setup();
+  t.after(s.done);
+  for (let i = 0; i < 6000; i++) s.put(`Film number ${i} (2000).mkv`);
+  s.put('Film number 0 (2000).en.srt');
+  const at = Date.now();
+  await s.scanner.scan('l');
+  assert.equal(s.items.size, 6000);
+  assert.ok(Date.now() - at < 4000, `took ${Date.now() - at} ms`);
+});
+
