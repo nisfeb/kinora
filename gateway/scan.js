@@ -982,16 +982,26 @@ export class Scanner extends EventEmitter {
     const likes = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`like.${lid}`)?.value ?? '{}');
     // An older gateway made one item of all the shows in a folder, of their seasons and of their episodes with one number.
     // One of them keeps the id, so the others get the limits that hid them as well. It wrote down no keys, so once.
-    if (kind === 'show') for (const [key, ...old] of lists) {
-      const id = ids.get(key), from = old.map((k) => makeId(lid, k)).find((x) => known.get(x) === null);
-      if (!from || known.has(id)) continue;
-      if (this.#have(lid) === null) {
-        this.#series.set(lid, { again: true }); // scanned again when the ship is there
-        this.#later();
-        throw new Error('waits for the ship, to keep the limits of the shows');
+    if (kind === 'show') for (const { p } of named) {
+      const wasOf = (keys) => keys.map((k) => makeId(lid, k)).find((x) => known.get(x) === null && x !== ids.get(keys[0]));
+      const add = (keys, from) => {
+        if (this.#have(lid) === null) {
+          this.#series.set(lid, { again: true }); // scanned again when the ship is there
+          this.#later();
+          throw new Error('waits for the ship, to keep the limits of the shows');
+        }
+        const { rating = null, labels = [] } = now(from) ?? {};
+        if (rating || labels.length) (likes[ids.get(keys[0])] ??= []).push({ from: null, rating, labels });
+      };
+      const over = []; // of a show or season that the episode leaves for one that was there already
+      for (const keys of [p.keys, p.seasonKeys]) {
+        const from = wasOf(keys);
+        if (from) known.has(ids.get(keys[0])) ? over.push(from) : add(keys, from);
       }
-      const i = now(from);
-      if (i?.rating || i?.labels?.length) likes[id] = [{ from: null, rating: i.rating ?? null, labels: i.labels ?? [] }];
+      for (const keys of p.epKeys) {
+        if (known.has(makeId(lid, keys[0]))) continue; // it was there already
+        for (const from of [...over, wasOf(keys)]) if (from) add(keys, from);
+      }
     }
     const likeOf = (r) => {
       const got = new Map((likes[r.iid] ?? []).map((l) => (known.has(l.from) ? [l.from, l] : [`${l.rating} ${l.labels}`, { ...l, from: null }])));

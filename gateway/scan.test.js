@@ -1035,6 +1035,25 @@ test('shows that an older gateway took for one are all as hidden as that one was
   assert.deepEqual(s.byTitle('Cedar', 'show').labels, []);
 });
 
+test('an episode that leaves a hidden show for one that was there already is still hidden', async (t) => {
+  const s = setup('show', { have: (s) => (id) => s.items.get(id) ?? null });
+  t.after(s.done);
+  s.put('Amber/Season 1/Amber - S01E01.mkv');
+  for (const n of [1, 2]) s.put(`Shows/Amber/Season 1/Amber - S01E0${n}.mkv`);
+  s.put('Shows/Amber/Season 2/Amber - S02E01.mkv');
+  s.put('Cedar/Season 3/Cedar - S03E01.mkv'); // its S01E02 was one item with that of the other show
+  s.put('Shows/Cedar/Season 1/Cedar - S01E02.mkv');
+  const [, , , hidden, first, , second] = sent(s, 's|amber|', 'n|amber||1', 'e|amber||1|e1', 's|shows|', 'n|shows||1', 'e|shows||1|e1', 'e|shows||1|e2', 'n|shows||2', 'e|shows||2|e1', 's|cedar|');
+  s.items.set(hidden, { labels: ['adult'] });
+  s.items.set(first, { labels: ['gore'] });
+  s.items.set(second, { labels: ['war'] });
+  await s.scanner.scan('l');
+  const eps = (n) => [...s.items.values()].filter((i) => i.kind === 'episode' && s.items.get(s.items.get(i.parent).parent).title === n).map((i) => `${s.items.get(i.parent).index} ${i.index} ${i.labels}`).sort();
+  assert.deepEqual(eps('Amber'), ['1 1 ', '1 2 adult,gore', '2 1 adult']);
+  assert.deepEqual(eps('Cedar'), ['1 2 adult,war', '3 1 ']);
+  assert.deepEqual([...s.items.values()].filter((i) => i.kind === 'show').map((i) => i.labels), [[], []]);
+});
+
 test('F56 a show poster is never a frame of a more restricted episode', async (t) => {
   const s = setup('show');
   t.after(s.done);
@@ -1422,7 +1441,7 @@ test('folders of seasons make a show with the plain title, whose ids stay when o
 });
 
 test('seasons that were shows of their own keep the ids of their episodes', async (t) => {
-  const s = setup('show');
+  const s = setup('show', { have: (s) => (id) => s.items.get(id) ?? null });
   t.after(s.done);
   s.put('The.Reach.S01.1080p.BluRay/The.Reach.S01E01.mkv');
   s.put('The.Reach.S02.1080p.BluRay/The.Reach.S02E01.mkv');
