@@ -991,6 +991,41 @@ test('F37 an unreadable nfo file keeps the rating and labels', { skip: process.g
   assert.deepEqual(s.items.get(id).labels, ['gore']);
 });
 
+test('shows that an older gateway took for one are all as hidden as that one was', async (t) => {
+  let up = false;
+  const edits = new Map(), s = setup('show', { have: (s) => (up ? (id) => (s.items.has(id) ? { ...s.items.get(id), ...edits.get(id) } : null) : null) });
+  t.after(s.done);
+  const files = ['Amber', 'Birch'].map((n) => `Shows/${n}/Season 1/${n} - S01E01.mkv`);
+  for (const f of files) s.put(f);
+  s.put('Shows/Birch/tvshow.nfo', '<tvshow><title>Birch</title><mpaa>TV-G</mpaa></tvshow>');
+  const old = ['s|shows|', 'n|shows||1', 'e|shows||1|e1'].map((k) => createHash('sha256').update(`l\0${k}`).digest('hex').slice(0, 16));
+  old.forEach((id, n) => {
+    s.db.prepare("INSERT INTO pushed (iid, lid, hash) VALUES (?, 'l', 'old')").run(id);
+    s.items.set(id, { id, lib: 'l', kind: ['show', 'season', 'episode'][n], parent: old[n - 1] ?? null, title: 'old', rating: null, labels: [] });
+    edits.set(id, { labels: [`no${n}`], ...(n === 0 && { rating: 'R' }) });
+  });
+  const labels = () => ['Amber', 'Birch'].map((n) => {
+    const show = s.byTitle(n, 'show'), season = [...s.items.values()].find((i) => i.parent === show.id), ep = [...s.items.values()].find((i) => i.parent === season.id);
+    return [show, season, ep].map((i) => edits.get(i.id)?.labels ?? i.labels);
+  });
+  await s.scanner.scan('l'); // the limits are not known without the ship, so nothing is sent
+  assert.equal(s.items.size, 3);
+  up = true;
+  await s.scanner.scan('l');
+  assert.deepEqual(labels(), [[['no0'], ['no1'], ['no2']], [['no0'], ['no1'], ['no2']]]);
+  assert.equal(s.byTitle('Birch', 'show').rating, 'R');
+  // what the owner does later with one of them is not for the other, and they are kept while the disk is away
+  edits.clear();
+  edits.set(old[0], { labels: ['later'] });
+  s.put('Shows/Cedar/Season 1/Cedar - S01E01.mkv');
+  renameSync(join(s.root, 'Shows/Birch'), join(s.dir, 'away'));
+  await s.scanner.scan('l');
+  renameSync(join(s.dir, 'away'), join(s.root, 'Shows/Birch'));
+  await s.scanner.scan('l');
+  assert.deepEqual(labels(), [[['later'], [], []], [['no0'], ['no1'], ['no2']]]);
+  assert.deepEqual(s.byTitle('Cedar', 'show').labels, []);
+});
+
 test('F56 a show poster is never a frame of a more restricted episode', async (t) => {
   const s = setup('show');
   t.after(s.done);
@@ -1400,7 +1435,7 @@ test('a film keeps its id when a copy with another spelling comes', async (t) =>
 });
 
 test('an episode without a number keeps the id from before its year was read', async (t) => {
-  const s = setup('show');
+  const s = setup('show', { have: (s) => (id) => s.items.get(id) ?? null });
   t.after(s.done);
   s.put('Reach/Specials/Behind 1999 Scenes.mkv');
   s.put('Reach/Specials/Behind.mkv'); // the id is that of this one now
@@ -1450,7 +1485,7 @@ test('two artists whose names once had one key stay two', async (t) => {
 });
 
 test('an older id stays with the show that got it when another show could claim it too', async (t) => {
-  const s = setup('show');
+  const s = setup('show', { have: (s) => (id) => s.items.get(id) ?? null });
   t.after(s.done);
   s.put('Kids/Bluey/Season 1/Bluey - S01E01.mkv');
   s.put('Kids/Peppa/Season 1/Peppa - S01E01.mkv');

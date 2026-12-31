@@ -846,12 +846,10 @@ export class Scanner extends EventEmitter {
       for (const [iid, key] of keys) if (known.has(iid) && known.get(iid) !== key) sk.run(key, iid);
       const ids = new Set(items.map((i) => i.id));
       // kept as long as the date is, since the item may come back
-      const lim = Object.entries(likes).filter(([iid, l]) => l.length && (ids.has(iid) || dates.has(iid)));
-      if (lib.kind === 'movie') {
-        const put = (k, v) => db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`${k}.${lid}`, JSON.stringify(v));
-        put('like', Object.fromEntries(lim));
-        put('was', eps);
-      }
+      const lim = Object.entries(likes).filter(([iid, l]) => l.length && (lib.kind === 'show' || ids.has(iid) || dates.has(iid)));
+      const put = (k, v) => db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(`${k}.${lid}`, JSON.stringify(v));
+      if (lib.kind !== 'music') put('like', Object.fromEntries(lim));
+      if (lib.kind === 'movie') put('was', eps);
       const went = db.prepare('UPDATE added SET gone = ? WHERE iid = ? AND gone IS NULL');
       for (const iid of prev.keys()) if (!ids.has(iid)) went.run(Date.now(), iid);
     });
@@ -981,6 +979,15 @@ export class Scanner extends EventEmitter {
     // Episode: the limits of the films that it was a copy of. They hold when such a film is gone, and nothing changes them
     // then: a film that comes later with that id is another one. The owner can still edit the episode.
     const likes = JSON.parse(this.#db.prepare('SELECT value FROM settings WHERE key = ?').get(`like.${lid}`)?.value ?? '{}');
+    // An older gateway made one item of all the shows in a folder, of their seasons and of their episodes with one number.
+    // One of them keeps the id, so the others get the limits that hid them as well. It wrote down no keys, so once.
+    if (kind === 'show') for (const [key, ...old] of lists) {
+      const id = ids.get(key), from = old.map((k) => makeId(lid, k)).find((x) => known.get(x) === null);
+      if (!from || known.has(id)) continue;
+      if (this.#have(lid) === null) throw new Error('waits for the ship, to keep the limits of the shows');
+      const i = now(from);
+      if (i?.rating || i?.labels?.length) likes[id] = [{ from: null, rating: i.rating ?? null, labels: i.labels ?? [] }];
+    }
     const likeOf = (r) => {
       const got = new Map((likes[r.iid] ?? []).map((l) => (known.has(l.from) ? [l.from, l] : [`${l.rating} ${l.labels}`, { ...l, from: null }])));
       for (const { p } of r.files) if (p.like && p.like !== r.iid && !got.has(p.like)) got.set(p.like, { from: p.like, rating: null, labels: [] });
@@ -1007,7 +1014,7 @@ export class Scanner extends EventEmitter {
       if (r.kind === 'show') {
         const said = [];
         for (const d of r.dirs) said.push(await nfoAt(d, 'tvshow.nfo', 'show')); // one at a time, see #most
-        r.nfo = strictest(said);
+        r.nfo = strictest([...said, ...(likes[r.iid] ?? [])]);
         r.seasons = new Map();
         look(r, r.nfo);
       } else if (r.kind === 'season') {
@@ -1052,7 +1059,7 @@ export class Scanner extends EventEmitter {
         r.height = Math.max(r.height ?? 0, Number(f.info.video?.height) || 0);
         r.added = Math.min(r.added, Math.max(0, f.seen ?? f.mtime));
       }
-      if (kind === 'movie' && r.kind === 'episode') nfos.push(...likeOf(r));
+      if (r.kind === 'episode') nfos.push(...(kind === 'movie' ? likeOf(r) : likes[r.iid] ?? []));
       r.added = since(r.iid, r.added);
       const nfo = strictest(nfos);
       const f0 = r.files[0];
@@ -1088,7 +1095,7 @@ export class Scanner extends EventEmitter {
         const p = beside(r.up, names) ?? web(r.web, 'poster', 'w780');
         r.art = {};
         if (p ?? r.first) r.art.poster = p ?? r.first;
-        items.push(finish(r));
+        items.push(finish(r, kind === 'show' ? strictest(likes[r.iid] ?? []) : null));
       } else items.push(finish(r, ...r.meta));
     }
     return { items, art, links, wants, likes, eps, ids };
