@@ -102,13 +102,13 @@
 ++  test-edit-and-inherit-parts
   ^-  tang
   =/  i  (mk 'x' ~ %movie `'R' ~['a'])
-  =/  e=edit  [`'T' `'t' `1.999 `'G' `(sy ~['b']) `'s' `~['g'] `~['c']]
+  =/  e=edit  [`'T' `'t' `1.999 `'G' `(sy ~['b']) `'s' `~['g'] `~['c'] ~ ~ ~ ~ ~ ~ ~]
   =/  j  (effective i `e)
   ;:  weld
     (expect-eq !>(i) !>((effective i ~)))
-    (expect-eq !>(i) !>((effective i `[~ ~ ~ ~ ~ ~ ~ ~])))
+    (expect-eq !>(i) !>((effective i `*edit)))
     (expect-eq !>([`'G' ~['b'] 'T' 't' `1.999 's' ~['g'] ~['c']]) !>([rating.j ~(tap in labels.j) title.j sort.j year.j summary.j genres.j collections.j]))
-    (expect-eq !>(`(set @t)`~) !>(labels:(effective i `[~ ~ ~ ~ `~ ~ ~ ~])))
+    (expect-eq !>(`(set @t)`~) !>(labels:(effective i `[~ ~ ~ ~ `~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~])))
   ==
 ::
 ++  test-chain
@@ -490,7 +490,7 @@
   :*  libs  its  age  =(0 d)
       ?:(=(0 e) ~ (sy ~['a']))
       ?:(=(0 f) ~ (sy ~['b']))
-      =(0 g)  ~  ~  until
+      =(0 g)  ~  ~  until  ~
   ==
 ::  10,000 items must not take a pass over the map each
 ::
@@ -565,4 +565,367 @@
   =/  lim=limits  no-limits
   =.  block.lim  (sy ~['gore'])
   (expect-eq !>(600) !>(~(wyt in (visible lim me deep now))))
+::
+::  groups
+::
+++  a-lim
+  ^-  limits
+  :*  `(sy ~[[me 'a']])  (sy ~[[me 'm-r']])  `13  %.y  (sy ~['fine'])  (sy ~['gore'])
+      %.n  `720  `2  `~2027.1.1  (sy ~['f1'])
+  ==
+++  a-group
+  ^-  group
+  ['Kids' (sy ~['kid']) (sy ~[~pel]) (sy ~[[me 'b']]) (sy ~['f2']) `10 %.y (sy ~['dark'])]
+++  test-combine-table
+  ^-  tang
+  =/  al=limits  a-lim
+  =/  g  a-group
+  =/  c  (combine a-lim ~[g])
+  ;:  weld
+    ::  what opens adds up
+    (category "libs" (expect-eq !>(`(sy ~[[me 'a'] [me 'b']])) !>(libs.c)))
+    (category "every library" (expect-eq !>(`(unit (set lref))`~) !>(libs:(combine al(libs ~) ~[g]))))
+    (category "no library" (expect-eq !>(`(sy ~[[me 'b']])) !>(libs:(combine al(libs `~) ~[g]))))
+    (category "folders" (expect-eq !>((sy ~['f1' 'f2'])) !>(folders.c)))
+    ::  what restricts takes the strictest
+    (category "age" (expect-eq !>(`(unit @ud)``10) !>(age.c)))
+    (category "own age is lower" (expect-eq !>(`(unit @ud)``13) !>(age:(combine a-lim ~[g(age `16)]))))
+    (category "only the group has an age" (expect-eq !>(`(unit @ud)``10) !>(age:(combine al(age ~) ~[g]))))
+    (category "only the person has an age" (expect-eq !>(`(unit @ud)``13) !>(age:(combine a-lim ~[g(age ~)]))))
+    (category "nobody has an age" (expect-eq !>(`(unit @ud)`~) !>(age:(combine al(age ~) ~[g(age ~)]))))
+    (category "block" (expect-eq !>((sy ~['gore' 'dark'])) !>(block.c)))
+    ::  and the rest is the person's own
+    (category "the rest" (expect-eq !>(a-lim) !>(c(libs libs:a-lim, folders folders:a-lim, age age:a-lim, block block:a-lim))))
+    (category "no group" (expect-eq !>(a-lim) !>((combine a-lim ~))))
+  ==
+::  rows: own age, own unrated, the group's age, its unrated, and the answer
+::
+++  test-combine-unrated
+  ^-  tang
+  =/  al=limits  a-lim
+  =/  ag=group  a-group
+  %-  zing
+  %+  turn
+    ^-  (list [(unit @ud) ? (unit @ud) ? ?])
+    :~  [`13 & `10 & &]  [`13 & `10 | |]  [`13 | `10 & |]  [`13 | `10 | |]
+        ::  a source with no age has no say, whatever its unrated is
+        [`13 & ~ | &]  [`13 | ~ & |]  [~ | `10 & &]  [~ & `10 | |]
+    ==
+  |=  [a=(unit @ud) u=? b=(unit @ud) v=? want=?]
+  %+  category  "{<[a u b v]>}"
+  (expect-eq !>(want) !>(unrated:(combine al(age a, unrated u) ~[ag(age b, unrated v)])))
+++  test-combine-two-groups
+  ^-  tang
+  =/  al=limits  a-lim
+  =/  ag=group  a-group
+  =/  g=group  ag(age ~, unrated |)
+  =/  h=group  ['Two' ~ ~ (sy ~[[~pel 'x']]) (sy ~['f3']) `7 | (sy ~['loud'])]
+  =/  own  al(age `13, unrated &)
+  =/  c  (combine own ~[g h])
+  ;:  weld
+    (expect-eq !>(c) !>((combine own ~[h g])))
+    (expect-eq !>(`(sy ~[[me 'a'] [me 'b'] [~pel 'x']])) !>(libs.c))
+    (expect-eq !>((sy ~['f1' 'f2' 'f3'])) !>(folders.c))
+    (expect-eq !>((sy ~['gore' 'dark' 'loud'])) !>(block.c))
+    (expect-eq !>([`(unit @ud)``7 |]) !>([age.c unrated.c]))
+    ::  the first has no age, so the second decides for a person without one
+    (expect-eq !>([`(unit @ud)``7 &]) !>(=/(d (combine own(age ~, unrated |) ~[g h(unrated &)]) [age.d unrated.d])))
+  ==
+::
+::  folders
+::
+++  fold-er
+  |=  [par=(unit fid) l=(list iid)]
+  ^-  folder
+  ['F' par (sy (turn l |=(i=iid `ref`[me i])))]
+::  top holds mid holds low. side stands alone. a and b are on a loop, one is
+::  its own parent, and lost has a parent that is not there.
+::
+++  tree
+  ^-  (map fid folder)
+  %-  my
+  :~  ['top' (fold-er ~ ~['m-g'])]
+      ['mid' (fold-er `'top' ~['m-pg' 'm-r'])]
+      ['low' (fold-er `'mid' ~['kids'])]
+      ['side' (fold-er ~ ~['m-r' 'm-nr'])]
+      ['a' (fold-er `'b' ~['x1'])]
+      ['b' (fold-er `'a' ~['x2'])]
+      ['one' (fold-er `'one' ~['x3'])]
+      ['lost' (fold-er `'gone' ~['x4'])]
+  ==
+::  d1 at the top, d2 in it, and so on
+::
+++  tower
+  |=  n=@ud
+  ^-  (map fid folder)
+  %-  ~(gas by *(map fid folder))
+  %+  turn  (gulf 1 n)
+  |=  k=@ud
+  :-  (scot %ud k)
+  (fold-er ?:(=(1 k) ~ `(scot %ud (dec k))) ~[(rap 3 'i' (scot %ud k) ~)])
+++  got
+  |=  [l=(list fid) f=(map fid folder)]
+  ^-  (set iid)
+  =/  lim=limits  nothing
+  (~(run in items:(expand lim(folders (sy l)) f)) |=(r=ref iid.r))
+++  test-expand
+  ^-  tang
+  =/  al=limits  a-lim
+  =/  e  |=([w=(list iid) l=(list fid)] (category "{<l>}" (expect-eq !>(`(set iid)`(sy w)) !>((got l tree)))))
+  ;:  weld
+    (e ~[%m-g %m-pg %m-r %kids] ~['top'])
+    (e ~[%m-pg %m-r %kids] ~['mid'])
+    (e ~[%kids] ~['low'])
+    (e ~[%m-r %m-nr] ~['side'])
+    (e ~[%m-r %m-nr %kids] ~['side' 'low'])
+    (e ~[%x1 %x2] ~['a'])
+    (e ~[%x3] ~['one'])
+    (e ~[%x4] ~['lost'])
+    ::  a deleted folder gives nothing, also to one that names it as parent
+    (e ~ ~['gone'])
+    (e ~ ~)
+    ::  single titles stay, the ids go, and nothing else changes
+    =/  l=limits  al(folders (sy ~['low']))
+    %+  expect-eq  !>(l(folders ~, items (sy ~[[me 'm-r'] [me 'kids']])))
+    !>((expand l tree))
+    (expect-eq !>(al(folders ~)) !>((expand a-lim ~)))
+  ==
+++  test-expand-depth
+  ^-  tang
+  ;:  weld
+    (expect-eq !>(8) !>(~(wyt in (got ~['1'] (tower 8)))))
+    ::  the ninth is out of reach of the first
+    (expect-eq !>(8) !>(~(wyt in (got ~['1'] (tower 9)))))
+    (expect-eq !>(8) !>(~(wyt in (got ~['2'] (tower 9)))))
+  ==
+++  test-rooted
+  ^-  tang
+  =/  r  |=([w=? k=fid] (category (trip k) (expect-eq !>(w) !>((rooted k tree)))))
+  ;:  weld
+    (r & 'top')  (r & 'mid')  (r & 'low')
+    (r | 'a')  (r | 'one')  (r | 'lost')  (r | 'gone')
+    (expect-eq !>(&) !>((rooted '8' (tower 8))))
+    (expect-eq !>(|) !>((rooted '9' (tower 9))))
+  ==
+++  test-line
+  ^-  tang
+  ;:  weld
+    (expect-eq !>(`(list fid)`~['low' 'mid' 'top']) !>((line 'low' tree)))
+    (expect-eq !>(`(list fid)`~['lost']) !>((line 'lost' tree)))
+    (expect-eq !>(`(list fid)`~) !>((line 'gone' tree)))
+    (expect-eq !>(`(list fid)`~['a' 'b' 'a' 'b' 'a' 'b' 'a' 'b']) !>((line 'a' tree)))
+  ==
+::  a folder opens the library and nothing else: each thing that refuses
+::  still refuses, whichever way the folder was granted
+::
+++  test-a-folder-grant-opens-only-the-library
+  ^-  tang
+  =/  ag=group  a-group
+  =/  fs=(map fid folder)
+    %-  my
+    :~  ['up' (fold-er ~ ~)]
+        ['in' (fold-er `'up' ~['show' 'm-g' 'm-r' 'm-nr' 'm-none'])]
+    ==
+  =/  base=limits  nothing
+  =.  base  base(unrated &, downloads |)
+  =/  gone=group  ag(libs ~, folders ~, age ~, block ~)
+  %-  zing
+  %+  turn
+    ^-  (list [limits (list group)])
+    :~  [base(folders (sy ~['in'])) ~]
+        [base(folders (sy ~['up'])) ~]
+        [base ~[gone(folders (sy ~['up']))]]
+    ==
+  |=  [l=limits gs=(list group)]
+  ^-  tang
+  =/  why
+    |=  [x=limits g=(list group) id=iid w=?(%play %load)]
+    (judge (expand (combine x (weld gs g)) fs) me id world now w)
+  =/  is
+    |=  [n=tape want=(unit reason) x=limits g=(list group) id=iid]
+    (category n (expect-eq !>(want) !>((why x g id %play))))
+  ;:  weld
+    (is "open" ~ l ~ 'm-r')
+    (is "and what is below" ~ l ~ 'ep1')
+    (is "not filed" `%library l ~ 'm-pg')
+    (is "age" `%rating l(age `13) ~ 'm-r')
+    (is "age, below" `%rating l(age `13) ~ 'ep1')
+    (is "age of a group" `%rating l ~[gone(age `13)] 'm-r')
+    (is "unrated" `%unrated l(age `13, unrated |) ~ 'm-nr')
+    (is "no rating" `%unrated l(age `13, unrated |) ~ 'm-none')
+    (is "unrated of a group" `%unrated l ~[gone(age `13, unrated |)] 'm-nr')
+    (is "block" `%label l(block (sy ~['GORE'])) ~ 'm-r')
+    (is "block, below" `%label l(block (sy ~['gore'])) ~ 'ep1')
+    (is "block of a group" `%label l ~[gone(block (sy ~['Gore']))] 'm-r')
+    (is "allow" `%label l(allow (sy ~['nice'])) ~ 'm-r')
+    (is "expired" `%expired l(until `now) ~ 'm-r')
+    (category "load" (expect-eq !>(`(unit reason)``%downloads) !>((why l ~ 'm-r' %load))))
+  ==
+++  rows-of
+  |=  [g=(unit (set fid)) vis=(list iid) f=(map fid folder)]
+  %-  ~(gas by *(map fid [(unit fid) (set iid)]))
+  %+  turn  (folders-for g (sy (turn vis |=(i=iid `ref`[me i]))) f)
+  |=  [k=fid n=@t p=(unit fid) l=(list ref)]
+  [k p (~(gas in *(set iid)) (turn l |=(r=ref iid.r)))]
+++  test-folders-for
+  ^-  tang
+  =/  all  ~['m-g' 'm-pg' 'm-r' 'm-nr' 'kids']
+  =/  e
+    |=  [n=tape g=(unit (set fid)) vis=(list iid) want=(list [fid (unit fid) (set iid)])]
+    %+  category  n
+    %+  expect-eq  !>((~(gas by *(map fid [(unit fid) (set iid)])) want))
+    !>((rows-of g vis tree))
+  ;:  weld
+    ::  it sees every title, and no folder that it was not given
+    (e "none granted" `~ all ~)
+    (e "one" `(sy ~['side']) all ~[['side' ~ (sy ~['m-r' 'm-nr'])]])
+    ::  what is above is not hinted at
+    (e "the parent is hidden" `(sy ~['low']) all ~[['low' ~ (sy ~['kids'])]])
+    %^  e  "the whole tree"  `(sy ~['top'])
+    :-  all
+    :~  ['top' ~ (sy ~['m-g'])]
+        ['mid' `'top' (sy ~['m-pg' 'm-r'])]
+        ['low' `'mid' (sy ~['kids'])]
+    ==
+    ::  only a title at the end of it is visible
+    %^  e  "the way down"  `(sy ~['top'])
+    :-  ~['kids']
+    ~[['top' ~ ~] ['mid' `'top' ~] ['low' `'mid' (sy ~['kids'])]]
+    (e "the way down stops" `(sy ~['mid']) ~['kids'] ~[['mid' ~ ~] ['low' `'mid' (sy ~['kids'])]])
+    (e "nothing to see" `(sy ~['top' 'side']) ~ ~)
+    (e "only the seen titles" `(sy ~['side']) ~['m-nr'] ~[['side' ~ (sy ~['m-nr'])]])
+    (e "a dropped one" `(sy ~['gone']) all ~)
+    ::  an owner sees them all, also the empty ones
+    (expect-eq !>(~(key by tree)) !>(~(key by (rows-of ~ ~ tree))))
+    (expect-eq !>([`(unit fid)``'top' `(set iid)`(sy ~['m-pg' 'm-r'])]) !>((~(got by (rows-of ~ all tree)) 'mid')))
+    (expect-eq !>(`(unit fid)`~) !>(-:(~(got by (rows-of ~ all tree)) 'lost')))
+  ==
+::
+::  edits
+::
+++  test-effective-new-fields
+  ^-  tang
+  =/  i=item  (mk 'x' ~ %movie `'R' ~['a'])
+  =.  i  i(year `2.001, studio 'S', tagline 'L', aired '2001-01-01', people ~[['A' 'B' %actor]], art (my ~[['poster' 'p1'] ['thumb' 't1']]))
+  =/  e=edit  *edit
+  =/  j  (effective i `e(people `~[['C' '' %writer]], studio `'S2', tagline `'', aired `'2002-02-02', tags (sy ~['b']), art (my ~[['poster' 'p2'] ['backdrop' 'b2']])))
+  ;:  weld
+    (expect-eq !>([~[['C' '' %writer]] 'S2' '' '2002-02-02']) !>([people.j studio.j tagline.j aired.j]))
+    ::  a tag is added to the scanned labels, and to labels that were edited
+    (expect-eq !>(`(set @t)`(sy ~['a' 'b'])) !>(labels.j))
+    (expect-eq !>(`(set @t)`(sy ~['b' 'c'])) !>(labels:(effective i `e(labels `(sy ~['c']), tags (sy ~['b'])))))
+    (expect-eq !>(`(set @t)`(sy ~['b'])) !>(labels:(effective i `e(labels `~, tags (sy ~['b'])))))
+    ::  one picture is replaced and the others stay
+    (expect-eq !>((my ~[['poster' 'p2'] ['thumb' 't1'] ['backdrop' 'b2']])) !>(art.j))
+    ::  a cleared field is empty, and only that one
+    (expect-eq !>(i(year ~)) !>((effective i `e(clear (sy ~[%year])))))
+    (expect-eq !>(i(rating ~)) !>((effective i `e(clear (sy ~[%rating])))))
+    (expect-eq !>(i) !>((effective i `e)))
+  ==
+++  test-chars
+  ^-  tang
+  =/  n  |=([c=@t k=@ud] (rap 3 (reap k c)))
+  =/  e  |=([w=? max=@ud t=@t] (expect-eq !>(w) !>((chars max t))))
+  ;:  weld
+    (e & 0 '')  (e | 0 'a')
+    (e & 5 (n 'a' 5))  (e | 5 (n 'a' 6))
+    ::  characters and not bytes: two, three and four bytes each
+    (e & 5 (n 'é' 5))  (e | 5 (n 'é' 6))
+    (e & 5 (n '漢' 5))  (e | 5 (n '漢' 6))
+    (e & 5 (n '😀' 5))  (e | 5 (n '😀' 6))
+    ::  and not a megabyte of bytes that only continue one
+    (e & 5 (n `@t`0x80 20))  (e | 5 (n `@t`0x80 21))
+    (expect-eq !>([| & & |]) !>([(is-label '') (is-label 'a') (is-label (n 'é' 100)) (is-label (n 'a' 101))]))
+  ==
+++  test-amend-keeps-what-an-old-page-leaves-out
+  ^-  tang
+  =/  old=edit  *edit
+  =.  old
+    %=  old
+      title  `'Old'  people  `~[['A' '' %actor]]  studio  `'S'  tagline  `'L'
+      aired  `'2001'  clear  (sy ~[%year %rating])  tags  (sy ~['t'])  art  (my ~[['poster' 'p']])
+    ==
+  =/  new=edit  *edit
+  =/  eight  (sy ~['title' 'sort' 'year' 'rating' 'labels' 'summary' 'genres' 'collections'])
+  =/  every  (~(gas in eight) ~['people' 'studio' 'tagline' 'aired' 'clear' 'tags' 'art'])
+  =/  e  |=([n=tape w=edit x=edit k=(set @t)] (category n (expect-eq !>(`(unit edit)``w) !>((amend old x k)))))
+  ;:  weld
+    ::  an old field that was left out was always read as untouched
+    (e "old page" old(title ~) new eight)
+    (e "old page, new title" old(title `'New') new(title `'New') eight)
+    ::  a year or a rating from an old page takes back that it was cleared
+    (e "a rating" old(title ~, rating `'PG', clear (sy ~[%year])) new(rating `'PG') eight)
+    (e "a year" old(title ~, year `1.999, clear (sy ~[%rating])) new(year `1.999) eight)
+    ::  a new page says it all, but tags and pictures have their own pokes
+    (e "new page" new(tags tags.old, art art.old) new every)
+    (e "new page with its own" new(tags tags.old, art art.old) new(tags (sy ~['z']), art (my ~[['thumb' 'z']])) every)
+    %^  e  "new values"
+      new(people `~, studio `'', tagline `'x', aired `'', clear (sy ~[%year]), tags tags.old, art art.old)
+    [new(people `~, studio `'', tagline `'x', aired `'', clear (sy ~[%year])) every]
+    (e "one key" old(studio ~) new (sy ~['studio']))
+    (e "no key" old new(title `'New', studio `'X') (sy ~['tags']))
+  ==
+::  two pages save at once: each field stays as the one that sent it has it
+::
+++  test-amend-one-field-at-a-time
+  ^-  tang
+  =/  n=edit  *edit
+  =/  old=edit
+    %=  n
+      title  `'T'  sort  `'t'  year  `2.001  rating  `'R'  labels  `(sy ~['x'])
+      summary  `'s'  genres  `~['g']  collections  `~['c']
+    ==
+  =/  new=edit
+    %=  n
+      title  `'T2'  sort  `'t2'  year  `2.002  rating  `'PG'  labels  `~
+      summary  `''  genres  `~  collections  `~['c2']
+    ==
+  =/  e
+    |=  [k=@t set=edit undone=edit]
+    ;:  weld
+      (category "{(trip k)} set" (expect-eq !>(`(unit edit)``set) !>((amend old new (sy ~[k])))))
+      (category "{(trip k)} null" (expect-eq !>(`(unit edit)``undone) !>((amend old n (sy ~[k])))))
+    ==
+  ;:  weld
+    (e 'title' old(title title.new) old(title ~))
+    (e 'sort' old(sort sort.new) old(sort ~))
+    (e 'labels' old(labels labels.new) old(labels ~))
+    (e 'summary' old(summary summary.new) old(summary ~))
+    (e 'genres' old(genres genres.new) old(genres ~))
+    (e 'collections' old(collections collections.new) old(collections ~))
+    (e 'year' old(year year.new) old(year ~))
+    (e 'rating' old(rating rating.new) old(rating ~))
+    ::  what is cleared holds no value, so nothing comes back when that ends
+    %+  category  "clear"
+    %+  expect-eq  !>(`(unit edit)``old(year ~, rating ~, clear (sy ~[%year %rating])))
+    !>((amend old n(clear (sy ~[%year %rating])) (sy ~['clear'])))
+  ==
+++  test-amend-refuses
+  ^-  tang
+  =/  n  |=([c=@t k=@ud] (rap 3 (reap k c)))
+  =/  new=edit  *edit
+  =/  e  |=([name=tape w=? x=edit] (category name (expect-eq !>(w) !>(?=(^ (amend *edit x (sy ~['clear' 'people' 'studio' 'tagline' 'aired'])))))))
+  =/  p  |=([k=@ud x=person] new(people `(reap k x)))
+  ;:  weld
+    (e "nothing" & new)
+    (e "year and clear" | new(year `1, clear (sy ~[%year])))
+    (e "rating and clear" | new(rating `'R', clear (sy ~[%rating])))
+    (e "year, and the rating cleared" & new(year `1, clear (sy ~[%rating])))
+    (e "rating, and the year cleared" & new(rating `'R', clear (sy ~[%year])))
+    (e "no title" | new(title `''))
+    (e "a title" & new(title `'x'))
+    (e "studio" & new(studio `(n 'é' 300)))
+    (e "long studio" | new(studio `(n 'é' 301)))
+    (e "tagline" & new(tagline `(n 'é' 300)))
+    (e "long tagline" | new(tagline `(n 'é' 301)))
+    (e "people" & (p 100 ['A' '' %actor]))
+    (e "many people" | (p 101 ['A' '' %actor]))
+    (e "director" & (p 1 ['A' '' %director]))
+    (e "writer" & (p 1 ['A' '' %writer]))
+    (e "artist" & (p 1 ['A' '' %artist]))
+    (e "another job" | (p 1 ['A' '' %grip]))
+    (e "name" & (p 1 [(n 'é' 300) (n 'é' 300) %actor]))
+    (e "long name" | (p 1 [(n 'é' 301) '' %actor]))
+    (e "long role" | (p 1 ['A' (n 'é' 301) %actor]))
+  ==
 --

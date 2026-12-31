@@ -11,7 +11,7 @@
 /+  pol=kinora-policy, rm=kinora-room, js=kinora-json, default-agent, dbug
 |%
 +$  card  card:agent:gall
-+$  qs    (quip card state-5:sur)
++$  qs    (quip card state-6:sur)
 +$  fill   [m=(map iid:sur item:sur) n=@ud c=@ud]   ::  a shelf's items, their jammed size, their count
 ++  max-shelf    50.000          ::  items in a shelf
 ++  max-invites  200             ::  invitations waiting for the owner, from planets and up
@@ -24,6 +24,14 @@
 ++  max-item     16.384          ::  jammed bytes of one foreign item
 ++  max-libs     65.536          ::  jammed bytes of foreign libraries
 ++  max-lists    100             ::  playlists of one profile
+++  max-folders  1.000
+++  max-filed    5.000           ::  titles in one folder
+++  max-groups   100
+++  max-members  200             ::  profiles and ships of one group
+++  max-grants   200             ::  folders of one group, or of one person's limits
+++  max-labels   100             ::  labels in one list of limits or of a group
+++  max-tags     50              ::  tags of one title
+++  max-set      200             ::  titles in one poke
 ++  lease        ~m2             ::  a stream with no ask this long is over
 ++  ask-ttl      ~m5             ::  an ask of ours that nobody answered
 ++  ask-wait     ~s30            ::  how long such an ask counts as open
@@ -33,7 +41,7 @@
   ['Owner' '#7c8aa5' %.y no-limits:pol]
 --
 %-  agent:dbug
-=|  state-5:sur
+=|  state-6:sur
 =*  state  -
 ^-  agent:gall
 =<
@@ -55,16 +63,18 @@
   =/  ver  !<(versioned-state:sur old)
   =.  state
     ?-  -.ver
-      %5  ver
-      %4  (up5:hp ver)
-      %3  (up5:hp (up4:hp ver))
-      %2  (up5:hp (up4:hp [%3 +.ver]))
+      %6  ver
+      %5  (up6:hp ver)
+      %4  (up6:hp (up5:hp ver))
+      %3  (up6:hp (up5:hp (up4:hp ver)))
+      %2  (up6:hp (up5:hp (up4:hp [%3 +.ver])))
     ::
         %1
       =/  up
         |=  s=shelf-1:sur
         ^-  shelf:sur
         [state.s libs.s items.s downloads.s height.s since.s 0 (roll ~(val by items.s) |=([i=item:sur n=@ud] (add n (sz:hp i))))]
+      %-  up6:hp
       %-  up5:hp
       %-  up4:hp
       :*  %3  rev.ver  libs.ver  items.ver  edits.ver  profiles.ver  shares.ver
@@ -73,7 +83,7 @@
       ==
     ::
         %0
-      =.  state  *state-5:sur
+      =.  state  *state-6:sur
       state(profiles (~(put by profiles) %owner owner-profile))
     ==
   ::  rooms are the only thing that sets a timer, and a timer set before the
@@ -111,7 +121,7 @@
     =/  sh  (~(got by shares) src.bowl)
     ?<  (lapsed:hp sh)
     :_  this
-    [%give %fact ~ %kinora-shelf !>(`shelf-fact:sur`(fact-full:hp sh))]~
+    [%give %fact ~ %kinora-shelf !>(`shelf-fact:sur`(fact-full:hp src.bowl))]~
   ==
 ::
 ++  on-leave
@@ -211,42 +221,66 @@
     ^-  [@t json]
     =/  j  (share:ej sh)
     ?>  ?=([%o *] j)
-    [(scot %p s) o+(~(put by p.j) 'cut' (numb:ej (cut-of:hp sh)))]
+    [(scot %p s) o+(~(put by p.j) 'cut' (numb:ej (cut-of:hp s)))]
   ::
       [%x %streams ~]
     (jr:hp a+(turn ~(tap by live:hp) stream:ej))
   ::
       [%x %visible @ ~]
-    =/  pr  (~(get by profiles) i.t.t.path)
-    ?~  pr  ~
-    (jr:hp (refs-j:hp (visible-for:hp u.pr)))
+    ?.  (~(has by profiles) i.t.t.path)  ~
+    (jr:hp (refs-j:hp (visible-for:hp i.t.t.path)))
   ::
       [%x %visible-to @ ~]
     =/  who  (slaw %p i.t.t.path)
     ?~  who  ~
-    =/  sh  (~(get by shares) u.who)
-    ?~  sh  ~
+    ?.  (~(has by shares) u.who)  ~
     %-  jr:hp
     %-  refs-j
-    %+  turn  ~(tap in (visible:pol limits.u.sh our.bowl eff:hp now.bowl))
+    %+  turn  ~(tap in (visible:pol (lim-to:hp u.who) our.bowl eff:hp now.bowl))
     |=(i=iid:sur [our.bowl i])
   ::
       [%x %may @ @ @ @ ~]
     =/  [* * pid=@ta s=@ta id=@ta w=@ta ~]  path
-    =/  pr  (~(get by profiles) pid)
     =/  host  (slaw %p s)
-    ?:  |(?=(~ pr) ?=(~ host))  ~
+    ?:  |(!(~(has by profiles) pid) ?=(~ host))  ~
     ?.  ?=(?(%play %load) w)  ~
-    =/  [why=(unit reason:sur) height=(unit @ud)]  (may:hp u.pr u.host id w)
+    =/  [why=(unit reason:sur) height=(unit @ud)]  (may:hp pid u.host id w)
     %-  jr:hp
     ?^  why
       (pairs:ej ~[['ok' b+|] ['reason' (reason:ej u.why)]])
     (pairs:ej ~[['ok' b+&] ['height' ?~(height ~ (numb:ej u.height))]])
   ::
       [%x %rooms @ ~]
-    =/  pr  (~(get by profiles) i.t.t.path)
-    ?~  pr  ~
-    (jr:hp a+(turn (rooms-for:hp u.pr) view:ej))
+    ?.  (~(has by profiles) i.t.t.path)  ~
+    (jr:hp a+(turn (rooms-for:hp i.t.t.path) view:ej))
+  ::
+      [%x %access ~]
+    %-  jr:hp
+    %-  pairs:ej
+    :~  ['folders' o+(~(run by folders) folder:ej)]
+        ['groups' o+(~(run by groups) group:ej)]
+        ['profiles' o+(~(urn by profiles) |=([p=pid:sur *] (limits:ej (lim-of:hp p))))]
+      ::
+        :+  'ships'  %o
+        %-  malt
+        %+  turn  ~(tap by lims-to:hp)
+        |=([s=ship l=limits:sur] `[@t json]`[(scot %p s) (limits:ej l)])
+    ==
+  ::
+      [%x %folders-for @ ~]
+    ?.  (~(has by profiles) i.t.t.path)  ~
+    =/  got  ?:((is-owner:hp i.t.t.path) ~ `folders:(own-of:hp i.t.t.path))
+    =/  vis  (silt (visible-for:hp i.t.t.path))
+    (jr:hp a+(turn (folders-for:pol got vis folders) folder-row:ej))
+  ::
+      [%x %item @ ~]
+    =/  i  (~(get by items) i.t.t.path)
+    ?~  i  ~
+    %-  jr:hp
+    %-  pairs:ej
+    :~  ['scanned' (item:ej u.i)]
+        ['edit' (edit:ej (~(gut by edits) i.t.t.path *edit:sur))]
+    ==
   ::
       [%x %watch @ ~]
     ?.  (~(has by profiles) i.t.t.path)  ~
@@ -277,13 +311,45 @@
   (pairs:ej ~[['rev' (numb:ej rev)] ['refs' a+(turn l ref:ej)]])
 ::
 ::  who-sees-what
-++  lim-of  |=(pr=profile:sur ?:(owner.pr no-limits:pol limits.pr))
+::
+::    What is stored in a profile or a share is only a part of what applies.
+::    +lim-of and +lim-to give the whole, and every decision uses them. Raw
+::    limits would forget what a group forbids.
+::
+++  is-owner
+  |=  =pid:sur
+  ^-  ?
+  =/  pr  (~(get by profiles) pid)
+  &(?=(^ pr) owner.u.pr)
+::  a profile's own limits with those of its groups. Folders are still ids.
+::
+++  own-of
+  |=  =pid:sur
+  ^-  limits:sur
+  =/  pr  (~(get by profiles) pid)
+  ?~  pr  nothing:pol
+  ?:  owner.u.pr  no-limits:pol
+  %+  combine:pol  limits.u.pr
+  (skim ~(val by groups) |=(g=group:sur (~(has in pids.g) pid)))
+++  lim-of  |=(=pid:sur `limits:sur`(expand:pol (own-of pid) folders))
+::  the same for a friend's ship. A group gives nothing without a share.
+::
+++  lim-to
+  |=  who=ship
+  ^-  limits:sur
+  =/  sh  (~(get by shares) who)
+  ?~  sh  nothing:pol
+  =/  gs  (skim ~(val by groups) |=(g=group:sur (~(has in ships.g) who)))
+  (expand:pol (combine:pol limits.u.sh gs) folders)
+++  lims-to
+  ^-  (map ship limits:sur)
+  (~(urn by shares) |=([s=ship *] (lim-to s)))
 ::  every item the profile may see, ours and shared with us
 ::
 ++  visible-for
-  |=  pr=profile:sur
+  |=  =pid:sur
   ^-  (list ref:sur)
-  =/  lim  (lim-of pr)
+  =/  lim  (lim-of pid)
   =/  mine=(list ref:sur)
     %+  turn  ~(tap in (visible:pol lim our.bowl eff now.bowl))
     |=(i=iid:sur `ref:sur`[our.bowl i])
@@ -305,9 +371,9 @@
   ?:  &(?=(%load what) !downloads.sh)  `%downloads
   ~
 ++  may
-  |=  [pr=profile:sur host=ship id=iid:sur what=?(%play %load)]
+  |=  [=pid:sur host=ship id=iid:sur what=?(%play %load)]
   ^-  [(unit reason:sur) (unit @ud)]
-  =/  lim  (lim-of pr)
+  =/  lim  (lim-of pid)
   ?:  =(host our.bowl)
     [(judge:pol lim host id (eff-of ~[id]) now.bowl what) height.lim]
   =/  sh  (~(get by shelves) host)
@@ -430,39 +496,40 @@
   =/  lb  (~(get by libs) l)
   ?~(lb ~ `[l u.lb])
 ++  fact-full
-  |=  sh=share:sur
+  |=  who=ship
   ^-  shelf-fact:sur
-  =/  vis=(list item:sur)  (shelve:pol max-shelf ~(val by (for-shelf:pol limits.sh our.bowl eff now.bowl)))
-  [%0 %full (libs-of vis) vis downloads.limits.sh height.limits.sh]
+  =/  lim  (lim-to who)
+  =/  vis=(list item:sur)  (shelve:pol max-shelf ~(val by (for-shelf:pol lim our.bowl eff now.bowl)))
+  [%0 %full (libs-of vis) vis downloads.lim height.lim]
 ::  how many items this friend may see and the shelf cannot hold
 ::
 ++  cut-of
-  |=  sh=share:sur
+  |=  who=ship
   ^-  @ud
   ?:  (lte ~(wyt by items) max-shelf)  0
-  =/  n  ~(wyt by (for-shelf:pol limits.sh our.bowl eff now.bowl))
+  =/  n  ~(wyt by (for-shelf:pol (lim-to who) our.bowl eff now.bowl))
   (sub n (min n max-shelf))
 ::  could this friend's shelf be, or just have been, over the cap, given that
 ::  k items changed or may have gone hidden? Costs nothing while the catalog is
 ::  far under it.
 ::
 ++  near-cap
-  |=  [sh=share:sur k=@ud]
+  |=  [who=ship k=@ud]
   ^-  ?
   ?:  (lte (add ~(wyt by items) k) max-shelf)  |
-  (gth (add k ~(wyt by (for-shelf:pol limits.sh our.bowl eff now.bowl))) max-shelf)
+  (gth (add k ~(wyt by (for-shelf:pol (lim-to who) our.bowl eff now.bowl))) max-shelf)
 ++  shelf-card
   |=  [who=ship f=shelf-fact:sur]
   ^-  card
   [%give %fact ~[(shelf-path who)] %kinora-shelf !>(f)]
 ++  full
-  |=  [who=ship sh=share:sur]
+  |=  who=ship
   ^-  (list card)
   ?.  (has-sub-of (shelf-path who) who)  ~
-  [(shelf-card who (fact-full sh))]~
+  [(shelf-card who (fact-full who))]~
 ++  full-all
   ^-  (list card)
-  (zing (turn ~(tap by shares) full))
+  (zing (turn ~(tap in ~(key by shares)) full))
 ::  every item below one of roots, at any depth, also when a parent is gone
 ::
 ++  under
@@ -488,24 +555,178 @@
   ^-  (list card)
   =/  sub  (eff-of ids)
   %-  zing
-  %+  turn  ~(tap by shares)
-  |=  [who=ship sh=share:sur]
+  %+  turn  ~(tap in ~(key by shares))
+  |=  who=ship
   ^-  (list card)
   ?.  (has-sub-of (shelf-path who) who)  ~
   ::  a shelf that is or was cut takes no delta: it could resurrect or orphan,
   ::  and what was cut earlier may fit now. Send it whole.
-  ?:  (near-cap sh (lent ids))  [(shelf-card who (fact-full sh))]~
-  =/  vis  (for-shelf:pol limits.sh our.bowl sub now.bowl)
+  ?:  (near-cap who (lent ids))  [(shelf-card who (fact-full who))]~
+  =/  lim  (lim-to who)
+  =/  vis  (for-shelf:pol lim our.bowl sub now.bowl)
   =/  mine  (murn ids |=(i=iid:sur (~(get by vis) i)))
   ::  an id is a plain hash of title and year, so a friend hears that one
   ::  went only if they could see it before.
   ::
-  =/  had   (for-shelf:pol limits.sh our.bowl old now.bowl)
+  =/  had   (for-shelf:pol lim our.bowl old now.bowl)
   =/  gone
     %+  skim  ids
     |=(i=iid:sur &((~(has by had) i) !(~(has by vis) i)))
   ?:  &(?=(~ mine) ?=(~ gone))  ~
+  ::  a part cannot take back the name of a library, so when one has lost its
+  ::  last visible title the shelf goes whole
+  =/  lost
+    %+  skip  ~(tap in (~(dif in ~(key by (libs-of ~(val by had)))) ~(key by (libs-of mine))))
+    |=  l=lid:sur
+    %+  lien  ~(val by items)
+    |=(i=item:sur &(=(l lid.i) =(~ (judge:pol lim our.bowl iid.i (eff-of ~[iid.i]) now.bowl %play))))
+  ?^  lost  [(shelf-card who (fact-full who))]~
   [(shelf-card who [%0 %part (libs-of mine) mine gone])]~
+::  the owner changed the edits of some titles
+::
+++  edited
+  |=  [hit=(set iid:sur) new=_edits]
+  ^-  qs
+  =/  ids  ~(tap in (~(gas in hit) (under hit)))
+  =/  old  (eff-of ids)
+  =.  edits  new
+  =.  rev  +(rev)
+  =/  set  (turn ~(tap in hit) |=(i=iid:sur (effective:pol (~(got by items) i) (~(get by edits) i))))
+  [(weld (tell [%catalog rev libs set ~]) (part-all ids old)) state]
+::  one edit into the map. It must not make an item too big for a friend's
+::  ship, which would drop it without a word.
+::
+++  put-edit
+  |=  [id=iid:sur e=edit:sur m=_edits]
+  ^+  edits
+  =/  i  (~(got by items) id)
+  =/  was  (sz (effective:pol i (~(get by m) id)))
+  ?>  (lte (sz (effective:pol i `e)) (max max-item was))
+  ?:(=(*edit:sur e) (~(del by m) id) (~(put by m) id e))
+::
+::  folders-and-groups
+++  tell-access  `(list card)`(weld (tell [%access rev]) (tell [%profiles rev]))
+::  one of them changed: was is +lims-to before. A friend hears of it only
+::  when it reached their limits.
+::
+++  access
+  |=  was=(map ship limits:sur)
+  ^-  qs
+  =.  rev  +(rev)
+  :_  state
+  %+  weld  tell-access
+  ^-  (list card)
+  %-  zing
+  %+  turn  ~(tap by lims-to)
+  |=  [s=ship l=limits:sur]
+  ^-  (list card)
+  =/  w  (~(get by was) s)
+  ?:(=(`l w) ~ ?~(w (full s) (differ s u.w l)))
+::  what a friend may see went from was to now: the change only. The whole
+::  shelf when that is over the cap or loses a library, whose name a part
+::  cannot take back. No folder and no group changes downloads or height.
+::
+++  differ
+  |=  [who=ship was=limits:sur now=limits:sur]
+  ^-  (list card)
+  ?.  (has-sub-of (shelf-path who) who)  ~
+  =/  all  eff
+  =/  had  (for-shelf:pol was our.bowl all now.bowl)
+  =/  vis  (for-shelf:pol now our.bowl all now.bowl)
+  =/  mine  (skip ~(val by vis) |=(i=item:sur =(`i (~(get by had) iid.i))))
+  =/  gone  ~(tap in (~(dif in ~(key by had)) ~(key by vis)))
+  ?:  &(?=(~ mine) ?=(~ gone))  ~
+  =/  libs-in  |=(m=(map iid:sur item:sur) ~(key by (libs-of ~(val by m))))
+  ?:  ?|  (gth (add ~(wyt by vis) (lent gone)) max-shelf)
+          !=(~ (~(dif in (libs-in had)) (libs-in vis)))
+      ==
+    [(shelf-card who (fact-full who))]~
+  [(shelf-card who [%0 %part (libs-of mine) mine gone])]~
+::  the same change to the own limits of everybody
+::
+++  each-lim
+  |=  f=$-(limits:sur limits:sur)
+  ^+  state
+  %=  state
+    profiles  (~(run by profiles) |=(p=profile:sur p(limits (f limits.p))))
+    shares    (~(run by shares) |=(s=share:sur s(limits (f limits.s))))
+  ==
+::  a folder that is not there is not stored: an old form could bring back
+::  the id of one that was dropped
+::
+++  real      |=(s=(set fid:sur) `(set fid:sur)`(~(int in s) ~(key by folders)))
+++  few-labels  |=(s=(set @t) &((lte ~(wyt in s) max-labels) (levy ~(tap in s) is-label:pol)))
+++  few         |=(l=limits:sur &((lte ~(wyt in folders.l) max-grants) (few-labels allow.l) (few-labels block.l)))
+++  real-lim  |=(l=limits:sur `limits:sur`l(folders (real folders.l)))
+::  what a folder can hold: a title that exists, here or on a friend's shelf
+::
+++  fileable
+  |=  r=ref:sur
+  ^-  ?
+  =/  sh  (~(get by shelves) ship.r)
+  =/  i
+    ?:  =(ship.r our.bowl)  (~(get by items) iid.r)
+    ?~(sh ~ (~(get by items.u.sh) iid.r))
+  &(?=(^ i) ?=(?(%movie %show %artist %album) kind.u.i))
+::  a title has a new id, because its file was renamed. The new one gets what
+::  the old one had, unless it has its own. No shelf changes: the new title
+::  is not in the catalog yet.
+::
+++  moved
+  |=  [from=iid:sur to=iid:sur]
+  ^-  qs
+  ?>  (safe to)
+  ?:  |(=(from to) (~(has by items) to))  `state
+  =/  [old=ref:sur new=ref:sur]  [[our.bowl from] [our.bowl to]]
+  =/  e  (~(get by edits) from)
+  =?  edits  &(?=(^ e) !(~(has by edits) to))  (~(put by edits) to u.e)
+  =/  add
+    |=  s=(set ref:sur)
+    ?:((~(has in s) old) (~(put in s) new) s)
+  =?  folders  !(lien ~(val by folders) |=(f=folder:sur (~(has in items.f) new)))
+    (~(run by folders) |=(f=folder:sur f(items (add items.f))))
+  =?  state
+      ?!  ?|  (lien ~(val by profiles) |=(p=profile:sur (~(has in items.limits.p) new)))
+              (lien ~(val by shares) |=(s=share:sur (~(has in items.limits.s) new)))
+          ==
+    (each-lim |=(l=limits:sur l(items (add items.l))))
+  =^  c1  state
+    =/  l  ~(tap by watched)
+    =|  caz=(list card)
+    |-  ^-  qs
+    ?~  l  [caz state]
+    =/  [p=pid:sur r=ref:sur]  p.i.l
+    ?.  =(r old)  $(l t.l)
+    =/  w  (~(gut by watched) [p new] q.i.l)
+    =.  watched  (~(put by (~(del by watched) [p old])) [p new] w)
+    $(l t.l, caz :(weld caz (tell [%watch p old ~]) (tell [%watch p new `w])))
+  ::  the first of two stays, so a list that had both has it once
+  =/  swap
+    |=  l=(list ref:sur)
+    ^-  (list ref:sur)
+    ?.  (lien l |=(r=ref:sur =(r old)))  l
+    ?:  (lien l |=(r=ref:sur =(r new)))  (skip l |=(r=ref:sur =(r old)))
+    (turn l |=(r=ref:sur ?:(=(r old) new r)))
+  =/  [l1=_later l2=_lists]  [later lists]
+  =.  later  (~(run by later) swap)
+  =.  lists
+    %-  ~(run by lists)
+    |=(m=(map @t playlist:sur) (~(run by m) |=(p=playlist:sur p(items (swap items.p)))))
+  =.  rev  +(rev)
+  :_  state
+  ;:  weld
+    c1
+    tell-access
+    (tell [%shares ~])
+    ^-  (list card)
+    %-  zing
+    %+  turn  ~(tap in ~(key by profiles))
+    |=  p=pid:sur
+    ^-  (list card)
+    ?:  &(=((~(get by l1) p) (~(get by later) p)) =((~(get by l2) p) (~(get by lists) p)))  ~
+    (tell [%lists p])
+  ==
+::
 ::  the share is over: unshare, leave, or until passed
 ::
 ++  drop-share
@@ -515,10 +736,15 @@
   ?~  sh  `state
   =.  shares  (~(del by shares) who)
   =.  streams  (malt (skip ~(tap by streams) |=([k=[s=ship @t] *] =(s.k who))))
+  =/  was  groups
+  =.  groups  (~(run by groups) |=(g=group:sur g(ships (~(del in ships.g) who))))
+  =/  left  !=(was groups)
+  =?  rev  left  +(rev)
   =^  c1  state  (lose who)
   :_  state
   ;:  weld
     c1
+    ?.(left ~ tell-access)
     ?.(told ~ [(send who [%0 %revoke ~])]~)
     ?.  (has-sub-of (shelf-path who) who)  ~
     [%give %kick ~[(shelf-path who)] `who]~
@@ -656,7 +882,7 @@
 ++  ask-out
   |=  [id=@t =pid:sur who=ship o=op:sur]
   ^-  qs
-  =/  pr  (~(got by profiles) pid)
+  ?>  (~(has by profiles) pid)
   ?>  &((safe id) (ok-op o) !=(who our.bowl))
   ?<  (~(has by asking) id)
   ::  an ask nobody answered for a long time is forgotten
@@ -669,7 +895,7 @@
   =/  say
     |=  r=reason:sur
     ^-  qs
-    [(tell [%answer id |+?:(owner.pr r (public:pol r))]) state]
+    [(tell [%answer id |+?:((is-owner pid) r (public:pol r))]) state]
   =/  sh  (~(get by shelves) who)
   ?.  &(?=(^ sh) =(%live state.u.sh))  (say %revoked)
   =/  open  %-  lent
@@ -677,7 +903,7 @@
     |=  a=[=ship at=@da]
     &(=(ship.a who) (lth now.bowl (add at.a ask-wait)))
   ?:  (gte open max-pending)  (say %busy)
-  =/  lim  (lim-of pr)
+  =/  lim  (lim-of pid)
   =/  can
     |=  [i=iid:sur w=?(%play %load)]
     ^-  (unit reason:sur)
@@ -716,7 +942,7 @@
 ++  ask-in
   |=  [who=ship id=@t o=op:sur]
   ^-  qs
-  =/  sh  (~(got by shares) who)
+  ?>  (~(has by shares) who)
   ?>  &((safe id) (ok-op o))
   ?<  (~(has by serving) [who id])
   =.  streams  live
@@ -727,7 +953,7 @@
     [[(send who [%0 %answer id &+'{}'])]~ state]
   ?.  (has-sub /gateway)  (refuse who id %offline)
   ?:  busy  (refuse who id %busy)
-  =/  lim  limits.sh
+  =/  lim  (lim-to who)
   ?-  -.o
       %open
     =/  why  (judge:pol lim our.bowl iid.o (eff-of ~[iid.o]) now.bowl what.o)
@@ -765,15 +991,15 @@
   |=  [who=ship id=@t o=op:sur lim=limits:sur]
   ^-  qs
   =.  serving  (~(put by serving) [who id] o)
-  [(tell [%serve id who o lim]) state]
+  ::  the gateway needs the height, and the titles of a folder can be thousands
+  [(tell [%serve id who o lim(items ~)]) state]
 ::  the gateway answered. Judge again, because things change in between.
 ::
 ++  recheck
   |=  [who=ship o=op:sur]
   ^-  (unit reason:sur)
-  =/  sh  (~(get by shares) who)
-  ?~  sh  `%revoked
-  =/  lim  limits.u.sh
+  ?.  (~(has by shares) who)  `%revoked
+  =/  lim  (lim-to who)
   ?-  -.o
     %close  ~
   ::
@@ -851,11 +1077,17 @@
     =.  profiles
       (~(run by profiles) |=(p=profile:sur p(limits (cut limits.p))))
     =.  shares  (~(run by shares) |=(s=share:sur s(limits (cut limits.s))))
+    =.  groups
+      (~(run by groups) |=(g=group:sur g(libs (~(del in libs.g) [our.bowl lid.a]))))
+    ::  the places of the titles go, as their edits do
+    =/  held  (silt (turn del |=(i=iid:sur `ref:sur`[our.bowl i])))
+    =.  folders
+      (~(run by folders) |=(f=folder:sur f(items (~(dif in items.f) held))))
     =.  rev  +(rev)
     :_  state
     ;:  weld
       (tell [%catalog rev libs ~ del])
-      (tell [%profiles rev])
+      tell-access
       (tell [%shares ~])
       full-all
     ==
@@ -883,19 +1115,96 @@
     (part-all ids old)
   ::
       %edit
-    ?>  (~(has by items) iid.a)
-    =/  ids=(list iid:sur)  [iid.a (under (silt ~[iid.a]))]
-    =/  old  (eff-of ids)
-    =.  edits
-      ?:  =(*edit:sur edit.a)  (~(del by edits) iid.a)
-      (~(put by edits) iid.a edit.a)
-    =.  rev  +(rev)
-    =/  new  (effective:pol (~(got by items) iid.a) (~(get by edits) iid.a))
-    [(weld (tell [%catalog rev libs ~[new] ~]) (part-all ids old)) state]
+    =/  e  (amend:pol (~(gut by edits) iid.a *edit:sur) edit.a keys.a)
+    ?>  ?=(^ e)
+    (edited (sy ~[iid.a]) (put-edit iid.a u.e edits))
+  ::
+      %tag
+    ?>  (lte (lent iids.a) max-set)
+    ?>  (levy ~(tap in add.a) is-label:pol)
+    =/  hit  (silt iids.a)
+    ?:  =(~ hit)  `state
+    %+  edited  hit
+    %-  ~(rep in hit)
+    |=  [i=iid:sur m=_edits]
+    =/  e  (~(gut by m) i *edit:sur)
+    ::  one in both is kept, because a tag may be what keeps a child out
+    =/  tags  (~(uni in (~(dif in tags.e) del.a)) add.a)
+    ?>  (lte ~(wyt in tags) max-tags)
+    (put-edit i e(tags tags) m)
+  ::
+      %art
+    ::  a tag becomes a file name and part of a URL
+    ?>  |(?=(~ tag.a) &((safe u.tag.a) ?=(^ (rush u.tag.a (star ;~(pose low nud))))))
+    =/  e  (~(gut by edits) iid.a *edit:sur)
+    =.  art.e  ?~(tag.a (~(del by art.e) kind.a) (~(put by art.e) kind.a u.tag.a))
+    (edited (sy ~[iid.a]) (put-edit iid.a e edits))
+  ::
+      %moved  (moved from.a to.a)
+  ::
+      %folder
+    ?>  &((safe fid.a) (is-label:pol name.a))
+    =/  was  lims-to
+    =/  old  (~(gut by folders) fid.a *folder:sur)
+    =.  folders  (~(put by folders) fid.a old(name name.a, parent parent.a))
+    ?>  (lte ~(wyt by folders) max-folders)
+    ::  all of them, because what is inside moves with it and gets deeper
+    ?>  (levy ~(tap in ~(key by folders)) |=(k=fid:sur (rooted:pol k folders)))
+    (access was)
+  ::
+      %folder-items
+    =/  f  (~(got by folders) fid.a)
+    ?>  (lte (add (lent add.a) (lent del.a)) max-set)
+    ?>  (levy add.a |=(r=ref:sur |((~(has in items.f) r) (fileable r))))
+    =/  new  (~(gas in (~(dif in items.f) (silt del.a))) add.a)
+    ?>  (lte ~(wyt in new) max-filed)
+    ?:  =(new items.f)  `state
+    =/  was  lims-to
+    =.  folders  (~(put by folders) fid.a f(items new))
+    (access was)
+  ::
+      %drop-folder
+    =/  f  (~(get by folders) fid.a)
+    ?~  f  `state
+    =/  was  lims-to
+    =.  folders
+      %-  ~(run by (~(del by folders) fid.a))
+      |=(k=folder:sur ?:(=(`fid.a parent.k) k(parent parent.u.f) k))
+    =.  state  (each-lim real-lim)
+    =.  groups  (~(run by groups) |=(g=group:sur g(folders (real folders.g))))
+    =^  caz  state  (access was)
+    [(weld caz (tell [%shares ~])) state]
+  ::
+      %group
+    =/  g  group.a
+    ?>  &((safe gid.a) (is-label:pol name.g))
+    ?>  (lte (add ~(wyt in pids.g) ~(wyt in ships.g)) max-members)
+    ?>  &((lte ~(wyt in folders.g) max-grants) (few-labels block.g))
+    ?>  (levy ~(tap in pids.g) |=(p=pid:sur &((~(has by profiles) p) !(is-owner p))))
+    ?>  (levy ~(tap in ships.g) ~(has by shares))
+    ::  a new library may get the id of an old one, so only one that is there
+    =.  libs.g
+      %-  silt
+      %+  skim  ~(tap in libs.g)
+      |=(l=lref:sur |(!=(ship.l our.bowl) (~(has by libs) lid.l)))
+    =/  was  lims-to
+    =.  groups  (~(put by groups) gid.a g(folders (real folders.g)))
+    ?>  (lte ~(wyt by groups) max-groups)
+    (access was)
+  ::
+      %drop-group
+    ?.  (~(has by groups) gid.a)  `state
+    =/  was  lims-to
+    =.  groups  (~(del by groups) gid.a)
+    (access was)
   ::
       %profile
     ?>  &((safe pid.a) |(!=(%owner pid.a) owner.profile.a))
-    =.  profiles  (~(put by profiles) pid.a profile.a)
+    ?>  (few limits.profile.a)
+    ::  an owner has no limits, and would come back without those of a group
+    ?>  |(!owner.profile.a !(lien ~(val by groups) |=(g=group:sur (~(has in pids.g) pid.a))))
+    =/  new  profile.a(limits (real-lim limits.profile.a))
+    =.  profiles  (~(put by profiles) pid.a new)
     =.  rev  +(rev)
     [(tell [%profiles rev]) state]
   ::
@@ -906,22 +1215,25 @@
     =.  lists  (~(del by lists) pid.a)
     =.  watched
       (malt (skip ~(tap by watched) |=([k=[p=pid:sur r=ref:sur] *] =(p.k pid.a))))
+    ::  a new profile with this id must start with nothing
+    =.  groups  (~(run by groups) |=(g=group:sur g(pids (~(del in pids.g) pid.a))))
     =.  rev  +(rev)
-    [(tell [%profiles rev]) state]
+    [tell-access state]
   ::
       %share
     ?<  =(ship.a our.bowl)
+    ?>  (few limits.a)
     ::  a comet has no key to lock a grant to, so the owner must say yes
     ?>  |(comet.a !=(%pawn (clan:title ship.a)))
     =/  old  (~(get by shares) ship.a)
     =/  new=share:sur
-      [limits.a ?~(old | accepted.u.old) comet.a ?~(old now.bowl since.u.old)]
+      [(real-lim limits.a) ?~(old | accepted.u.old) comet.a ?~(old now.bowl since.u.old)]
     =.  shares  (~(put by shares) ship.a new)
     :_  state
     ;:  weld
       (timer ship.a ?~(old ~ until.limits.u.old) until.limits.a)
       [(send ship.a [%0 %invite ~])]~
-      (full ship.a new)
+      (full ship.a)
       (tell [%shares ~])
     ==
   ::
@@ -1031,9 +1343,8 @@
 ++  can-play
   |=  [=pid:sur r=ref:sur]
   ^-  ?
-  =/  pr  (~(get by profiles) pid)
-  ?~  pr  |
-  =/  [why=(unit reason:sur) *]  (may u.pr ship.r iid.r %play)
+  ?.  (~(has by profiles) pid)  |
+  =/  [why=(unit reason:sur) *]  (may pid ship.r iid.r %play)
   ?=(~ why)
 ++  view-of
   |=  [id=@t r=room:sur]
@@ -1058,7 +1369,7 @@
 ::  that are not shared with us, without their ref.
 ::
 ++  rooms-for
-  |=  pr=profile:sur
+  |=  =pid:sur
   ^-  (list view:sur)
   =/  all=(list view:sur)
     %+  weld
@@ -1067,9 +1378,9 @@
   %+  murn  all
   |=  v=view:sur
   ?~  ref.v  ~
-  =/  w  (may pr ship.u.ref.v iid.u.ref.v %play)
+  =/  w  (may pid ship.u.ref.v iid.u.ref.v %play)
   ?:  ?=(~ -.w)  `v
-  ?.(owner.pr ~ `v(ref ~))
+  ?.((is-owner pid) ~ `v(ref ~))
 ++  changed
   |=  [a=room:sur b=room:sur]
   ^-  ?
@@ -1253,6 +1564,29 @@
   |=  s=state-4:sur
   ^-  state-5:sur
   s(- %5, rooms (~(run by rooms.s) from-4:rm))
+::  folders and groups come, and nobody's access changes
+::
+++  up6
+  |=  s=state-5:sur
+  ^-  state-6:sur
+  =/  lim
+    |=  l=limits-5:sur
+    ^-  limits:sur
+    :*  libs.l  items.l  age.l  unrated.l  allow.l  block.l
+        downloads.l  height.l  streams.l  until.l  ~
+    ==
+  :*  %6  rev.s  libs.s  items.s
+      %-  ~(run by edits.s)
+      |=  e=edit-5:sur
+      ^-  edit:sur
+      :*  title.e  sort.e  year.e  rating.e  labels.e  summary.e  genres.e
+          collections.e  ~  ~  ~  ~  ~  ~  ~
+      ==
+      (~(run by profiles.s) |=(p=profile-5:sur `profile:sur`p(limits (lim limits.p))))
+      (~(run by shares.s) |=(h=share-5:sur `share:sur`h(limits (lim limits.h))))
+      shelves.s  watched.s  later.s  lists.s  streams.s  serving.s  asking.s
+      rooms.s  visits.s  ~  ~
+  ==
 ::  the owner's edits stay: a disk that was away comes back with the same
 ::  ids, and an edit may be the rating that keeps a film from a child
 ::

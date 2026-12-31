@@ -47,6 +47,7 @@
 - Rooms: several invited ships that take turns can still hold a room for longer than 15 s, since the allowance is per ship. The starter can end the room.
 - Rooms: a gap between 0.15 and 2 s is closed at 5% speed, so it can take up to 40 s. Two tabs of one browser share one seat. Going with Back from one room to another of the same film stays in the first. On Safari a paused room may start with a short sound.
 - Rooms: a right to a film that ends by time alone is noticed at the next event.
+- Rooms: an invited ship gets the id of a title without a check that it may see it.
 - `scripts/e2e` prints only the first line of an error.
 - A file whose keyframe scan times out or fails is played by transcoding, and its keyframes are read again at each scan until they work.
 - Two overlapping opens in the player are handled but have no test.
@@ -67,7 +68,7 @@ Smaller things. Some are choices, and not all of them were reproduced.
 - Friends: a friend's `%leave` deletes the share on the host. A mistyped ship gives a general refusal. The download of a friend who is offline answers with raw JSON. Missing art of a friend is asked for three times. A lost `serve` poke leaves an entry on the ship.
 - Owner pages: 0 in "Streams at once" means no limit. The pairing dialog takes 60 characters and keeps 40. The edit dialogs have no address of their own, so Back leaves the page. Four or more owner tabs in one browser use up its connections. On a TV, Back on the profile picker leaves the app.
 - Size and speed: the library page reads its later pages again at each refresh. A detail page sends every child at once. Music scans over 50,000 items send whole shelves. A hostile chain of 40,000 or more labelled items takes the ship 15 to 20 s. The picture cache drops the oldest made and not the least used. The wire sweep looks at 200 rows at a time in no fixed order. Chapters are not counted.
-- The agent keeps the name of a friend's library after its last visible item went, until the next whole shelf. No page shows it, because the gateway leaves out a friend's library with nothing visible in it. The fix would be in `take-fact`, for a `%part`.
+- A friend whose host runs a version from before state 6 keeps the name of a library after its last visible item went, until the next whole shelf. No page shows it.
 - Art that was made for DVD films by a version from before 2026-12-30 stays squeezed until the cache is cleared.
 - The gateway sets its data folder to mode 700 at each start, on purpose.
 - Never tested: image subtitles in a real .m2ts, real broadcast and DVD files, how HDR looks.

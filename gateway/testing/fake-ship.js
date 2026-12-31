@@ -43,6 +43,7 @@ export class FakeShip {
     shares: {},
     watch: {},
     lists: {}, // pid -> { later, playlists } as /lists answers it
+    folders: {}, // pid -> rows as /folders-for answers them
     rooms: {},
   };
   #server;
@@ -175,7 +176,7 @@ export class FakeShip {
       this.fact({ catalog: { rev: ++d.rev, libs: d.libs, set, del: a.items.del } });
     } else if (a.edit) {
       const { iid, edit } = a.edit;
-      d.edits[iid] = Object.fromEntries(Object.entries(edit).filter(([, v]) => v !== null));
+      d.edits[iid] = Object.fromEntries(Object.entries({ ...d.edits[iid], ...edit }).filter(([, v]) => v !== null));
       const i = { ...d.items.get(iid), ...d.edits[iid] }; // a field that goes back to what was scanned is not done here
       d.items.set(iid, i);
       this.fact({ catalog: { rev: ++d.rev, libs: d.libs, set: [i], del: [] } });
@@ -271,6 +272,7 @@ export class FakeShip {
       case 'profiles': return send(d.profiles);
       case 'shares': return send(d.shares);
       case 'visible': { const refs = this.#visible(seg[1]); return refs ? send({ rev: d.rev, refs }) : miss(); }
+      case 'folders-for': return d.profiles[seg[1]] ? send(d.folders[seg[1]] ?? []) : miss();
       case 'may': {
         const refs = this.#visible(seg[1]);
         const ok = refs?.includes(`${seg[2]}:${seg[3]}`);

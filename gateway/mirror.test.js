@@ -281,3 +281,122 @@ test('what was read of the visible films is read again after a minute', async (t
   await mirror.visible('owner');
   assert.equal(scries, 2);
 });
+
+test('folders are read as the agent gives them, cached, and voided with what is visible', async (t) => {
+  const row = (fid, extra = {}) => ({ fid, name: fid, parent: null, refs: [], ...extra });
+  const { fake, ship, mirror } = await rig(t, (d) => {
+    d.items.set('film0001a', item('film0001a'));
+    d.profiles.kid = { name: 'Kid', color: '#aabbcc', owner: false, limits: {} };
+    d.folders.kid = [row('aaaaaaaaaaa1', { refs: ['~fed:film0001a', '../x'] }), row('aaaaaaaaaaa2', { parent: 'aaaaaaaaaaa1' }),
+      row('aaaaaaaaaaa3', { parent: 'aaaaaaaaaaa9' }), row('../../../x')];
+  });
+  const scries = [], orig = ship.scry.bind(ship);
+  ship.scry = (p) => { if (/^\/(folders-for|visible)\//.test(p)) scries.push(p); return orig(p); };
+  const both = async () => { await mirror.visible('kid'); return mirror.folders('kid'); };
+  assert.deepEqual(await both(), [
+    { fid: 'aaaaaaaaaaa1', name: 'aaaaaaaaaaa1', parent: null, refs: new Set(['~fed:film0001a']) },
+    { fid: 'aaaaaaaaaaa2', name: 'aaaaaaaaaaa2', parent: 'aaaaaaaaaaa1', refs: new Set() },
+    { fid: 'aaaaaaaaaaa3', name: 'aaaaaaaaaaa3', parent: null, refs: new Set() },
+  ]);
+  await both();
+  assert.equal(scries.length, 2, 'the second look reads nothing');
+  assert.deepEqual(await mirror.folders('nobody'), []);
+  assert.deepEqual(await mirror.folders('../x'), []);
+
+  // a folder is taken away: access alone is enough
+  let told = 0;
+  mirror.on('access', () => told++);
+  fake.data.folders.kid = [];
+  fake.data.profiles.kid.limits = { block: ['x'] };
+  fake.data.items.get('film0001a').labels = ['x'];
+  fake.fact({ access: { rev: 2 } });
+  await until(() => told === 1);
+  assert.deepEqual(await mirror.folders('kid'), []);
+  assert.equal((await mirror.visible('kid')).size, 0);
+
+  // and so are a new profile, a new title and a minute
+  for (const [what, by] of [
+    ['profiles', () => fake.fact({ profiles: { rev: 3 } })],
+    ['changed', () => ship.poke({ items: { set: [item('film0002b')], del: [] } })],
+  ]) {
+    scries.length = 0;
+    const heard = new Promise((r) => mirror.once(what, r));
+    await by();
+    await heard;
+    await both();
+    assert.deepEqual(scries.sort(), ['/folders-for/kid', '/visible/kid'], what);
+  }
+  scries.length = 0;
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  t.mock.timers.tick(61_000);
+  await both();
+  assert.equal(scries.length, 2);
+
+  // what cannot be read is not a guess
+  fake.data.folders.kid = { no: 1 };
+  fake.fact({ access: { rev: 4 } });
+  await until(() => told === 2);
+  await assert.rejects(mirror.folders('kid'), Unavailable);
+  fake.dropStreams();
+  await until(() => !mirror.up);
+  await assert.rejects(mirror.folders('kid'), Unavailable);
+});
+
+test('what is asked while the profiles are read again is not kept', async (t) => {
+  const { fake, ship, mirror } = await rig(t, (d) => { d.profiles.kid = { name: 'Kid', color: '#aabbcc', owner: true, limits: {} }; d.items.set('epi000001', item('epi000001', { parent: 'gone00001' })); });
+  const scries = [], held = [], orig = ship.scry.bind(ship);
+  ship.scry = async (p) => {
+    const r = await orig(p);
+    if (/^\/(folders-for|visible)\//.test(p)) scries.push(p);
+    if (p === '/profiles') await new Promise((go) => held.push(go));
+    return r;
+  };
+  const both = () => Promise.all([mirror.visible('kid'), mirror.folders('kid')]);
+  let told = 0;
+  mirror.on('profiles', () => told++);
+  const demote = (name) => { fake.data.profiles.kid = { name, color: '#aabbcc', owner: false, limits: {} }; fake.fact({ profiles: { rev: 2 } }); };
+  demote('one');
+  await until(() => held.length === 1);
+  assert.equal(mirror.profiles().kid.owner, true, 'the old profiles are still there');
+  await both();
+  await both();
+  assert.equal(scries.length, 2);
+  assert.ok((await mirror.visible('kid')).has('~fed:epi000001'), 'an owner sees also what has no parent');
+  held[0]();
+  await until(() => told === 1);
+  assert.equal(mirror.profiles().kid.owner, false);
+  await both();
+  assert.equal(scries.length, 4, 'both are asked again');
+  assert.equal((await mirror.visible('kid')).size, 0, 'who is no owner any more keeps no title of the owner');
+
+  // two changes, and the answer to the first comes last
+  demote('two');
+  await until(() => held.length === 2);
+  demote('three');
+  await until(() => held.length === 3);
+  held[2]();
+  await until(() => told === 2);
+  held[1]();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(mirror.profiles().kid.name, 'three');
+  assert.equal(told, 2);
+});
+
+test('an access fact that comes while everything is read again waits for the end', async (t) => {
+  const { fake, ship, mirror } = await rig(t);
+  let go;
+  const held = new Promise((r) => (go = r)), orig = ship.scry.bind(ship);
+  ship.scry = async (p) => { const r = await orig(p); if (p === '/catalog') await held; return r; };
+  const heard = [];
+  mirror.on('access', () => heard.push('access'));
+  mirror.on('changed', () => heard.push('changed'));
+  fake.kick();
+  await until(() => !mirror.up);
+  await until(() => [...fake.channels.values()].some((c) => c.sub !== null));
+  fake.fact({ access: { rev: 2 } });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(heard, []);
+  go();
+  await until(() => mirror.up);
+  assert.deepEqual(heard, ['access', 'changed']);
+});

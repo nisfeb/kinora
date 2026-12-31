@@ -10,6 +10,7 @@ const LID = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const SHIP = /^~[a-z-]{3,60}$/;
 const REF = /^(~[a-z-]{3,60}):([a-z0-9]{8,32})$/;
 const PID = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const FID = /^[a-z0-9]{12}$/;
 const VISIBLE_MS = 60_000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms).unref());
@@ -30,9 +31,10 @@ export class Mirror extends EventEmitter {
   #shelves = new Map();                 // ship -> {libs: Map, items: Map}
   #profiles = {};
   #all = null; #kids = null;
-  #vis = new Map(); #watch = new Map(); #lists = new Map();
+  #vis = new Map(); #folders = new Map(); #watch = new Map(); #lists = new Map();
   #resolve;
   #loaded = false;
+  #asked = 0;
 
   constructor(ship, log = () => {}) {
     super();
@@ -98,20 +100,30 @@ export class Mirror extends EventEmitter {
   }
 
   // A Set of refs the profile may see, as the agent says. Cached until the
-  // catalog, a shelf or the profiles change, or for 60 seconds.
-  async visible(pid) {
+  // catalog, a shelf, the profiles, a folder or a group change, or for 60 seconds.
+  visible(pid) {
+    return this.#minute(this.#vis, pid, `/visible/${pid}`, (r) => {
+      const out = new Set(refs(r.refs));
+      // The agent leaves out what has no parent, also for the owner, who must be able to find and edit it.
+      if (this.#profiles?.[pid]?.owner) for (const ref of this.#own.keys()) out.add(ref);
+      return out;
+    }, () => new Set());
+  }
+
+  // [{fid, name, parent, refs: Set}], the folders the profile may see with the
+  // titles in them that it may see, as the agent says. Cached like visible().
+  folders(pid) {
+    return this.#minute(this.#folders, pid, `/folders-for/${pid}`, folderRows, () => []);
+  }
+
+  async #minute(cache, pid, path, shape, empty) {
     this.#need();
-    if (!PID.test(pid)) return new Set();
-    let e = this.#vis.get(pid);
+    if (!PID.test(pid)) return empty();
+    let e = cache.get(pid);
     if (!e || Date.now() - e.at > VISIBLE_MS) {
-      e = { at: Date.now(), p: this.#scry(`/visible/${pid}`, (r) => {
-        const out = new Set(refs(r.refs));
-        // The agent leaves out what has no parent, also for the owner, who must be able to find and edit it.
-        if (this.#profiles?.[pid]?.owner) for (const ref of this.#own.keys()) out.add(ref);
-        return out;
-      }, () => new Set()) };
-      this.#vis.set(pid, e);
-      e.p.catch(() => this.#vis.get(pid) === e && this.#vis.delete(pid));
+      e = { at: Date.now(), p: this.#scry(path, shape, empty) };
+      cache.set(pid, e);
+      e.p.catch(() => cache.get(pid) === e && cache.delete(pid));
     }
     return e.p;
   }
@@ -220,12 +232,18 @@ export class Mirror extends EventEmitter {
 
   #touch() {
     this.#all = this.#kids = null;
+    this.#rights();
+  }
+
+  // who may see what is to be asked again
+  #rights() {
     this.#vis.clear();
+    this.#folders.clear();
   }
 
   #fact(f) {
     if (!f || typeof f !== 'object') return;
-    if (this.#buf && (f.catalog || f.shelf || f['shelf-part'] || f.profiles)) {
+    if (this.#buf && (f.catalog || f.shelf || f['shelf-part'] || f.profiles || f.access)) {
       this.#buf.push(f);
       if (!f.profiles) return; // a removed profile is gone at once, and again after the read
     }
@@ -259,12 +277,18 @@ export class Mirror extends EventEmitter {
       for (const i of Array.isArray(set) ? set : []) this.#put(sh.items, ship, i);
       this.#touch();
       this.emit('changed');
+    } else if (f.access) {
+      this.#rights();
+      this.emit('access');
     } else if (f.profiles) {
-      this.#vis.clear();
+      this.#rights();
       this.#watch.clear();
       this.#lists.clear();
+      const n = ++this.#asked;
       this.#ship.scry('/profiles').then((p) => {
+        if (n !== this.#asked) return; // a later fact asked again
         this.#profiles = p;
+        this.#rights(); // what was answered in between came from the old profiles
         this.emit('profiles');
       }, () => this.#start());
     } else if (f.shares !== undefined) {
@@ -285,6 +309,13 @@ export class Mirror extends EventEmitter {
 
 const libMap = (o) =>
   new Map(Object.entries(o).filter(([lid, l]) => LID.test(lid) && l && typeof l === 'object'));
+
+function folderRows(a) {
+  if (!Array.isArray(a)) throw new Error('bad folders');
+  const ok = a.filter((f) => f && FID.test(f.fid) && typeof f.name === 'string');
+  const ids = new Set(ok.map((f) => f.fid));
+  return ok.map((f) => ({ fid: f.fid, name: f.name, parent: ids.has(f.parent) ? f.parent : null, refs: new Set(refs(f.refs)) }));
+}
 
 function refs(a) {
   if (!Array.isArray(a)) throw new Error('bad refs');

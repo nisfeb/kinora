@@ -12,6 +12,7 @@ const LREF = /^~[a-z-]+:[a-z0-9_-]+$/;
 const REF = /^~[a-z-]+:[a-z0-9]{8,32}$/;
 const IID = /^[a-z0-9]{8,32}$/;
 const ID = /^[a-z0-9-]{1,32}$/;
+const FID = /^[a-z0-9]{12}$/;
 const DEVICE = /^[A-Za-z0-9_-]{1,64}$/;
 const CODE = /^[A-Za-z0-9]{6}$/;
 const ENCODERS = ['auto', 'nvenc', 'vaapi', 'libx264'];
@@ -36,7 +37,7 @@ const own = (o, k) => Object.hasOwn(o, k);
 
 const NOTHING = {
   libs: [], items: [], age: null, unrated: false, allow: [], block: [],
-  downloads: false, height: null, streams: null, until: null,
+  downloads: false, height: null, streams: null, until: null, folders: [],
 };
 
 // Fields that are present replace those of base. Nothing else is kept.
@@ -53,6 +54,7 @@ export function limits(v, base = NOTHING) {
   if ('height' in b) o.height = orNull(b.height, (x) => nat(x, 'height', 8640));
   if ('streams' in b) o.streams = orNull(b.streams, (x) => nat(x, 'streams', 100));
   if ('until' in b) o.until = orNull(b.until, (x) => nat(x, 'until', 1e14));
+  if ('folders' in b) o.folders = list(b.folders, 'folders', 200, (s) => typeof s === 'string' && FID.test(s));
   return o;
 }
 const flag = (v, what) => {
@@ -247,11 +249,8 @@ export function admin(ctx) {
       genres: strs('genres', 200, 300),
       collections: strs('collections', 30, 300),
     };
-    // The agent puts an edit in the place of the whole old one. So what is not named here is sent again as it was, and
-    // null undoes the edit of a field.
-    // ponytail: this reads the whole catalog, and two saves of one item at once can lose a field. An agent that merges would do neither.
-    const was = (await ctx.ship.scry('/catalog')).edits?.[params.iid] ?? {};
-    for (const k of Object.keys(edit)) if (b[k] === undefined && !(k === 'sort' && b.title !== undefined)) edit[k] = was[k] ?? null;
+    // The agent keeps what is left out here, and null undoes the edit of a field.
+    for (const k of Object.keys(edit)) if (b[k] === undefined && !(k === 'sort' && b.title !== undefined)) delete edit[k];
     // A new title moves the item, unless its place was chosen by hand: "00002 old" becomes "00002 new".
     const [sort, key] = [it.sort ?? '', sortKey(it.title)];
     if (has('title') && !edit.sort && sort) edit.sort = key && sort.endsWith(key) ? sort.slice(0, -key.length) + sortKey(edit.title) : sort;

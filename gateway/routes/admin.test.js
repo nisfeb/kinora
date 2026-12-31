@@ -150,12 +150,12 @@ test('the folder picker lists directories only', async () => {
   assert.equal((await call(routes, 'GET', '/api/admin/folders?path=/')).body.parent, null);
 });
 
-test('edits go to the agent with every key and are validated', async () => {
+test('edits go to the agent and are validated', async () => {
   const { ctx, routes } = setup();
   const put = (id, body) => call(routes, 'PUT', '/api/admin/items/' + id, { body });
   assert.equal((await put('m0000001', { title: ' New ', rating: 'PG-13', labels: ['a', 'a', 'b'], year: 1999 })).status, 200);
   assert.deepEqual(ctx.pokes.at(-1), { edit: { iid: 'm0000001', edit: {
-    title: 'New', sort: 'm0000001', year: 1999, rating: 'PG-13', labels: ['a', 'b'], summary: null, genres: null, collections: null } } });
+    title: 'New', sort: 'm0000001', year: 1999, rating: 'PG-13', labels: ['a', 'b'] } } });
   assert.equal((await put('m0000001', { labels: [] })).body.ok, true);
   assert.equal((await put('zzzzzzzz', { title: 'x' })).status, 404);
   assert.equal((await put('BAD', { title: 'x' })).status, 404);
@@ -167,24 +167,16 @@ test('edits go to the agent with every key and are validated', async () => {
   assert.equal(ctx.pokes.length, n);
 });
 
-test('an edit keeps the fields that were edited before and are not named, and null undoes one', async () => {
+test('an edit names only the fields of the request, so the agent keeps the rest, and null undoes one', async () => {
   const { ctx, routes } = setup();
-  const none = { title: null, sort: null, year: null, rating: null, labels: null, summary: null, genres: null, collections: null };
-  const edits = { m0000001: { ...none, title: 'Mine', sort: 'by hand', rating: 'R', labels: ['a'] } }, scry = ctx.ship.scry;
-  ctx.ship.scry = async (p) => (p === '/catalog' ? { items: [], libs: {}, edits } : scry(p));
   const put = async (body) => {
     assert.equal((await call(routes, 'PUT', '/api/admin/items/m0000001', { body })).status, 200);
     return ctx.pokes.at(-1).edit.edit;
   };
-  assert.deepEqual(await put({ year: 1999 }), { ...edits.m0000001, year: 1999 });
-  assert.deepEqual(await put({ rating: null }), { ...edits.m0000001, rating: null });
-  assert.deepEqual(await put({ labels: [] }), { ...edits.m0000001, labels: [] });
-  assert.deepEqual(await put({ title: null }), { ...edits.m0000001, title: null, sort: null });
-  // nothing is saved when it is not known what was there
-  const n = ctx.pokes.length;
-  ctx.ship.scry = async () => { throw new Error('no agent'); };
-  await assert.rejects(call(routes, 'PUT', '/api/admin/items/m0000001', { body: { year: 1999 } }), /no agent/);
-  assert.equal(ctx.pokes.length, n);
+  assert.deepEqual(await put({ year: 1999 }), { year: 1999 });
+  assert.deepEqual(await put({ rating: null }), { rating: null });
+  assert.deepEqual(await put({ labels: [] }), { labels: [] });
+  assert.deepEqual(await put({ title: null }), { title: null, sort: null }); // its place goes back with the title
 });
 
 test('what a scan can find can be saved again as an edit, and blocked by its label', async () => {
@@ -208,7 +200,7 @@ test('profiles: create, change, pin, remove', async () => {
   assert.deepEqual(ctx.calls[0], ['dropProfile', 'little-one']); // nothing is left of an older one
   assert.deepEqual(ctx.pokes.at(-1), { profile: { pid: 'little-one', profile: {
     name: 'Little One', color: '#aabbcc', owner: false,
-    limits: { libs: ['~fed:movies'], items: [], age: 7, unrated: false, allow: [], block: ['horror'], downloads: false, height: null, streams: null, until: null } } } });
+    limits: { libs: ['~fed:movies'], items: [], age: 7, unrated: false, allow: [], block: ['horror'], downloads: false, height: null, streams: null, until: null, folders: [] } } } });
   assert.deepEqual(ctx.calls.at(-1), ['setPin', 'little-one', '1234']);
 
   // A new profile is closed: no libraries.
@@ -221,6 +213,9 @@ test('profiles: create, change, pin, remove', async () => {
   assert.equal(put.body.name, 'Kid 2');
   assert.equal(ctx.pokes.at(-1).profile.profile.color, '#aabbcc');
   assert.equal(ctx.pokes.at(-1).profile.profile.limits.age, 10);
+  // folders too, so a page that does not know them takes none away
+  await call(routes, 'PUT', '/api/admin/profiles/kid', { body: { limits: { folders: ['aaaaaaaaaaa1', 'aaaaaaaaaaa1'] } } });
+  assert.deepEqual(ctx.pokes.at(-1).profile.profile.limits.folders, ['aaaaaaaaaaa1']);
   assert.equal(ctx.calls.length, n);
   await call(routes, 'PUT', '/api/admin/profiles/kid', { body: { pin: null } });
   assert.deepEqual(ctx.calls.at(-1), ['setPin', 'kid', null]);
@@ -247,6 +242,8 @@ test('profile fields are validated before anything happens', async () => {
     { ...ok, limits: { libs: 'all' } }, { ...ok, limits: { items: ['~fed:x'] } }, { ...ok, limits: { unrated: 1 } }, { ...ok, limits: { allow: [''] } },
     { ...ok, limits: { block: [5] } }, { ...ok, limits: { downloads: 'no' } }, { ...ok, limits: { height: -5 } }, { ...ok, limits: { streams: 101 } },
     { ...ok, limits: { until: 'soon' } },
+    { ...ok, limits: { folders: null } }, { ...ok, limits: { folders: ['aaaaaaaaaaa'] } }, { ...ok, limits: { folders: ['aaaaaaaaaaa1/'] } }, { ...ok, limits: { folders: [5] } },
+    { ...ok, limits: { folders: Array(201).fill('aaaaaaaaaaa1') } },
   ]) assert.equal((await call(routes, 'POST', '/api/admin/profiles', { body })).status, 400, JSON.stringify(body));
   assert.equal(ctx.pokes.length, n);
   assert.equal(ctx.calls.length, 0);
@@ -261,7 +258,7 @@ test('profile list shows who has a pin', async () => {
 });
 
 test('shares: set, change, preview and remove', async () => {
-  const lim = { libs: ['~fed:movies'], items: [], age: 13, unrated: false, allow: [], block: [], downloads: false, height: 720, streams: 2, until: null };
+  const lim = { libs: ['~fed:movies'], items: [], age: 13, unrated: false, allow: [], block: [], downloads: false, height: 720, streams: 2, until: null, folders: ['aaaaaaaaaaa1'] };
   const { ctx, routes } = setup({ shares: { '~pel': { limits: lim, accepted: true, comet: false, since: 5 } } });
   assert.equal((await call(routes, 'GET', '/api/admin/shares')).body[0].ship, '~pel');
   await call(routes, 'PUT', '/api/admin/shares/~pel', { body: { limits: { age: 16 } } });
@@ -382,7 +379,7 @@ test('a new title moves an item to its new place', async () => {
   assert.equal(await sort('e0000002', { title: 'New' }), '00002 new');
   assert.equal(await sort('m0000003', { title: 'Another' }), 'aliens 02', 'a place that was chosen stays');
   assert.equal(await sort('m0000001', { title: 'B', sort: 'zz' }), 'zz');
-  assert.equal(await sort('m0000001', { labels: [] }), null);
+  assert.equal(await sort('m0000001', { labels: [] }), undefined, 'the agent keeps the place it has');
 });
 
 test('profiles whose names give the same id are two profiles', async () => {
