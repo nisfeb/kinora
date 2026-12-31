@@ -23,6 +23,7 @@ test('owner screens', async ({ page, csp }, info) => {
   await page.getByRole('button', { name: 'Scan all now' }).click()
   await page.waitForTimeout(900)
   await shot('libraries-scanning')
+  await page.locator('summary', { hasText: 'Details' }).click({ timeout: 10000 })
   await page.getByText('moov atom').waitFor({ timeout: 10000 })
   await shot('libraries-problems')
   await page.getByRole('button', { name: 'Add a library' }).click()

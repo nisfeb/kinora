@@ -315,6 +315,7 @@ test.describe('hunt 7', () => {
     await page.goto('/#/owner/sharing')
     await page.getByRole('button', { name: 'Share with a ship' }).click()
     await page.getByLabel('Ship name').fill('~sampel-palnet')
+    await page.getByRole('switch', { name: 'Every library' }).click()
     await page.getByRole('button', { name: 'Save share' }).click()
     await expect(page.getByRole('heading', { name: '~sampel-palnet' })).toBeVisible()
     await page.waitForTimeout(500)
