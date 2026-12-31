@@ -591,7 +591,7 @@ test('two copies of an episode that were two films keep both ids, also when one 
   s.put('Lodgers/Lodgers S01E01 A New Copy.mkv'); // sorts first and has no limits
   await twice(s);
   assert.deepEqual([at(s, 'Lodgers/Lodgers S01E01.avi'), at(s, 'Lodgers/Lodgers S01E01 The Attic.mkv')], [[a], [b]]);
-  assert.equal(s.of('episode').length, 3);
+  assert.deepEqual(at(s, 'Lodgers/Lodgers S01E01 A New Copy.mkv'), [b]); // a version of the one that has the key of the episode, not a third item
   assert.deepEqual(gone(s), []);
   s.remove('Lodgers/Lodgers S01E01.avi');
   await twice(s);
@@ -803,6 +803,20 @@ test('a film that one of a year later would share an item with does not get the 
   await twice(s);
   const got = s.of('movie').filter((i) => i.year !== 2001);
   assert.ok(got.length && got.every((i) => i.id !== id && i.rating === null), JSON.stringify(got));
+});
+
+test('a new copy of an episode that was a film is a version of it, so what the owner hid stays hidden', async (t) => {
+  for (const code of ['S01E05', 'S01E05-E06']) for (const when of ['before the first scan', 'later']) {
+    const s = setup(t), id = film('lodgers', 2008), said = `${code} ${when}`;
+    s.sent(id);
+    s.edit(id, { labels: ['adult'] });
+    s.put(`Lodgers (2008)/Lodgers (2008) - ${code}.mkv`);
+    if (when === 'later') await twice(s);
+    s.put(`Lodgers (2008)/Lodgers ${code}.mkv`); // as a film it would have another name
+    await twice(s);
+    assert.deepEqual(at(s, `Lodgers ${code}.mkv`), [id], said);
+    assert.equal(sees(s, { block: ['adult'] }).size, 0, said);
+  }
 });
 
 test('an episode that was away has the limits again that the owner put on it', async (t) => {

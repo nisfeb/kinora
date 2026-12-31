@@ -152,9 +152,9 @@ function seriesKeys(lid, known, named, had) {
     if (free && was && (took.get(key) ?? sent(k.whole) ?? was) === was) {
       took.set(key, was);
       epKeys = [[...k.whole, ...film]];
-    } else if (free && (was || [k.whole, ...k.epKeys].some((x) => took.has(x[0])))) epKeys = [film]; // another copy with another name is a second item, since each has its own limits
+    } else if (free && was) epKeys = [film]; // another copy that was a film with another name is a second item, since each has its own limits
     else {
-      if (e.eps.length > 1 && sent(k.whole)) epKeys = [k.whole];
+      if (e.eps.length > 1 && (took.has(key) || sent(k.whole))) epKeys = [k.whole];
       // It was a version of a film that is still there, or of another episode. One that has the id of its film has the
       // edits with it, and a film that came later is another one.
       const at = sent(k.whole);
