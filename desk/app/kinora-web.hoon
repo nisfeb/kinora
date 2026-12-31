@@ -93,6 +93,13 @@
   ^-  (quip card _this)
   ?.  ?=(%handle-http-request mark)  (on-poke:def mark vase)
   =+  !<([id=@ta req=inbound-request:eyre] vase)
+  ::  Eyre watches under the name that it pokes with. If another ship watches
+  ::  this path, a stranger guessed the id to answer in our name
+  ?:  ?&  !=(src.bowl our.bowl)
+          %+  lien  ~(val by sup.bowl)
+          |=([=ship =path] &(!=(ship src.bowl) =(path /http-response/[id])))
+      ==
+    `this
   =^  cards  state  abet:(take-http:hp id req)
   [cards this]
 ::  Eyre watches for a visitor too, under the visitor's name: a comet for a
