@@ -58,6 +58,24 @@ test('without a TMDB key only the upload is offered, and with one the choices sh
   await expect.poll(() => src(page)).not.toBe(found)
 })
 
+test('the kind tabs are radios without aria-pressed, and a late answer for the other kind is not shown', async ({ page }) => {
+  await page.request.post('/mock/config', { data: { tmdbKey: true } })
+  const json = (choices: any[]) => ({ contentType: 'application/json', body: JSON.stringify({ on: true, choices }) })
+  // the poster list is slow and has a picture of its own, the backdrop list is quick and empty
+  await page.route('**/art/poster/choices', async r => { await new Promise(f => setTimeout(f, 1500)); await r.fulfill(json([{ path: '/stale.jpg', w: 1, h: 2, lang: null }])) })
+  await page.route('**/art/backdrop/choices', r => r.fulfill(json([])))
+  await page.getByRole('button', { name: 'Pictures' }).click()
+  const dlg = page.getByRole('dialog')
+  const tabs = dlg.getByRole('radio')
+  await expect(tabs).toHaveCount(2)
+  for (const t of await tabs.all()) { await expect(t).toHaveAttribute('aria-checked', /true|false/); await expect(t).not.toHaveAttribute('aria-pressed', /.*/) }
+  await dlg.getByRole('radio', { name: 'Backdrop' }).click()
+  await expect(dlg.getByText('TMDB has no other pictures for this title.')).toBeVisible()
+  await page.waitForTimeout(2000) // the poster answer has come by now
+  await expect(dlg.getByText('TMDB has no other pictures for this title.')).toBeVisible()
+  await expect(dlg.getByRole('button', { name: /Use TMDB/ })).toHaveCount(0)
+})
+
 for (const [w, h] of [[390, 844], [1366, 650], [1920, 1080]]) {
   test(`the panel at ${w}x${h}`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h })

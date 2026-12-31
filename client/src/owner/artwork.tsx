@@ -30,12 +30,17 @@ export function Artwork({ d, onClose }: { d: Detail; onClose: () => void }) {
   const [url, setUrl] = useState('')
   const [bad, setBad] = useState(false)
   const [mine, setMine] = useState<Mine | null>(null)
-  const [tmdb, setTmdb] = useState<Choices | null>(null)
+  const [got, setGot] = useState<(Choices & { kind: Kind }) | null>(null)
+  const tmdb = got?.kind === kind ? got : null // an answer for the other kind is not shown
   const { busy, run, err } = useAct()
   const base = `/items/${enc(d.id)}/art`
   const wide = kind !== 'poster'
   useEffect(() => { adm<Mine>(base).then(setMine, () => setMine(null)) }, [])
-  useEffect(() => { setTmdb(null); adm<Choices>(`${base}/${kind}/choices`).then(setTmdb, () => setTmdb({ on: false, choices: [] })) }, [kind])
+  useEffect(() => {
+    let live = true
+    adm<Choices>(`${base}/${kind}/choices`).then(c => live && setGot({ ...c, kind }), () => live && setGot({ on: false, choices: [], kind }))
+    return () => { live = false }
+  }, [kind])
   useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
   const choose = (e: Event) => {
     const f = (e.currentTarget as HTMLInputElement).files?.[0] ?? null
@@ -59,7 +64,7 @@ export function Artwork({ d, onClose }: { d: Detail; onClose: () => void }) {
         <p class="help">Your picture stays when a scan finds another. It is never written into your media folders.</p>
         {kinds.length > 1 && (
           <div class="seg" role="radiogroup" aria-label="Which picture">
-            {kinds.map(k => <button key={k} type="button" class="btn" role="radio" aria-checked={kind === k} aria-pressed={kind === k} onClick={() => pickKind(k)}>{NAME[k]}</button>)}
+            {kinds.map(k => <button key={k} type="button" class="btn" role="radio" aria-checked={kind === k} onClick={() => pickKind(k)}>{NAME[k]}</button>)}
           </div>
         )}
         <div class={'art-now' + (wide ? ' wide' : '')}>
