@@ -131,15 +131,16 @@
   :_  `(scan u.y dem)
   (crip ?~(rest head :(weld head " (" rest ")")))
 ::  a year with no brackets, after the first word: "Harbor Lights 2001 1080p"
+::  the last one with a word after it, so "Blade Runner 2049.mkv" keeps its name
 ::
 ++  bare
   |=  t=tape
   ^-  (unit [head=tape year=@ud])
   =/  w=(list tape)  (fall (rush (crip t) (more ace (star ;~(less ace prn)))) ~)
-  =|  head=tape
+  =|  [head=tape got=(unit [head=tape year=@ud])]
   |-  ^-  (unit [head=tape year=@ud])
-  ?~  w  ~
-  ?:  &(?=(^ head) =(4 (lent i.w)) ?=(^ (rust i.w (stun [4 4] nud))) ?|(=("19" (scag 2 i.w)) =("20" (scag 2 i.w))))
+  ?~  w  got
+  =?  got  &(?=(^ head) ?=(^ t.w) =(4 (lent i.w)) ?=(^ (rust i.w (stun [4 4] nud))) ?|(=("19" (scag 2 i.w)) =("20" (scag 2 i.w))))
     `[head (scan i.w dem)]
   $(w t.w, head ?~(head i.w :(weld head " " i.w)))
 ::  the title of a file by its path. A name like "movie.mkv" says nothing, so the folder's name is used

@@ -52,6 +52,8 @@
     (expect-eq !>(['(1999)' ~]) !>((title-of '(1999).mkv')))
     (expect-eq !>(['Harbor Lights' `2.001]) !>((title-of 'Harbor.Lights.2001.1080p.BluRay.x264-GRP.mkv')))
     (expect-eq !>(['Mr Robot' ~]) !>((title-of 'Mr.Robot.mkv')))
+    (expect-eq !>(['Blade Runner 2049' ~]) !>((title-of 'Blade Runner 2049.mkv')))
+    (expect-eq !>(['Blade Runner 2049' `2.017]) !>((title-of 'Blade.Runner.2049.2017.1080p.mkv')))
     (expect-eq !>(['Big Film' `2.001]) !>((title-at '/m/Big Film (2001)/movie.mkv')))
     (expect-eq !>(['Solo' ~]) !>((title-at '/m/Solo.mkv')))
     (expect !>((extra 'Film (2001)-sample.mkv')))
