@@ -34,7 +34,7 @@ They were tested first, because reuse would be cheaper. Neither is enough.
 | Open a title whose library is not granted | no, `allow` only narrows | no, the policy does not read them |
 | Safe from what a file says | no, an NFO `<tag>` becomes a label, so a downloaded file could put itself into a granted folder | no, an NFO `<set>` does the same |
 | Private | no, labels go to friends on the shelf | no, they go too |
-| Cheap | no, every `%edit` sends every friend a whole shelf, so 500 titles means 500 shelves for each friend | the same |
+| Cheap | no, each title is an `%edit` of its own, so 500 titles means 500 pokes and 500 facts for each friend | the same |
 
 The fifth row decides it. A grant must hang on something that only the owner can write. So folders are a new map in the agent. Tags do reuse labels (section 5).
 

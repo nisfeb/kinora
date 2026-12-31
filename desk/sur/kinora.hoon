@@ -16,6 +16,8 @@
 +$  dev   @t                   ::  one device in one room, 32 hex characters
 +$  ref   [=ship =iid]
 +$  lref  [=ship =lid]
++$  fid   @t                   ::  a folder: 12 random of a-z0-9, never used again
++$  gid   @t                   ::  a group, made the same way
 ::
 ::  catalog
 ::
@@ -56,12 +58,31 @@
       summary=(unit @t)
       genres=(unit (list @t))
       collections=(unit (list @t))
+      people=(unit (list person))
+      studio=(unit @t)
+      tagline=(unit @t)
+      aired=(unit @t)
+      clear=(set ?(%year %rating))  ::  shown as empty, because ~ is untouched
+      tags=(set @t)            ::  added to the labels, never in their place
+      art=(map @t @t)          ::  lies over the scanned art
+  ==
++$  edit-5
+  $:  title=(unit @t)
+      sort=(unit @t)
+      year=(unit @ud)
+      rating=(unit @t)
+      labels=(unit (set @t))
+      summary=(unit @t)
+      genres=(unit (list @t))
+      collections=(unit (list @t))
   ==
 ::
 ::  policy
 ::
 ::  $limits: what a managed profile or a friend's ship may have. The same
-::  type and the same rules (lib/kinora-policy) serve both.
+::  type and the same rules (lib/kinora-policy) serve both. What is stored
+::  is only a person's own part: +combine adds their groups and +expand turns
+::  folders into items. +verdict does not look at folders.
 ::
 +$  limits
   $:  libs=(unit (set lref))   ::  ~ is every library
@@ -74,6 +95,37 @@
       height=(unit @ud)        ::  tallest video
       streams=(unit @ud)       ::  at once; shares only
       until=(unit @da)         ::  shares only
+      folders=(set fid)        ::  covers the folders inside too
+  ==
++$  limits-5
+  $:  libs=(unit (set lref))
+      items=(set ref)
+      age=(unit @ud)
+      unrated=?
+      allow=(set @t)
+      block=(set @t)
+      downloads=?
+      height=(unit @ud)
+      streams=(unit @ud)
+      until=(unit @da)
+  ==
+::  $folder: titles that the owner filed together, ours or a friend's. It
+::  never crosses to another ship, and neither does its name.
+::
++$  folder  [name=@t parent=(unit fid) items=(set ref)]
+::  $group: people, what they get, and what limits them. It has no allow
+::  list, because two of those cannot be merged: with nothing in common the
+::  result is empty, and empty means no restriction.
+::
++$  group
+  $:  name=@t
+      pids=(set pid)
+      ships=(set ship)
+      libs=(set lref)          ::  opens
+      folders=(set fid)
+      age=(unit @ud)           ::  limits
+      unrated=?
+      block=(set @t)
   ==
 ::  $reason: why not. The first five say that an item exists, so they never
 ::  leave the ship: +public in lib/kinora-policy turns them into %missing.
@@ -104,6 +156,8 @@
       comet=?                  ::  the owner agreed to share with a comet
       since=@da
   ==
++$  profile-5  [name=@t color=@t owner=? limits=limits-5]
++$  share-5    [limits=limits-5 accepted=? comet=? since=@da]
 ::  $shelf: what another ship shares with us, as far as it told us
 ::
 +$  shelf
@@ -190,7 +244,17 @@
       [%library =lid =library]
       [%drop-library =lid]
       [%items set=(list item) del=(list iid)]
-      [%edit =iid =edit]
+      ::  keys: the fields that were in the poke, see +amend in the policy lib
+      [%edit =iid =edit keys=(set @t)]
+      [%tag iids=(list iid) add=(set @t) del=(set @t)]
+      [%art =iid kind=?(%poster %backdrop %thumb) tag=(unit @t)]
+      [%moved from=iid to=iid]  ::  a renamed file gave a title a new id
+      ::  folders and groups
+      [%folder =fid name=@t parent=(unit fid)]
+      [%folder-items =fid add=(list ref) del=(list ref)]
+      [%drop-folder =fid]
+      [%group =gid =group]
+      [%drop-group =gid]
       ::  profiles
       [%profile =pid =profile]
       [%drop-profile =pid]
@@ -225,6 +289,7 @@
       ::  a part fact taken: rev is the shelf's new rev, libs is all of them
       [%shelf-part =ship rev=@ud libs=(map lid library) set=(list item) del=(list iid)]
       [%profiles rev=@ud]      ::  read them again
+      [%access rev=@ud]        ::  folders or groups, always with a %profiles
       [%shares ~]              ::  read them again
       [%watch =pid =ref watch=(unit watch)]
       [%lists =pid]            ::  read them again
@@ -308,9 +373,9 @@
       rev=@ud
       libs=(map lid library)
       items=(map iid item)     ::  as scanned; +effective applies edits
-      edits=(map iid edit)
-      profiles=(map pid profile)
-      shares=(map ship share)
+      edits=(map iid edit-5)
+      profiles=(map pid profile-5)
+      shares=(map ship share-5)
       shelves=(map ship shelf-1)
       watched=(map [pid ref] watch)
       later=(map pid (list ref))
@@ -324,9 +389,9 @@
       rev=@ud
       libs=(map lid library)
       items=(map iid item)     ::  as scanned; +effective applies edits
-      edits=(map iid edit)
-      profiles=(map pid profile)
-      shares=(map ship share)
+      edits=(map iid edit-5)
+      profiles=(map pid profile-5)
+      shares=(map ship share-5)
       shelves=(map ship shelf)
       watched=(map [pid ref] watch)
       later=(map pid (list ref))
@@ -340,9 +405,9 @@
       rev=@ud
       libs=(map lid library)
       items=(map iid item)     ::  as scanned; +effective applies edits
-      edits=(map iid edit)
-      profiles=(map pid profile)
-      shares=(map ship share)
+      edits=(map iid edit-5)
+      profiles=(map pid profile-5)
+      shares=(map ship share-5)
       shelves=(map ship shelf)
       watched=(map [pid ref] watch)
       later=(map pid (list ref))
@@ -356,9 +421,9 @@
       rev=@ud
       libs=(map lid library)
       items=(map iid item)     ::  as scanned; +effective applies edits
-      edits=(map iid edit)
-      profiles=(map pid profile)
-      shares=(map ship share)
+      edits=(map iid edit-5)
+      profiles=(map pid profile-5)
+      shares=(map ship share-5)
       shelves=(map ship shelf)
       watched=(map [pid ref] watch)
       later=(map pid (list ref))
@@ -374,6 +439,24 @@
       rev=@ud
       libs=(map lid library)
       items=(map iid item)     ::  as scanned; +effective applies edits
+      edits=(map iid edit-5)
+      profiles=(map pid profile-5)
+      shares=(map ship share-5)
+      shelves=(map ship shelf)
+      watched=(map [pid ref] watch)
+      later=(map pid (list ref))
+      lists=(map pid (map @t playlist))
+      streams=(map [ship sid] stream)
+      serving=(map [ship @t] op)   ::  asks our gateway has not answered
+      asking=(map @t [=ship at=@da])  ::  asks we wait on
+      rooms=(map @t room)          ::  ours, by id
+      visits=(map [ship @t] visit)  ::  theirs, by host and id
+  ==
++$  state-6
+  $:  %6
+      rev=@ud
+      libs=(map lid library)
+      items=(map iid item)     ::  as scanned; +effective applies edits
       edits=(map iid edit)
       profiles=(map pid profile)
       shares=(map ship share)
@@ -386,6 +469,9 @@
       asking=(map @t [=ship at=@da])  ::  asks we wait on
       rooms=(map @t room)          ::  ours, by id
       visits=(map [ship @t] visit)  ::  theirs, by host and id
+      folders=(map fid folder)
+      groups=(map gid group)
   ==
-+$  versioned-state  $%(state-0 state-1 state-2 state-3 state-4 state-5)
++$  versioned-state
+  $%(state-0 state-1 state-2 state-3 state-4 state-5 state-6)
 --

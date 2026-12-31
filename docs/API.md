@@ -143,7 +143,7 @@ Mark `kinora-peer` for pokes and `kinora-shelf` for facts, both nouns with a ver
 9. A body over 256 KB, an unknown version, more than 100 iids in an `art` ask, or an ask from a ship with no share is refused.
 10. An answer is only accepted from the ship that we asked, once.
 11. The messages `room`, `room-over`, `beat` and `place` are for watching together and are described in TOGETHER.md. A ship that does not know them nacks them, which does no harm.
-12. Folders and groups never cross. A friend gets the titles of a granted folder on the shelf like any other title, and never the name of a folder or a group. A folder that holds another friend's title does not pass it on. Tags cross, because they are labels. A change to folders or groups sends a shelf only to the ships whose limits it changed.
+12. Folders and groups never cross. A friend gets the titles of a granted folder on the shelf like any other title, and never the name of a folder or a group. A folder that holds another friend's title does not pass it on. Tags cross, because they are labels. A change to folders or groups sends something only to the ships whose limits it changed: a `part` with what appeared, changed or went, or `full` when a whole library went, because a `part` cannot take back the name of a library.
 
 ## 4. Gateway to gateway
 

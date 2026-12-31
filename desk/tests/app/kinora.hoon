@@ -31,6 +31,27 @@
   ^-  edit:sur
   =/  e=edit:sur  *edit:sur
   e(rating `'R')
+::  what version 5 had, for the tests of an upgrade
+::
+++  old-lim
+  |=  l=limits:sur
+  ^-  limits-5:sur
+  :*  libs.l  items.l  age.l  unrated.l  allow.l  block.l
+      downloads.l  height.l  streams.l  until.l
+  ==
+++  old-edit
+  |=  e=edit:sur
+  ^-  edit-5:sur
+  [title.e sort.e year.e rating.e labels.e summary.e genres.e collections.e]
+++  down
+  |=  s=state-6:sur
+  ^-  state-5:sur
+  :*  %5  rev.s  libs.s  items.s  (~(run by edits.s) old-edit)
+      (~(run by profiles.s) |=(p=profile:sur `profile-5:sur`p(limits (old-lim limits.p))))
+      (~(run by shares.s) |=(h=share:sur `share-5:sur`h(limits (old-lim limits.h))))
+      shelves.s  watched.s  later.s  lists.s  streams.s  serving.s  asking.s
+      rooms.s  visits.s
+  ==
 ++  ok
   |=  [n=@tas c=?]
   ^-  tang
@@ -49,9 +70,9 @@
   state.p.r
 ++  sav
   |=  [w=world who=ship]
-  ^-  state-5:sur
+  ^-  state-6:sur
   =/  s  (~(got by w) who)
-  !<(state-5:sur ~(on-save agent.s bowl.s))
+  !<(state-6:sur ~(on-save agent.s bowl.s))
 ::  one step on one ship. A crash is a ~.
 ::
 ++  run
@@ -211,7 +232,7 @@
   ;<  caz=(list card)  bind:m  (do-init %kinora agent)
   ;<  ~                bind:m  (ex-cards caz ~)
   ;<  v=vase           bind:m  get-save
-  =/  s  !<(state-5:sur v)
+  =/  s  !<(state-6:sur v)
   ;<  ~                bind:m  (ex-equal !>(=(1 ~(wyt by profiles.s))) !>(%.y))
   (ex-equal !>(owner:(~(got by profiles.s) %owner)) !>(%.y))
 ++  test-upgrade-from-state-0
@@ -222,8 +243,8 @@
   ;<  caz=(list card)  bind:m  (do-load agent `!>(`state-0:sur`[%0 4]))
   ;<  ~                bind:m  (ex-cards caz ~)
   ;<  v=vase           bind:m  get-save
-  =/  s  !<(state-5:sur v)
-  ;<  ~                bind:m  (ex-equal !>(-.s) !>(%5))
+  =/  s  !<(state-6:sur v)
+  ;<  ~                bind:m  (ex-equal !>(-.s) !>(%6))
   (ex-equal !>((~(has by profiles.s) %owner)) !>(%.y))
 ++  test-upgrade-from-state-1
   =/  it  (mk 'a1' `'PG')
@@ -238,9 +259,9 @@
   ;<  caz=(list card)  bind:m  (do-load agent `!>(old))
   ;<  ~                bind:m  (ex-cards caz ~)
   ;<  v=vase           bind:m  get-save
-  =/  s  !<(state-5:sur v)
+  =/  s  !<(state-6:sur v)
   =/  sh  (~(got by shelves.s) fed)
-  ;<  ~                bind:m  (ex-equal !>([-.s rev.s]) !>([%5 7]))
+  ;<  ~                bind:m  (ex-equal !>([-.s rev.s]) !>([%6 7]))
   ;<  ~                bind:m  (ex-equal !>([rev.sh bytes.sh]) !>([0 (met 3 (jam it))]))
   (ex-equal !>(items.sh) !>(items:(~(got by shelves.old) fed)))
 ++  test-upgrade-from-state-2
@@ -258,14 +279,14 @@
   ;<  caz=(list card)  bind:m  (do-load agent `!>(old))
   ;<  ~                bind:m  (ex-cards caz ~)
   ;<  v=vase           bind:m  get-save
-  =/  s  !<(state-5:sur v)
-  ;<  ~                bind:m  (ex-equal !>(-.s) !>(%5))
-  ;<  ~                bind:m  (ex-equal !>([rev.s libs.s items.s edits.s profiles.s shares.s shelves.s watched.s later.s lists.s streams.s serving.s asking.s]) !>([rev.old libs.old items.old edits.old profiles.old shares.old shelves.old watched.old later.old lists.old streams.old serving.old asking.old]))
+  =/  s  !<(state-6:sur v)
+  ;<  ~                bind:m  (ex-equal !>(-.s) !>(%6))
+  ;<  ~                bind:m  (ex-equal !>([rev.s libs.s items.s shelves.s watched.s later.s lists.s streams.s serving.s asking.s]) !>([rev.old libs.old items.old shelves.old watched.old later.old lists.old streams.old serving.old asking.old]))
   ;<  ~                bind:m  (ex-equal !>([rooms.s visits.s]) !>(`[(map @t room:sur) (map [ship @t] visit:sur)]`[~ ~]))
   ::  and a music library is now a library
   ;<  *                bind:m  (do-poke %kinora-action !>(`action:sur`[%library 'tunes' ['Tunes' %music]]))
   ;<  v2=vase          bind:m  get-save
-  (ex-equal !>((~(get by libs:!<(state-5:sur v2)) 'tunes')) !>(`(unit library:sur)``['Tunes' %music]))
+  (ex-equal !>((~(get by libs:!<(state-6:sur v2)) 'tunes')) !>(`(unit library:sur)``['Tunes' %music]))
 ++  test-save-and-load
   %-  eval-mare
   =/  m  (mare ,~)
@@ -420,9 +441,9 @@
   ==
 ++  test-edit-hides-an-item
   =/  w  base
-  =^  l  w  (go w fed t0 [%edit 'a1' to-r])
+  =^  l  w  (go w fed t0 [%edit 'a1' to-r ~])
   =/  s1  (~(got by shelves:(sav w pel)) fed)
-  =^  l  w  (go w fed t0 [%edit 'a1' *edit:sur])
+  =^  l  w  (go w fed t0 [%edit 'a1' *edit:sur ~])
   =/  s2  (~(got by shelves:(sav w pel)) fed)
   ;:  weld
     (ok %gone !(~(has by items.s1) 'a1'))
@@ -442,9 +463,9 @@
     ?.  ?=([%give %fact [[%shelf @ ~] ~] *] c)  ~
     `+<:!<(shelf-fact:sur q.cage.p.c)
   =/  w  base
-  =^  k1  w  (told w [%edit 'a1' to-r])
-  =^  k2  w  (told w [%edit 'a1' *edit:sur])
-  =^  k3  w  (told w [%edit 'b1' to-r])
+  =^  k1  w  (told w [%edit 'a1' to-r ~])
+  =^  k2  w  (told w [%edit 'a1' *edit:sur ~])
+  =^  k3  w  (told w [%edit 'b1' to-r ~])
   =^  k4  w  (told w [%library 'movies' ['Movies' %movie]])
   =^  k5  w  (told w [%library 'movies' ['Films' %movie]])
   =/  w2  base
@@ -461,7 +482,7 @@
   ==
 ++  test-edit-outlives-a-disk-that-was-away
   =/  w  base
-  =^  l  w  (go w fed t0 [%edit 'a1' to-r])
+  =^  l  w  (go w fed t0 [%edit 'a1' to-r ~])
   =^  l  w  (go w fed t0 [%items ~ ~['a1']])
   =^  l  w  (go w fed t0 [%items ~[(mk 'a1' `'PG')] ~])
   =/  s  (~(got by shelves:(sav w pel)) fed)
@@ -611,7 +632,7 @@
 ++  test-serve-checks-again-after-an-edit
   =/  w  base
   =^  l  w  (go w pel t0 ask1)
-  =^  l1  w  (go w fed t0 [%edit 'a1' to-r])
+  =^  l1  w  (go w fed t0 [%edit 'a1' to-r ~])
   =^  l2  w  (go w fed t0 [%serve 'q1' pel &+'secret'])
   =/  h  (sav w fed)
   ;:  weld
@@ -675,7 +696,7 @@
 ++  test-art-second-look
   =/  w  base
   =^  l  w  (go w pel t0 [%ask 'q1' %owner fed [%art ~['a1'] '{}']])
-  =^  l  w  (go w fed t0 [%edit 'a1' to-r])
+  =^  l  w  (go w fed t0 [%edit 'a1' to-r ~])
   =^  l2  w  (go w fed t0 [%serve 'q1' pel &+'{}'])
   (ok %refused =((ups l2 pel) ~[[%answer 'q1' |+%missing]]))
 ::  the host drops hidden ids itself, whatever the viewer sent
@@ -1129,7 +1150,7 @@
     |=  n=@ud
     (music-item (crip "t{((d-co:co 1) n)}") %track `(crip "al{((d-co:co 1) +((mod n 300)))}"))
   =.  items.st  (~(gas by *(map iid:sur item:sur)) (turn its |=(i=item:sur [iid.i i])))
-  =.  shares.st  (~(put by *(map ship share:sur)) pel [no-limits:pol %.y %.n t0])
+  =.  shares.st  (~(put by shares.st) pel [(old-lim no-limits:pol) %.y %.n t0])
   st
 ++  music-world
   ^-  world
@@ -1514,7 +1535,7 @@
     (ok %owner-hidden-one &(=(1 (lent hidden)) =(s+'bbbbbbbbbbbbbbbb' (~(got by (r1 hidden)) 'id'))))
     (ok %host-sees-both =(2 (lent fed-own)))
     (ok %no-such-profile =(~ (peek w pel pel /x/rooms/nobody)))
-    (ok %version-is-5 =(n+'5' (~(got by ?>(?=(%o -.nobody) p.nobody)) 'version')))
+    (ok %version-is-6 =(n+'6' (~(got by ?>(?=(%o -.nobody) p.nobody)) 'version')))
   ==
 ++  test-room-ends-with-its-starter
   =/  w  (mk-with-kid base)
@@ -1580,9 +1601,9 @@
   =.  rev.old  11
   =.  libs.old  (~(put by libs.old) 'movies' ['Movies' %movie])
   =.  items.old  (~(put by items.old) 'a1' it)
-  =.  edits.old  (~(put by edits.old) 'z9' to-r)
-  =.  profiles.old  (~(put by profiles.old) 'kid' ['Kid' '#112233' %.n lim])
-  =.  shares.old  (~(put by shares.old) pel [lim %.y %.n t0])
+  =.  edits.old  (~(put by edits.old) 'z9' (old-edit to-r))
+  =.  profiles.old  (~(put by profiles.old) 'kid' ['Kid' '#112233' %.n (old-lim lim)])
+  =.  shares.old  (~(put by shares.old) pel [(old-lim lim) %.y %.n t0])
   =.  watched.old  (~(put by watched.old) ['kid' fa] [10 100 %.n 1 t0])
   =.  later.old  (~(put by later.old) 'kid' ~[fa])
   =.  shelves.old
@@ -1595,9 +1616,12 @@
   =/  w2  (need (bind (act-at w fed t0 [%room rid 'kid' d1 fa ~ &]) |=([* x=world] x)))
   ;:  weld
     (ok %no-cards =(~ -.r))
-    (ok %tag =(%5 -.s))
-    (ok %same-fields =([rev.s libs.s items.s edits.s profiles.s shares.s shelves.s watched.s later.s lists.s streams.s serving.s asking.s] [rev.old libs.old items.old edits.old profiles.old shares.old shelves.old watched.old later.old lists.old streams.old serving.old asking.old]))
-    (ok %nothing-else =([~ ~] [rooms.s visits.s]))
+    (ok %tag =(%6 -.s))
+    (ok %same-fields =([rev.s libs.s items.s shelves.s watched.s later.s lists.s streams.s serving.s asking.s] [rev.old libs.old items.old shelves.old watched.old later.old lists.old streams.old serving.old asking.old]))
+    (ok %same-edits =((my ~[['z9' to-r]]) edits.s))
+    (ok %same-kid =(`['Kid' '#112233' %.n lim] (~(get by profiles.s) 'kid')))
+    (ok %same-share =((my ~[[pel [lim %.y %.n t0]]]) shares.s))
+    (ok %nothing-else =([~ ~ ~ ~] [rooms.s visits.s folders.s groups.s]))
     (ok %room-starts =(1 ~(wyt by rooms:(sav w2 fed))))
   ==
 ::  a room that is waiting when the upgrade comes
@@ -1613,13 +1637,14 @@
         &  4.000  (sec 9)
     ==
   =/  old=state-4:sur
-    s(- %4, rooms (~(put by *(map @t room-4:sur)) rid was))
+    =/  s5  (down s)
+    s5(- %4, rooms (~(put by *(map @t room-4:sur)) rid was))
   =/  l  (need (run w fed fed (sec 10) (do-load agent `!>(old))))
   =/  n  (sav +.l fed)
   =/  m=room:sur  (~(got by rooms.n) rid)
   ;:  weld
     (ok %no-cards =(~ -.l))
-    (ok %tag =(%5 -.n))
+    (ok %tag =(%6 -.n))
     (ok %the-rest =([rev.n libs.n items.n profiles.n shares.n shelves.n visits.n] [rev.s libs.s items.s profiles.s shares.s shelves.s visits.s]))
     (ok %same-room =([ref.was pid.was by.was open.was ships.was play.was pos.was at.was] [ref.m pid.m by.m open.m ships.m play.m pos.m at.m]))
     (ok %same-deadline =((sec 17) (next:rm m)))

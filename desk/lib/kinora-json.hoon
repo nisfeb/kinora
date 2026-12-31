@@ -79,6 +79,13 @@
         ['summary' (mu summary.e |=(t=@t `json`s+t))]
         ['genres' (mu genres.e strs)]
         ['collections' (mu collections.e strs)]
+        ['people' (mu people.e |=(l=(list person:sur) `json`a+(turn l person)))]
+        ['studio' (mu studio.e |=(t=@t `json`s+t))]
+        ['tagline' (mu tagline.e |=(t=@t `json`s+t))]
+        ['aired' (mu aired.e |=(t=@t `json`s+t))]
+        ['clear' (strs ~(tap in clear.e))]
+        ['tags' (strs ~(tap in tags.e))]
+        ['art' o+(~(run by art.e) |=(t=@t `json`s+t))]
     ==
   ++  limits
     |=  l=limits:sur
@@ -94,6 +101,38 @@
         ['height' (mu height.l numb)]
         ['streams' (mu streams.l numb)]
         ['until' (mu until.l ms)]
+        ['folders' (strs ~(tap in folders.l))]
+    ==
+  ++  folder
+    |=  f=folder:sur
+    ^-  json
+    %-  pairs
+    :~  ['name' s+name.f]
+        ['parent' (mu parent.f |=(t=@t `json`s+t))]
+        ['items' a+(turn ~(tap in items.f) ref)]
+    ==
+  ::  one row of /folders-for/<pid>
+  ++  folder-row
+    |=  [k=fid:sur name=@t parent=(unit fid:sur) refs=(list ref:sur)]
+    ^-  json
+    %-  pairs
+    :~  ['fid' s+k]
+        ['name' s+name]
+        ['parent' (mu parent |=(t=@t `json`s+t))]
+        ['refs' a+(turn refs ref)]
+    ==
+  ++  group
+    |=  g=group:sur
+    ^-  json
+    %-  pairs
+    :~  ['name' s+name.g]
+        ['pids' (strs ~(tap in pids.g))]
+        ['ships' a+(turn ~(tap in ships.g) ship)]
+        ['libs' a+(turn ~(tap in libs.g) lref)]
+        ['folders' (strs ~(tap in folders.g))]
+        ['age' (mu age.g numb)]
+        ['unrated' b+unrated.g]
+        ['block' (strs ~(tap in block.g))]
     ==
   ++  profile
     |=  p=profile:sur
@@ -219,6 +258,7 @@
       ==
     ::
       %profiles  (frond 'profiles' (pairs ~[['rev' (numb rev.u)]]))
+      %access    (frond 'access' (pairs ~[['rev' (numb rev.u)]]))
       %shares    (frond 'shares' ~)
     ::
         %watch
@@ -293,6 +333,20 @@
     ^-  @t
     =/  t=@t  (txt j)
     ?>  &((gte (met 3 t) 8) (lte (met 3 t) 32))
+    ?>  (levy (trip t) is-low)
+    t
+  ::  a folder or a group, spelled as the gateway makes them
+  ++  fid
+    |=  j=json
+    ^-  @t
+    =/  t=@t  (txt j)
+    ?>  &(=(12 (met 3 t)) (levy (trip t) is-low))
+    t
+  ::  a picture's tag, which becomes a file name and part of a URL
+  ++  tag
+    |=  j=json
+    ^-  @t
+    =/  t=@t  (name j)
     ?>  (levy (trip t) is-low)
     t
   ::  only the form that +scot makes, so one ship has one spelling
@@ -438,6 +492,14 @@
         (opt m 'summary' txt)
         (opt m 'genres' strs)
         (opt m 'collections' strs)
+        (opt m 'people' (many person))
+        (opt m 'studio' txt)
+        (opt m 'tagline' txt)
+        (opt m 'aired' aired)
+        (fall (opt m 'clear' (to-set |=(c=json ;;(?(%year %rating) (txt c))))) ~)
+        ::  tags and art have pokes of their own
+        ~
+        ~
     ==
   ++  limits
     |=  j=json
@@ -453,6 +515,20 @@
         (opt m 'height' num)
         (opt m 'streams' num)
         (opt m 'until' ms)
+        (fall (opt m 'folders' (to-set fid)) ~)
+    ==
+  ++  group
+    |=  j=json
+    ^-  group:sur
+    =/  m  (obj j)
+    :*  (txt (req m 'name'))
+        ((to-set name) (req m 'pids'))
+        ((to-set ship) (req m 'ships'))
+        ((to-set lref) (req m 'libs'))
+        ((to-set fid) (req m 'folders'))
+        (opt m 'age' num)
+        (flag (req m 'unrated'))
+        ((to-set txt) (req m 'block'))
     ==
   ++  profile
     |=  j=json
@@ -499,7 +575,29 @@
         %items
       [%items ((list-of max-set item) (req m 'set')) ((list-of max-set iid) (req m 'del'))]
     ::
-        %edit          [%edit (iid (req m 'iid')) (edit (req m 'edit'))]
+        %edit
+      [%edit (iid (req m 'iid')) (edit (req m 'edit')) ~(key by (obj (req m 'edit')))]
+    ::
+        %tag
+      :*  %tag  ((list-of max-set iid) (req m 'iids'))
+          ((to-set txt) (req m 'add'))  ((to-set txt) (req m 'del'))
+      ==
+    ::
+        %art
+      :*  %art  (iid (req m 'iid'))
+          ;;(?(%poster %backdrop %thumb) (txt (req m 'kind')))  (opt m 'tag' tag)
+      ==
+    ::
+        %moved         [%moved (iid (req m 'from')) (iid (req m 'to'))]
+        %folder        [%folder (fid (req m 'fid')) (txt (req m 'name')) (opt m 'parent' fid)]
+        %folder-items
+      :*  %folder-items  (fid (req m 'fid'))
+          ((list-of max-set ref) (req m 'add'))  ((list-of max-set ref) (req m 'del'))
+      ==
+    ::
+        %drop-folder   [%drop-folder (fid (req m 'fid'))]
+        %group         [%group (fid (req m 'gid')) (group (req m 'group'))]
+        %drop-group    [%drop-group (fid (req m 'gid'))]
         %profile       [%profile (name (req m 'pid')) (profile (req m 'profile'))]
         %drop-profile  [%drop-profile (name (req m 'pid'))]
         %share         [%share (ship (req m 'ship')) (limits (req m 'limits')) (flag (req m 'comet'))]

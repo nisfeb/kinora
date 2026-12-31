@@ -13,12 +13,99 @@
 ::
 ++  no-limits
   ^-  limits
-  [~ ~ ~ %.y ~ ~ %.y ~ ~ ~]
+  [~ ~ ~ %.y ~ ~ %.y ~ ~ ~ ~]
 ::
 ++  nothing
   ^-  limits
   =/  b=limits  *limits
   b(libs `~)
+::  +combine: a person's own limits with those of every group they are in.
+::  What opens adds up, and what restricts takes the strictest. A side with
+::  no age has no say in unrated, which means nothing there.
+::
+++  combine
+  |=  [own=limits gs=(list group)]
+  ^-  limits
+  ?~  gs  own
+  =/  g=group  i.gs
+  =/  [age=(unit @ud) unrated=?]
+    ?~  age.g    [age.own unrated.own]
+    ?~  age.own  [age.g unrated.g]
+    [`(min u.age.own u.age.g) &(unrated.own unrated.g)]
+  %=  $
+    gs   t.gs
+    own  %=  own
+           libs     ?~(libs.own ~ `(~(uni in u.libs.own) libs.g))
+           folders  (~(uni in folders.own) folders.g)
+           age      age
+           unrated  unrated
+           block    (~(uni in block.own) block.g)
+         ==
+  ==
+::  folders
+::
+++  max-deep  8
+::  +line: a folder and those it is in, inside first. It ends at a missing
+::  one and after 8, so also on a loop.
+::
+++  line
+  |=  [k=fid folders=(map fid folder)]
+  ^-  (list fid)
+  =/  left  max-deep
+  =/  cur=(unit fid)  `k
+  |-  ^-  (list fid)
+  ?~  cur  ~
+  =/  f  (~(get by folders) u.cur)
+  ?:  |(=(0 left) ?=(~ f))  ~
+  [u.cur $(cur parent.u.f, left (dec left))]
+::  +rooted: at most 8 deep, with every parent there, and so not on a loop
+::
+++  rooted
+  |=  [k=fid folders=(map fid folder)]
+  ^-  ?
+  =/  l  (line k folders)
+  ?~  l  |
+  =(~ parent:(~(got by folders) (rear l)))
+::  +expand: the titles of the granted folders become items. A folder is
+::  granted when it, or one it is in, was named.
+::
+++  expand
+  |=  [l=limits folders=(map fid folder)]
+  ^-  limits
+  %=    l
+      folders  ~
+      items
+    ?:  =(~ folders.l)  items.l
+    %+  roll  ~(tap by folders)
+    |=  [[k=fid f=folder] s=_items.l]
+    ?.  (lien (line k folders) ~(has in folders.l))  s
+    (~(uni in s) items.f)
+  ==
+::  +folders-for: what a viewer may know of the folders. got is what they
+::  were granted, before +expand, and ~ for an owner, who sees them all.
+::  Anybody else sees a granted folder that holds a visible title, in it or
+::  in a folder inside. A parent that they do not see is not hinted at.
+::
+++  folders-for
+  |=  [got=(unit (set fid)) vis=(set ref) folders=(map fid folder)]
+  ^-  (list [=fid name=@t parent=(unit fid) refs=(list ref)])
+  =/  held=(map fid (list ref))
+    (~(run by folders) |=(f=folder ~(tap in (~(int in items.f) vis))))
+  =/  seen=(set fid)
+    ?~  got  ~(key by folders)
+    %+  roll  ~(tap by held)
+    |=  [[k=fid l=(list ref)] s=(set fid)]
+    ?~  l  s
+    =/  up  (line k folders)
+    |-  ^-  (set fid)
+    ?.  (lien up ~(has in u.got))  s
+    ?~  up  s
+    $(up t.up, s (~(put in s) i.up))
+  %+  murn  ~(tap by folders)
+  |=  [k=fid f=folder]
+  ?.  (~(has in seen) k)  ~
+  =/  up  ?:(&(?=(^ parent.f) (~(has in seen) u.parent.f)) parent.f ~)
+  `[k name.f up (~(got by held) k)]
 ::  ratings
 ::
 ++  ages
@@ -101,12 +188,63 @@
   %=  i
     title        (fall title.u.e title.i)
     sort         (fall sort.u.e sort.i)
-    year         ?~(year.u.e year.i year.u.e)
-    rating       ?~(rating.u.e rating.i rating.u.e)
-    labels       (fall labels.u.e labels.i)
+    year         ?:((~(has in clear.u.e) %year) ~ ?~(year.u.e year.i year.u.e))
+    rating       ?:((~(has in clear.u.e) %rating) ~ ?~(rating.u.e rating.i rating.u.e))
+    labels       (~(uni in (fall labels.u.e labels.i)) tags.u.e)
     summary      (fall summary.u.e summary.i)
     genres       (fall genres.u.e genres.i)
     collections  (fall collections.u.e collections.i)
+    people       (fall people.u.e people.i)
+    studio       (fall studio.u.e studio.i)
+    tagline      (fall tagline.u.e tagline.i)
+    aired        (fall aired.u.e aired.i)
+    art          (~(uni by art.i) art.u.e)
+  ==
+::  +chars: at most max characters of UTF-8. Every byte that does not
+::  continue a character starts one.
+::
+++  chars
+  |=  [max=@ud t=@t]
+  ^-  ?
+  ?&  (lte (met 3 t) (mul 4 max))
+      (lte (lent (skip (trip t) |=(c=@tD =(2 (rsh [0 6] c))))) max)
+  ==
+++  is-label  |=(t=@t &(!=('' t) (chars 100 t)))
+::  +amend: an %edit poke on the stored edit, ~ when it is refused. keys are
+::  the fields that it had. An older page does not know the newer fields, so
+::  one that it left out stays: else it would bring a cleared rating back.
+::  Tags and art have pokes of their own and always stay.
+::
+++  amend
+  |=  [old=edit new=edit keys=(set @t)]
+  ^-  (unit edit)
+  =/  has  ~(has in keys)
+  ?:  ?|  &(?=(^ year.new) (~(has in clear.new) %year))
+          &(?=(^ rating.new) (~(has in clear.new) %rating))
+          =([~ ''] title.new)
+          !(chars 300 (fall studio.new ''))
+          !(chars 300 (fall tagline.new ''))
+          (gth (lent (fall people.new ~)) 100)
+          %+  lien  (fall people.new ~)
+          |=  p=person
+          ?!  ?&  (chars 300 name.p)
+                  (chars 300 role.p)
+                  ?=(?(%actor %director %writer %artist) job.p)
+              ==
+      ==
+    ~
+  =/  clear  ?:((has 'clear') clear.new clear.old)
+  =?  clear  ?=(^ year.new)    (~(del in clear) %year)
+  =?  clear  ?=(^ rating.new)  (~(del in clear) %rating)
+  %-  some
+  %=  new
+    people   ?:((has 'people') people.new people.old)
+    studio   ?:((has 'studio') studio.new studio.old)
+    tagline  ?:((has 'tagline') tagline.new tagline.old)
+    aired    ?:((has 'aired') aired.new aired.old)
+    clear    clear
+    tags     tags.old
+    art      art.old
   ==
 ::  +chain: the item, then its ancestors. ~ when one is missing or on a loop.
 ::

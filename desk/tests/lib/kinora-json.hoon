@@ -34,15 +34,15 @@
 ::  through text and back, as the wire does it
 ++  wire  |=(j=json ^-(json (de (en:json:html j))))
 ++  lim-t
-  '{"libs":["~fed:movies"],"items":["~fed:k3m9x2ab"],"age":13,"unrated":false,"allow":[],"block":["horror"],"downloads":false,"height":1080,"streams":2,"until":null}'
+  '{"libs":["~fed:movies"],"items":["~fed:k3m9x2ab"],"age":13,"unrated":false,"allow":[],"block":["horror"],"downloads":false,"height":1080,"streams":2,"until":null,"folders":["aaaaaaaaaaa1"]}'
 ++  lim
   ^-  limits:sur
-  [`(sy ~[[~fed 'movies']]) (sy ~[[~fed 'k3m9x2ab']]) `13 | ~ (sy ~['horror']) | `1.080 `2 ~]
+  [`(sy ~[[~fed 'movies']]) (sy ~[[~fed 'k3m9x2ab']]) `13 | ~ (sy ~['horror']) | `1.080 `2 ~ (sy ~['aaaaaaaaaaa1'])]
 ++  lim2-t
-  '{"libs":null,"items":[],"age":null,"unrated":true,"allow":["a"],"block":[],"downloads":true,"height":null,"streams":null,"until":1766966400123}'
+  '{"libs":null,"items":[],"age":null,"unrated":true,"allow":["a"],"block":[],"downloads":true,"height":null,"streams":null,"until":1766966400123,"folders":[]}'
 ++  lim2
   ^-  limits:sur
-  [~ ~ ~ & (sy ~['a']) ~ & ~ ~ `(at 1.766.966.400.123)]
+  [~ ~ ~ & (sy ~['a']) ~ & ~ ~ `(at 1.766.966.400.123) ~]
 ++  it-t
   '{"id":"k3m9x2ab","lib":"movies","kind":"movie","parent":null,"index":null,"title":"Harbor Lights","sort":"harbor lights","year":2001,"rating":"PG","labels":["x"],"genres":["Drama"],"collections":[],"people":[{"name":"Ann Example","role":"Mara","job":"actor"}],"studio":"","tagline":"","summary":"s","aired":"","duration":90000,"height":1080,"added":1766966400000,"art":{"poster":"9f3c21aa"}}'
 ++  it
@@ -85,8 +85,8 @@
     (ok '{"drop-library":{"lid":"movies"}}' [%drop-library 'movies'])
     (ok (rap 3 '{"items":{"set":[' it-t ',' it-t '],"del":["k3m9x2ab"]}}' ~) [%items ~[it it] ~['k3m9x2ab']])
     (ok '{"items":{"set":[],"del":[]}}' [%items ~ ~])
-    (ok '{"edit":{"iid":"k3m9x2ab","edit":{"title":null,"sort":null,"year":null,"rating":"PG","labels":["x"],"summary":null,"genres":null,"collections":null}}}' [%edit 'k3m9x2ab' [~ ~ ~ `'PG' `(sy ~['x']) ~ ~ ~]])
-    (ok '{"edit":{"iid":"k3m9x2ab","edit":{"rating":"PG","genres":["a","b"]}}}' [%edit 'k3m9x2ab' [~ ~ ~ `'PG' ~ ~ `~['a' 'b'] ~]])
+    (ok '{"edit":{"iid":"k3m9x2ab","edit":{"title":null,"sort":null,"year":null,"rating":"PG","labels":["x"],"summary":null,"genres":null,"collections":null}}}' [%edit 'k3m9x2ab' [~ ~ ~ `'PG' `(sy ~['x']) ~ ~ ~ ~ ~ ~ ~ ~ ~ ~] (sy ~['title' 'sort' 'year' 'rating' 'labels' 'summary' 'genres' 'collections'])])
+    (ok '{"edit":{"iid":"k3m9x2ab","edit":{"rating":"PG","genres":["a","b"]}}}' [%edit 'k3m9x2ab' [~ ~ ~ `'PG' ~ ~ `~['a' 'b'] ~ ~ ~ ~ ~ ~ ~ ~] (sy ~['rating' 'genres'])])
     (ok (rap 3 '{"profile":{"pid":"kid","profile":' prof-t '}}' ~) [%profile 'kid' prof])
     (ok '{"drop-profile":{"pid":"kid"}}' [%drop-profile 'kid'])
     (ok (rap 3 '{"share":{"ship":"~pel","limits":' lim2-t ',"comet":false}}' ~) [%share ~pel lim2 |])
@@ -137,7 +137,7 @@
   ==
 ++  test-limits-missing-optionals
   %+  expect-eq
-    !>(`limits:sur`[~ ~ ~ | ~ ~ | ~ ~ ~])
+    !>(`limits:sur`[~ ~ ~ | ~ ~ | ~ ~ ~ ~])
   !>  %-  limits:dejs:kinora-json
       (de '{"items":[],"unrated":false,"allow":[],"block":[],"downloads":false}')
 ++  test-profile-round-trip
@@ -158,7 +158,7 @@
     (expect-eq !>((de '"offline"')) !>((reason:enjs:kinora-json %offline)))
     (expect-eq !>((de '{"name":"Movies","kind":"show"}')) !>((library:enjs:kinora-json ['Movies' %show])))
     (expect-eq !>((de pl-t)) !>((playlist:enjs:kinora-json pl)))
-    (expect-eq !>((de '{"title":null,"sort":null,"year":null,"rating":"PG","labels":["x"],"summary":null,"genres":null,"collections":null}')) !>((edit:enjs:kinora-json [~ ~ ~ `'PG' `(sy ~['x']) ~ ~ ~])))
+    (expect-eq !>((de '{"title":null,"sort":null,"year":null,"rating":"PG","labels":["x"],"summary":null,"genres":null,"collections":null,"people":null,"studio":null,"tagline":null,"aired":null,"clear":[],"tags":[],"art":{}}')) !>((edit:enjs:kinora-json [~ ~ ~ `'PG' `(sy ~['x']) ~ ~ ~ ~ ~ ~ ~ ~ ~ ~])))
     (expect-eq !>((de '{"pos":5,"duration":9,"done":true,"plays":1,"at":0}')) !>((watch:enjs:kinora-json [5 9 & 1 (at 0)])))
     (expect-eq !>((de '{"ref":"~fed:k3m9x2ab","pos":5,"duration":9,"done":false,"plays":1,"at":7}')) !>((watch-row:enjs:kinora-json [[~fed 'k3m9x2ab'] [5 9 | 1 (at 7)]])))
     (expect-eq !>((de '{"ship":"~pel","sid":"s1","iid":"k3m9x2ab","what":"play","since":1,"last":2}')) !>((stream:enjs:kinora-json [[~pel 's1'] ['k3m9x2ab' %play (at 1) (at 2)]])))
@@ -289,8 +289,8 @@
     (ok '{"drop-library":{"lid":"a"}}' [%drop-library 'a'])
     (ok '{"drop-library":{"lid":"aZ_-09"}}' [%drop-library 'aZ_-09'])
     (ok (rap 3 '{"drop-library":{"lid":"' (crip (zing (reap 64 "a"))) '"}}' ~) [%drop-library (crip (zing (reap 64 "a")))])
-    (ok (rap 3 '{"edit":{"iid":"' (crip (zing (reap 8 "a"))) '","edit":{}}}' ~) [%edit (crip (zing (reap 8 "a"))) [~ ~ ~ ~ ~ ~ ~ ~]])
-    (ok (rap 3 '{"edit":{"iid":"' (crip (zing (reap 32 "a"))) '","edit":{}}}' ~) [%edit (crip (zing (reap 32 "a"))) [~ ~ ~ ~ ~ ~ ~ ~]])
+    (ok (rap 3 '{"edit":{"iid":"' (crip (zing (reap 8 "a"))) '","edit":{}}}' ~) [%edit (crip (zing (reap 8 "a"))) *edit:sur ~])
+    (ok (rap 3 '{"edit":{"iid":"' (crip (zing (reap 32 "a"))) '","edit":{}}}' ~) [%edit (crip (zing (reap 32 "a"))) *edit:sur ~])
   ==
 ++  test-bad-ships
   %-  bad
@@ -502,5 +502,135 @@
     %+  expect-eq
       !>(`json`(de '{"room-over":{"host":"~fed","id":"aaaaaaaaaaaaaaaa"}}'))
       !>(`json`(wire (update:enjs:kinora-json [%room-over ~fed rd])))
+  ==
+::
+::  folders, groups, tags and the newer fields of an edit
+::
+++  f1  'aaaaaaaaaaa1'
+++  f2  'bbbbbbbbbbb2'
+++  g-t
+  '{"name":"Kids","pids":["kid"],"ships":["~pel"],"libs":["~fed:movies"],"folders":["aaaaaaaaaaa1"],"age":10,"unrated":false,"block":["gore"]}'
+++  g
+  ^-  group:sur
+  ['Kids' (sy ~['kid']) (sy ~[~pel]) (sy ~[[~fed 'movies']]) (sy ~[f1]) `10 | (sy ~['gore'])]
+++  many-t
+  |=  [n=@ud t=@t]
+  ^-  @t
+  (rap 3 '[' t (snoc (reap (dec n) (rap 3 ',' t ~)) ']'))
+++  test-folder-actions
+  =/  r=ref:sur  [~fed 'k3m9x2ab']
+  =/  s=ref:sur  [~pel 'abcdefgh']
+  ;:  weld
+    (ok '{"tag":{"iids":["k3m9x2ab"],"add":["a","b"],"del":["c"]}}' [%tag ~['k3m9x2ab'] (sy ~['a' 'b']) (sy ~['c'])])
+    (ok '{"art":{"iid":"k3m9x2ab","kind":"poster","tag":"9f3c21aa"}}' [%art 'k3m9x2ab' %poster `'9f3c21aa'])
+    (ok '{"art":{"iid":"k3m9x2ab","kind":"backdrop","tag":null}}' [%art 'k3m9x2ab' %backdrop ~])
+    (ok '{"art":{"iid":"k3m9x2ab","kind":"thumb"}}' [%art 'k3m9x2ab' %thumb ~])
+    (ok '{"moved":{"from":"k3m9x2ab","to":"abcdefgh"}}' [%moved 'k3m9x2ab' 'abcdefgh'])
+    (ok '{"folder":{"fid":"aaaaaaaaaaa1","name":"Kids","parent":null}}' [%folder f1 'Kids' ~])
+    (ok '{"folder":{"fid":"aaaaaaaaaaa1","name":"Kids","parent":"bbbbbbbbbbb2"}}' [%folder f1 'Kids' `f2])
+    (ok '{"folder-items":{"fid":"aaaaaaaaaaa1","add":["~fed:k3m9x2ab"],"del":["~pel:abcdefgh"]}}' [%folder-items f1 ~[r] ~[s]])
+    (ok '{"drop-folder":{"fid":"aaaaaaaaaaa1"}}' [%drop-folder f1])
+    (ok (rap 3 '{"group":{"gid":"bbbbbbbbbbb2","group":' g-t '}}' ~) [%group f2 g])
+    (ok '{"drop-group":{"gid":"bbbbbbbbbbb2"}}' [%drop-group f2])
+  ==
+++  test-folder-actions-refused
+  =/  fol  |=(t=@t (rap 3 '{"folder":{"fid":' t ',"name":"K","parent":null}}' ~))
+  =/  grp  |=([a=@t b=@t] (rap 3 '{"group":{"gid":"bbbbbbbbbbb2","group":' (rep g-t a b) '}}' ~))
+  ;:  weld
+    (ok (fol '"aaaaaaaaaaa1"') [%folder f1 'K' ~])
+    %-  bad
+    :~  ::  an id has twelve of a-z0-9
+        (fol '"aaaaaaaaaaa"')  (fol '"aaaaaaaaaaaa1"')  (fol '"Aaaaaaaaaaa1"')
+        (fol '"aaaaaaaaaa-1"')  (fol '"aaaaaaaaaa/1"')  (fol '""')  (fol 'null')  (fol '1')
+        '{"folder":{"fid":"aaaaaaaaaaa1","parent":null}}'
+        '{"folder":{"fid":"aaaaaaaaaaa1","name":1,"parent":null}}'
+        '{"folder":{"fid":"aaaaaaaaaaa1","name":"K","parent":"x"}}'
+        '{"drop-folder":{"fid":"x"}}'
+        '{"drop-group":{"gid":"x"}}'
+        '{"folder-items":{"fid":"x","add":[],"del":[]}}'
+        '{"folder-items":{"fid":"aaaaaaaaaaa1","add":[]}}'
+        '{"folder-items":{"fid":"aaaaaaaaaaa1","add":["k3m9x2ab"],"del":[]}}'
+        '{"tag":{"iids":["../../etc"],"add":[],"del":[]}}'
+        '{"tag":{"iids":["k3m9x2ab"],"add":[1],"del":[]}}'
+        '{"tag":{"iids":["k3m9x2ab"],"add":[]}}'
+        ::  a kind that is not there, and a tag that is a path
+        '{"art":{"iid":"k3m9x2ab","kind":"logo","tag":"9f3c21aa"}}'
+        '{"art":{"iid":"k3m9x2ab","kind":"poster","tag":"../x"}}'
+        '{"art":{"iid":"k3m9x2ab","kind":"poster","tag":"9F3C"}}'
+        '{"art":{"iid":"k3m9x2ab","kind":"poster","tag":""}}'
+        '{"moved":{"from":"k3m9x2ab"}}'
+        '{"moved":{"from":"k3m9x2ab","to":"../../etc"}}'
+        (grp '"~pel"' '"~pell"')
+        (grp '"~pel"' '"pel"')
+        (grp '"aaaaaaaaaaa1"' '"aaaa"')
+        (grp '"~fed:movies"' '"movies"')
+        (grp '10' '-1')
+        (grp '"unrated":false,' '')
+        (grp '"block":["gore"]' '"allow":["gore"]')
+        '{"group":{"gid":"x","group":{}}}'
+    ==
+  ==
+::  no poke carries more than 200 titles
+::
+++  test-at-most-200-titles
+  =/  tag  |=(n=@ud (rap 3 '{"tag":{"iids":' (many-t n '"k3m9x2ab"') ',"add":["a"],"del":[]}}' ~))
+  =/  add  |=(n=@ud (rap 3 '{"folder-items":{"fid":"aaaaaaaaaaa1","del":[],"add":' (many-t n '"~fed:k3m9x2ab"') '}}' ~))
+  =/  del  |=(n=@ud (rap 3 '{"folder-items":{"fid":"aaaaaaaaaaa1","add":[],"del":' (many-t n '"~fed:k3m9x2ab"') '}}' ~))
+  ;:  weld
+    (ok (tag 200) [%tag (reap 200 'k3m9x2ab') (sy ~['a']) ~])
+    (ok (add 200) [%folder-items f1 (reap 200 [~fed 'k3m9x2ab']) ~])
+    (ok (del 200) [%folder-items f1 ~ (reap 200 [~fed 'k3m9x2ab'])])
+    (bad ~[(tag 201) (add 201) (del 201)])
+  ==
+::  an older client that saves limits can only take grants away
+::
+++  test-limits-without-folders
+  =/  none=limits:sur  lim
+  =.  none  none(folders ~)
+  =/  d  |=(t=@t (limits:dejs:kinora-json (de t)))
+  ;:  weld
+    (expect-eq !>(none) !>((d (rep lim-t ',"folders":["aaaaaaaaaaa1"]' ''))))
+    (expect-eq !>(none) !>((d (rep lim-t '["aaaaaaaaaaa1"]' 'null'))))
+    (expect-fail |.((d (rep lim-t '"aaaaaaaaaaa1"' '"aaaa"'))))
+    (expect-fail |.((d (rep lim-t '["aaaaaaaaaaa1"]' '"aaaaaaaaaaa1"'))))
+  ==
+++  full-edit
+  ^-  edit:sur
+  :*  `'T'  `'t'  `1.999  ~  `(sy ~['x'])  `'s'  `~['g']  `~['c']
+      `~[['Ann' 'Mara' 'actor']]  `'S'  `'L'  `'2001-02-03'
+      (sy ~[%rating])  (sy ~['scary'])  (my ~[['poster' '9f3c21aa']])
+  ==
+++  full-edit-t
+  '{"title":"T","sort":"t","year":1999,"rating":null,"labels":["x"],"summary":"s","genres":["g"],"collections":["c"],"people":[{"name":"Ann","role":"Mara","job":"actor"}],"studio":"S","tagline":"L","aired":"2001-02-03","clear":["rating"],"tags":["scary"],"art":{"poster":"9f3c21aa"}}'
+++  test-edit-json
+  =/  e=edit:sur  full-edit
+  =/  poke  |=(t=@t (rap 3 '{"edit":{"iid":"k3m9x2ab","edit":' t '}}' ~))
+  ;:  weld
+    (expect-eq !>(`json`(de full-edit-t)) !>(`json`(wire (edit:enjs:kinora-json e))))
+    ::  tags and pictures have pokes of their own and are not read here
+    %+  ok  (poke full-edit-t)
+    :+  %edit  'k3m9x2ab'
+    :-  e(tags ~, art ~)
+    (sy ~['title' 'sort' 'year' 'rating' 'labels' 'summary' 'genres' 'collections' 'people' 'studio' 'tagline' 'aired' 'clear' 'tags' 'art'])
+    (ok (poke '{"clear":[]}') [%edit 'k3m9x2ab' *edit:sur (sy ~['clear'])])
+    (ok (poke '{"clear":["year","rating"]}') [%edit 'k3m9x2ab' =/(n=edit:sur *edit:sur n(clear (sy ~[%year %rating]))) (sy ~['clear'])])
+    (ok (poke '{}') [%edit 'k3m9x2ab' *edit:sur ~])
+    %-  bad
+    :~  (poke '{"clear":["title"]}')
+        (poke '{"clear":"year"}')
+        (poke '{"people":[{"name":"Ann"}]}')
+        (poke '{"studio":1}')
+        (poke '{"aired":"soon"}')
+    ==
+  ==
+++  test-folder-encoders
+  =/  j  |=([t=@t v=json] (expect-eq !>(`json`(de t)) !>(`json`(wire v))))
+  ;:  weld
+    (j g-t (group:enjs:kinora-json g))
+    (j '{"name":"Kids","parent":null,"items":["~fed:k3m9x2ab"]}' (folder:enjs:kinora-json ['Kids' ~ (sy ~[[~fed 'k3m9x2ab']])]))
+    (j '{"name":"Kids","parent":"bbbbbbbbbbb2","items":[]}' (folder:enjs:kinora-json ['Kids' `f2 ~]))
+    (j '{"fid":"aaaaaaaaaaa1","name":"Kids","parent":null,"refs":["~fed:k3m9x2ab"]}' (folder-row:enjs:kinora-json [f1 'Kids' ~ ~[[~fed 'k3m9x2ab']]]))
+    (j '{"fid":"aaaaaaaaaaa1","name":"Kids","parent":"bbbbbbbbbbb2","refs":[]}' (folder-row:enjs:kinora-json [f1 'Kids' `f2 ~]))
+    (j '{"access":{"rev":7}}' (update:enjs:kinora-json [%access 7]))
   ==
 --
