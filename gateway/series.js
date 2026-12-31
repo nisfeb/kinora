@@ -12,8 +12,18 @@ const same = (a, b) => a.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '') === 
 // parseName would give for an episode. sent(e, f): the key that the agent was sent this episode for, or just whether it was.
 // The file names the show, since a folder above may hold films too ("Complete Collection").
 export function episodesIn(files, sent) {
+  const g = episodeSteps(files, sent);
+  for (;;) {
+    const { done, value } = g.next();
+    if (done) return value;
+  }
+}
+
+// The same in small steps, for a caller that lets other work go between them.
+export function* episodeSteps(files, sent) {
   const out = new Map(), sets = new Map();
   for (const f of files) {
+    yield;
     const dirs = f.path.slice(f.root.length + 1).split(sep), base = dirs.pop();
     if (!SXE.test(base)) continue;
     const p = parseName(base, 'show');
@@ -35,15 +45,20 @@ export function episodesIn(files, sent) {
   // One that was sent as an episode stays one, or it would lose its id when the others are away for a while.
   // ponytail: two such files with numbers of their own still make a show, as a series may have a film of its name.
   const lone = new Set([...sets.values()].filter((set) => new Set(set.map((e) => `${e.season} ${e.eps}`)).size === 1).flat());
+  yield;
   for (const [f, e] of out) if (lone.has(e) && !sent(e, f) && files.some((o) => o.dir === f.dir && !SXE.test(o.path.slice(o.dir.length)) && same(o.p.title, e.show))) out.delete(f);
-  oneName(out, [...sets.values()], sent);
+  yield* oneName(out, [...sets.values()], sent);
   return out;
 }
 
 // "Lodgers S01E01" and "The Lodgers (2008) S01E01" are of "Lodgers (2008)", as copies of a film are one item (sameFilms).
 // Two shows that the agent has already stay two, since the limits of one would go.
-function oneName(out, sets, sent) {
-  const info = new Map([...out].map(([f, e]) => [e, { ms: f.ms, key: String(sent(e, f)) }])), names = new Map();
+function* oneName(out, sets, sent) {
+  const info = new Map(), names = new Map();
+  for (const [f, e] of out) {
+    yield;
+    info.set(e, { ms: f.ms, key: String(sent(e, f)) });
+  }
   for (const set of sets.map((x) => x.filter((e) => info.has(e))).filter((x) => x.length)) {
     const k = looseTitle(set[0].show);
     (names.get(k) ?? names.set(k, []).get(k)).push({ set, show: set[0].show, year: set[0].year, as: set.map((e) => info.get(e).key).filter((x) => x.startsWith('e|')).map((x) => x.split('|', 3).join('|')) });

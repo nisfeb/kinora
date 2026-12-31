@@ -2304,6 +2304,118 @@ for (const later of [false, true]) test(`a library that is removed while the fol
   assert.deepEqual(s.db.prepare("SELECT key FROM settings WHERE key LIKE '%.l'").all(), []);
 });
 
+// Runs a scan again and again, and does something at another one of its rests each time. Before it an episode got
+// another number, so it is a new item, one came and one went. Gives false when the scan has no rest left.
+const atRest = async (t, kind, k, act, over = {}) => {
+  const s = setup(t);
+  s.db.prepare('UPDATE libraries SET kind = ?').run(kind);
+  s.name = ['Lodgers (2008) - S01E01.mkv', 'Lodgers (2008) - S01E07.mkv'].map((x) => `Lodgers (2008)/Season 1/${x}`);
+  for (const f of [s.name[0], 'Lodgers (2008)/Season 1/Lodgers (2008) - S01E02.mkv', 'Paper Moon (1999)/Season 1/Paper Moon (1999) - S01E01.mkv']) s.put(f);
+  await twice(s);
+  s.id = at(s, s.name[0])[0];
+  s.move(...s.name);
+  s.remove('Paper Moon (1999)/Season 1/Paper Moon (1999) - S01E01.mkv');
+  s.put('Harbor Lights (2001)/Season 1/Harbor Lights (2001) - S01E01.mkv');
+  let n = 0;
+  const sc = s.scanner({ soon: 60_000, slice: 0, pause: async () => { if (n++ === k) await act(s, sc); }, ...over });
+  await sc.scan('l');
+  await act.after?.(s, sc);
+  await sc.stop();
+  return n > k && s;
+};
+// all that the ship and the database have, but for the times, and for the hashes of a path in a temporary folder
+const all = (s) => JSON.stringify([[...s.raw].sort(), ['pushed', 'art', 'file_items', "settings WHERE key NOT LIKE 'gone.%'"].map((q) => s.db.prepare(`SELECT * FROM ${q} ORDER BY 1, 2`).all().map((r) => (r.value ? { ...r, value: JSON.parse(r.value) } : r)))],
+  (k, v) => (['tag', 'added', 'at'].includes(k) ? undefined : k === 'hash' ? !!v : k === 'path' ? v.split('/').at(-1) : k === 'art' ? Object.keys(v) : v));
+
+for (const kind of ['movie', 'show']) {
+  test(`a limit that the owner sets at any rest of a scan of a ${kind} library holds for the renamed file`, async (t) => {
+    let k = 0;
+    const act = (w) => { if ((w.there = w.items.has(w.id))) w.edit(w.id, { rating: 'R', labels: ['gore'] }); };
+    for (let s; (s = await atRest(t, kind, k, act)) && s.there; k++) { // later rests are after the send, when the old item is gone
+      assert.notEqual(at(s, s.name[1])[0], s.id);
+      assert.deepEqual(hides(s, s.name[1]), ['R', 'gore'], `rest ${k}`);
+    }
+    assert.ok(k > 20, `${k} rests`);
+  });
+
+  test(`a stop at any rest of a scan of a ${kind} library writes no more, and the next scan does all of it`, async (t) => {
+    const whole = all(await atRest(t, kind, 0, async () => {}));
+    let k = 0;
+    for (let s; (s = await atRest(t, kind, k, (w, sc) => { sc.stop(); w.at = all(w); }, {}));) {
+      assert.ok(all(s) === s.at, `rest ${k}`);
+      await s.scan();
+      assert.ok(all(s) === whole, `rest ${k}`);
+      k++;
+    }
+    assert.ok(k > 20, `${k} rests`);
+  });
+
+  test(`a scan that is asked for, or news of the ship, at any rest of a scan of a ${kind} library changes nothing`, async (t) => {
+    let k = 0, more;
+    const act = (w, sc) => { more = sc.scan('l'); sc.recheck(); };
+    act.after = () => more;
+    const none = () => {};
+    none.after = (w, sc) => sc.scan('l');
+    const whole = all(await atRest(t, kind, 0, none));
+    for (let s; (s = await atRest(t, kind, k, act)); k++) assert.ok(all(s) === whole, `rest ${k}`);
+  });
+
+  test(`a ${kind} library that is removed at any rest of its scan gets no row again`, async (t) => {
+    let k = 0;
+    const tables = ['art', 'file_items', 'files', 'pushed', 'added', 'paths', 'libraries'];
+    for (let s; (s = await atRest(t, kind, k, (w) => {
+      for (const q of tables) w.db.prepare(`DELETE FROM ${q}`).run();
+      w.db.prepare("DELETE FROM settings WHERE key LIKE '%.l%'").run();
+      w.sentBefore = w.pushes.length;
+    })); k++) {
+      for (const q of [...tables, 'settings']) assert.deepEqual(s.db.prepare(`SELECT * FROM ${q}`).all(), [], `rest ${k}, ${q}`);
+      assert.equal(s.pushes.length, s.sentBefore, `rest ${k}`);
+    }
+  });
+}
+
+// The library goes as the admin route removes it, at a rest in the loop that writes down what moved.
+for (const kind of ['movie', 'show']) test(`a ${kind} library that is removed while its moves are written down leaves no row of them`, async (t) => {
+  const s = setup(t);
+  s.db.prepare('UPDATE libraries SET kind = ?').run(kind);
+  const name = (n, x = '') => `Lodgers${x} (2008)/Season 1/Lodgers${x} (2008) - S01E0${n}.mkv`;
+  for (const n of [1, 2, 3]) s.put(name(n));
+  await twice(s);
+  for (const n of [1, 2, 3]) s.move(name(n), name(n, ' Two'));
+  const rows = () => s.db.prepare("SELECT key FROM settings WHERE key LIKE 'moved.l.%'").all().length;
+  let found = 0, later = 0;
+  const sc = s.scanner({ soon: 60_000, slice: 0, pause: async () => {
+    if (found) return void later++;
+    if (!(found = rows())) return;
+    for (const q of ['art WHERE iid IN (SELECT iid FROM pushed)', 'file_items', 'files', 'pushed', 'added', "settings WHERE key LIKE '%.l' OR key LIKE 'moved.l.%'", 'paths', 'libraries']) s.db.prepare(`DELETE FROM ${q}`).run();
+  } });
+  await sc.scan('l');
+  await sc.stop();
+  assert.equal(found, 1); // in the loop: one of three was written
+  assert.equal(later, 0); // it ends there
+  assert.deepEqual(s.db.prepare("SELECT key FROM settings WHERE key LIKE '%.l%'").all(), []);
+});
+
+test('a scan of many episodes does not hold the gateway for long at a time', async (t) => {
+  const s = setup(t);
+  for (let i = 0; i < 2000; i++) s.put(`Show ${i % 40} (2001)/Season 1/Show ${i % 40} S01E${String(Math.floor(i / 40) + 1).padStart(2, '0')}.avi`);
+  // the longest time that nothing else ran, as a page or a part of a video that waits
+  let last = performance.now(), longest = 0, on = true;
+  const from = last;
+  (function tick() {
+    const at = performance.now();
+    longest = Math.max(longest, at - last);
+    last = at;
+    if (on) setImmediate(tick);
+  })();
+  await s.scan();
+  await new Promise(setImmediate);
+  on = false;
+  assert.equal(s.of('episode').length, 2000);
+  // A part of the same run, so a slow machine does not matter. It was 0.8 before there were rests, and is 0.15 with them.
+  assert.ok(longest < (last - from) / 2, `${Math.round(longest)} of ${Math.round(last - from)} ms`);
+});
+
 test('a limit that a copy left behind is let go of for good, and a scan brings back nothing', async (t) => {
   const { s, main, second } = await other(t), [a, b] = [main, second].map((f) => at(s, f)[0]), harbor = at(s, 'Harbor Lights (2001).mkv')[0];
   s.edit(b, { labels: ['adult'] });
