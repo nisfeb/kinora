@@ -16,10 +16,10 @@
   --pad: clamp(1rem, 4vw, 3.5rem);
   --cw: clamp(8.4rem, 13vw, 12.5rem);
   --r: .5rem; --rb: .4rem; /* corners: panels and art, then buttons */
-  --dock: 0px; --bar: 0px; /* the phone's tab bar and the music bar, which sit at the foot of the page */
+  --dock: 0px; --bar: 0px; --inv: 0px; /* the phone's tab bar and the music bar, which sit at the foot of the page */
   color-scheme: dark;
 }
-html { font-size: 16px; background: var(--bg); scroll-padding-bottom: calc(var(--bar) + var(--dock) + 1rem); }
+html { font-size: 16px; background: var(--bg); scroll-padding-bottom: calc(var(--bar) + var(--dock) + var(--inv) + 1rem); }
 :root[data-bar] { --bar: 4.8rem; }
 html[data-tv] { font-size: clamp(20px, 1.25vw, 40px); --cw: clamp(10rem, 12vw, 16rem); }
 * { box-sizing: border-box; }
@@ -85,13 +85,13 @@ html[data-tv] .skip { display: none; }
   .top nav a:first-child { box-shadow: -1rem 0 .7rem .3rem #10111a; } .top nav a:last-child { box-shadow: 1rem 0 .7rem .3rem #10111a; }
   .top nav a:first-child[aria-current], .top nav a:last-child[aria-current] { background: linear-gradient(rgba(255, 255, 255, .1), rgba(255, 255, 255, .1)) #10111a; }
   .top nav a:first-child { left: 0; } .top nav a:last-child { right: 0; }
-  main { padding-bottom: calc(5rem + var(--bar)); }
+  main { padding-bottom: calc(5rem + var(--bar) + var(--inv)); }
   .btn.small { min-height: 2.75rem; }
   a.plain { display: inline-block; padding: .75rem .2rem; margin: -.75rem 0; }
   :root { --dock: calc(3.8rem + env(safe-area-inset-bottom)); }
   :root[data-bar] { --bar: 5.6rem; }
 }
-main { min-height: 70vh; padding-bottom: calc(3rem + var(--bar)); }
+main { min-height: 70vh; padding-bottom: calc(3rem + var(--bar) + var(--inv)); }
 .page { padding: 1rem var(--pad) 2rem; }
 .head { display: flex; align-items: baseline; gap: 1rem; margin-bottom: 1rem; }
 
@@ -396,6 +396,15 @@ html[data-tv] .mvol { display: none; }
 .invite .btn { min-height: 2.25rem; }
 html[data-tv] .invite .btn { order: -1; } /* the buttons at the left edge, where the arrows from the hero and the header find them */
 .invites .more { padding-left: .8rem; }
+/* room for them after the last row. The text may take three lines on a phone */
+:root:has(.invite) { --inv: 4rem; }
+:root:has(.invite:nth-child(2)) { --inv: 8rem; }
+:root:has(.invite:nth-child(3)) { --inv: 13.5rem; }
+@media (max-width: 700px) {
+  :root:has(.invite) { --inv: 6rem; }
+  :root:has(.invite:nth-child(2)) { --inv: 12rem; }
+  :root:has(.invite:nth-child(3)) { --inv: 19.5rem; }
+}
 .pick { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
 .room { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .7rem; margin-left: auto; justify-content: flex-end; min-width: 0; }
 .room .with { display: inline-flex; align-items: center; gap: .4rem; min-width: 0; overflow-wrap: anywhere; }

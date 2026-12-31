@@ -670,6 +670,7 @@ test('[U19] a late invitation moves nothing on the page', async ({ page, mock })
   await page.goto('/#/')
   await expect(page.locator('.hero h1')).toBeVisible()
   const top = () => page.evaluate(() => [document.querySelector('main')!.getBoundingClientRect().top, document.querySelector('.hero')!.getBoundingClientRect().top])
+  await expect.poll(() => page.evaluate(() => document.querySelector('main')!.getAnimations({ subtree: true }).filter(a => a.effect!.getComputedTiming().iterations === 1 && a.playState === 'running').length)).toBe(0) // the page rises when it opens
   const before = await top()
   await page.request.post(mock.url + '/mock/room', { data: { host: '~pel', ref: '~fed:salt' } })
   await expect(page.getByRole('region', { name: 'Invitations to watch together' })).toBeVisible()
@@ -891,4 +892,18 @@ test('a browser that blocks its storage still shows the app', async ({ page }) =
   await page.getByRole('button', { name: 'Profile' }).click()
   await page.getByRole('menuitem', { name: /TV layout/ }).click()
   await expect(page.locator('html')).toHaveAttribute('data-tv', '')
+})
+
+test('invitations do not cover the last row of a page', async ({ page, mock }) => {
+  await owner(page)
+  for (const host of ['~fed', '~pel', '~bus']) await page.request.post(mock.url + '/mock/room', { data: { host, ref: '~fed:lantern', open: true } })
+  await page.goto('/#/watchlist') // any page
+  await page.goto('/#/all')
+  await expect(page.locator('.invite')).toHaveCount(3)
+  await expect(page.locator('.grid .card').first()).toBeVisible()
+  await expect(async () => {
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
+    const last = (await page.locator('.grid .card').last().boundingBox())!, top = (await page.locator('.invites').boundingBox())!.y
+    expect(last.y + last.height).toBeLessThanOrEqual(top)
+  }).toPass({ timeout: 8000 })
 })
