@@ -70,6 +70,10 @@ function ider(lid, known) {
 }
 const under = (p, dirs) => dirs.some((d) => p === d || p.startsWith(d + sep));
 
+// An NFO that could not be read holds the file of its own name, and every file below it when it
+// speaks for the folder.
+const nfoHolds = (n, p) => (['movie', 'tvshow', 'album', 'artist'].includes(fold(basename(n, '.nfo'))) ? under(p, [dirname(n)]) : dirname(p) === dirname(n) && fold(basename(p, extname(p))) === fold(basename(n, '.nfo')));
+
 // readdir gives U+FFFD for a byte that is not UTF-8, and the file cannot be reached by that name again
 const utf8 = (n) => (n.includes('\uFFFD') ? ', the name is not valid UTF-8, skipped' : '');
 
@@ -444,9 +448,17 @@ export class Scanner extends EventEmitter {
     // 1. Look at the disk. Anything odd stops the scan before it can delete.
     const files = [];
     const dirs = new Map();
-    dirs.nfo = (p) => {
+    dirs.bad = []; // NFO files that could not be read: what they say stays as it was
+    dirs.nfo = async (p) => {
       const root = roots.find((r) => p.startsWith(r + sep));
-      return this.#io(root, () => readNfo(p, (why) => this.#err(`${p.slice(root.length + 1)}: ${why}`)));
+      try {
+        return await this.#io(root, () => readNfo(p, (why) => this.#err(`${p.slice(root.length + 1)}: ${why}`)));
+      } catch (e) {
+        if (e.hung || sig.aborted) throw e;
+        this.#err(`${p.slice(root.length + 1)}: ${short(e)}`);
+        dirs.bad.push(p);
+        return null;
+      }
     };
     const failed = [];
     for (const root of roots) {
@@ -582,10 +594,10 @@ export class Scanner extends EventEmitter {
     // What lies in a folder that could not be read stays as it was, and so do its season and
     // show: made now, it would have no NFO, so no rating.
     const kept = new Set();
-    if (failed.length) {
+    if (failed.length || dirs.bad.length) {
       const up = new Map(items.map((i) => [i.id, i.parent]));
       const paths = new Map(rows.map((r) => [r.id, r.path]));
-      for (const [file, iid] of links) if (under(paths.get(file), failed)) for (let i = iid; i && !kept.has(i); i = up.get(i)) kept.add(i);
+      for (const [file, iid] of links) if (under(paths.get(file), failed) || dirs.bad.some((n) => nfoHolds(n, paths.get(file)))) for (let i = iid; i && !kept.has(i); i = up.get(i)) kept.add(i);
     }
     this.#tx(() => {
       const da = db.prepare('DELETE FROM art WHERE iid = ?');

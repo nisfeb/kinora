@@ -1244,4 +1244,20 @@ test('a show in several folders has the strictest rating and the labels of them 
   assert.equal(shows.length, 1);
   assert.equal(ageOf(shows[0].rating), ageOf('TV-MA'));
   assert.deepEqual(shows[0].labels.sort(), ['a', 'b']);
+
+test('F37 one unreadable nfo does not stop the others', { skip: process.getuid?.() === 0 }, async (t) => {
+  const s = setup();
+  const nfo = join(s.root, 'Bad (2001).nfo');
+  t.after(() => { chmodSync(nfo, 0o644); s.done(); });
+  s.put('Good (2000).mkv');
+  s.put('Bad (2001).mkv');
+  s.put('Bad (2001).nfo', '<movie><title>Bad</title><mpaa>R</mpaa></movie>');
+  chmodSync(nfo, 0);
+  const st = await s.scanner.scan('l');
+  assert.ok(s.byTitle('Good'), 'the film beside it is shown');
+  assert.ok(!s.byTitle('Bad'), 'the film with the unreadable nfo waits');
+  assert.ok(st.errors.some((e) => e.includes('Bad (2001).nfo')), JSON.stringify(st.errors));
+  chmodSync(nfo, 0o644);
+  await s.scanner.scan('l');
+  assert.equal(s.byTitle('Bad').rating, 'R');
 });
