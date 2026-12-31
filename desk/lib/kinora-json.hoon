@@ -480,6 +480,26 @@
     %-  malt
     %+  turn  ~(tap by (obj j))
     |=([k=@t v=json] [(name s+k) (name v)])
+  ::  clear: a list of the fields that are cleared, or {"year":true,"rating":false}
+  ::  to say it for the named fields only
+  ++  clears
+    |=  j=json
+    ^-  (set ?(%year %rating))
+    ?.  ?=([%o *] j)  ((to-set |=(c=json ;;(?(%year %rating) (txt c)))) j)
+    ?>  (levy ~(tap in ~(key by p.j)) |=(k=@t |(=(k 'year') =(k 'rating'))))
+    %-  silt
+    %+  murn  `(list ?(%year %rating))`~[%year %rating]
+    |=  f=?(%year %rating)
+    =/  v  (~(get by p.j) f)
+    ?:(&(?=(^ v) (flag u.v)) `f ~)
+  ::  the keys of an edit. A clear that is an object is named for each field.
+  ++  edit-keys
+    |=  m=(map @t json)
+    ^-  (set @t)
+    =/  c  (~(get by m) 'clear')
+    ?.  ?=([~ %o *] c)  ~(key by m)
+    %-  ~(uni in (~(del in ~(key by m)) 'clear'))
+    (silt (turn ~(tap in ~(key by p.u.c)) |=(f=@t (rap 3 'clear-' f ~))))
   ++  edit
     |=  j=json
     ^-  edit:sur
@@ -496,7 +516,7 @@
         (opt m 'studio' txt)
         (opt m 'tagline' txt)
         (opt m 'aired' aired)
-        (fall (opt m 'clear' (to-set |=(c=json ;;(?(%year %rating) (txt c))))) ~)
+        (fall (opt m 'clear' clears) ~)
         ::  tags and art have pokes of their own
         ~
         ~
@@ -576,7 +596,7 @@
       [%items ((list-of max-set item) (req m 'set')) ((list-of max-set iid) (req m 'del'))]
     ::
         %edit
-      [%edit (iid (req m 'iid')) (edit (req m 'edit')) ~(key by (obj (req m 'edit')))]
+      [%edit (iid (req m 'iid')) (edit (req m 'edit')) (edit-keys (obj (req m 'edit')))]
     ::
         %tag
       :*  %tag  ((list-of max-set iid) (req m 'iids'))

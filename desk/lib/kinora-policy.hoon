@@ -218,6 +218,9 @@
 ::  keep both changes, and an older page, which does not know the newer
 ::  fields, does not bring a cleared rating back. A cleared field holds no
 ::  value. Tags and art have pokes of their own and always stay.
+::  clear is a whole list for the key 'clear', and per field for the keys
+::  'clear-year' and 'clear-rating', so a page that names only one of them
+::  does not bring back what another page cleared in the other.
 ::
 ++  amend
   |=  [old=edit new=edit keys=(set @t)]
@@ -237,15 +240,23 @@
               ==
       ==
     ~
-  =/  clear  ?:((has 'clear') clear.new clear.old)
-  =?  clear  ?=(^ year.new)    (~(del in clear) %year)
-  =?  clear  ?=(^ rating.new)  (~(del in clear) %rating)
+  =/  named  |=(f=@t |((has 'clear') (has (rap 3 'clear-' f ~))))
+  =/  cl
+    |=  f=?(%year %rating)
+    ?:((named f) (~(has in clear.new) f) (~(has in clear.old) f))
+  ::  a new value takes back that it was cleared
+  =/  yc  &(?=(~ year.new) (cl %year))
+  =/  rc  &(?=(~ rating.new) (cl %rating))
+  =/  clear=(set ?(%year %rating))
+    %-  silt
+    ^-  (list ?(%year %rating))
+    (weld ?:(yc ~[%year] ~) ?:(rc ~[%rating] ~))
   %-  some
   %=  old
     title        ?:((has 'title') title.new title.old)
     sort         ?:((has 'sort') sort.new sort.old)
-    year         ?:((~(has in clear) %year) ~ ?:((has 'year') year.new year.old))
-    rating       ?:((~(has in clear) %rating) ~ ?:((has 'rating') rating.new rating.old))
+    year         ?:(yc ~ ?:((has 'year') year.new year.old))
+    rating       ?:(rc ~ ?:((has 'rating') rating.new rating.old))
     labels       ?:((has 'labels') labels.new labels.old)
     summary      ?:((has 'summary') summary.new summary.old)
     genres       ?:((has 'genres') genres.new genres.old)
