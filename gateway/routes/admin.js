@@ -315,6 +315,8 @@ export function admin(ctx) {
     const ship = shipOf(params.ship);
     const b = obj(body);
     const shares = await scry('/shares');
+    // A form for a new share was opened from a list that may be old. If the share has been made since, saving would replace its limits unseen.
+    if (b.create === true && own(shares, ship)) throw fail(409, 'exists', 'You already share with this ship. Edit that share instead.');
     const action = shareOf(ship, b, own(shares, ship) ? shares[ship] : undefined, self());
     await poke(ctx, { share: action });
     return { ok: true };

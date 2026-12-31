@@ -504,3 +504,24 @@ test('a confirm that is pressed twice while the ship is asked again saves once',
   expect(saves).toBe(1)
   expect((await groups(page))[0].pids).toEqual(['nora'])
 })
+
+test('a new share for a ship that was shared with meanwhile is refused and the existing one is offered', async ({ page }) => {
+  let stale = true // the page never hears of the new share, until the owner takes the way out
+  await page.route('**/api/admin/shares', r => stale && r.request().method() === 'GET' ? r.fulfill({ json: [] }) : r.fallback())
+  await page.goto('/#/owner/sharing')
+  await page.getByRole('button', { name: 'Share with a ship' }).click()
+  const dlg = page.getByRole('dialog')
+  await dlg.getByLabel('Ship name').fill('~dun')
+  await dlg.getByRole('switch', { name: 'Private' }).click()
+  // the share is made elsewhere, after the page read its list
+  const lim = { libs: ['~fed:movies'], items: [], folders: [], age: 10 }
+  await page.request.put('/api/admin/shares/~dun', { headers: H, data: { limits: lim, comet: false } })
+  await dlg.getByRole('button', { name: 'Save share' }).click()
+  await expect(dlg.getByRole('alert').first()).toContainText('You already share with this ship')
+  const kept = async () => (await (await page.request.get('/api/admin/shares')).json()).find((s: any) => s.ship === '~dun').limits
+  expect((await kept()).age).toBe(10)
+  expect((await kept()).folders).toEqual([])
+  stale = false
+  await dlg.getByRole('button', { name: 'Edit that share' }).click()
+  await expect(page.getByRole('dialog', { name: 'Edit share with ~dun' })).toBeVisible()
+})

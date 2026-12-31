@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { Card, forget, SHIP as ALONE, useApi } from '../api'
+import { ApiError, Card, forget, SHIP as ALONE, useApi } from '../api'
 import { useRestore } from '../focus'
 import { Art } from '../ui'
 import { adm, Busy, Confirm, Empty, enc, Err, Fail, Field, Head, Lib, Modal, Switch, useAct, when, fresh } from './common'
@@ -28,12 +28,13 @@ function Preview({ ship, onClose }: { ship: string; onClose: () => void }) {
   )
 }
 
-function ShareForm({ s, taken, ship, libs, note, done, onClose, onPreview }: { s: Share | null; taken: string[]; ship: string; libs: Lib[] | undefined; note: string; done: () => void; onClose: () => void; onPreview: (s: string) => void }) {
+function ShareForm({ s, taken, ship, libs, note, done, onClose, onPreview, onExisting }: { s: Share | null; taken: string[]; ship: string; libs: Lib[] | undefined; note: string; done: () => void; onClose: () => void; onPreview: (s: string) => void; onExisting: (ship: string) => void }) {
   const opens = useOpens()
   const [who, setWho] = useState(s?.ship ?? '')
   const [lim, setLim] = useState<Limits>(s?.limits ?? NO_LIMITS)
   const [comet, setComet] = useState(s?.comet ?? false)
   const { busy, run, err } = useAct()
+  const [exists, setExists] = useState(false) // the ship said a share with this ship was made since the list was read
   const name = who.trim()
   const has = !s && taken.includes(name) // saving would replace that share and its limits
   const refs = useLibRefs(ship, libs)
@@ -42,7 +43,14 @@ function ShareForm({ s, taken, ship, libs, note, done, onClose, onPreview }: { s
   const good = named && chosen
   const save = (e: Event) => {
     e.preventDefault()
-    const go = async () => { await adm('/shares/' + enc(name), 'PUT', { limits: lim, comet }); forget(); done() }
+    // A new share says so, and the gateway refuses it if the share exists by now. Without the gateway nothing can refuse, so the list is read again just before (ponytail: a small gap stays, named in docs/API.md).
+    const go = async () => {
+      try {
+        if (!s && ALONE && (await adm<Share[]>('/shares')).some(x => x.ship === name)) throw new ApiError(409, 'exists', 'You already share with this ship. Edit that share instead.')
+        await adm('/shares/' + enc(name), 'PUT', { limits: lim, comet, ...(!s && !ALONE && { create: true }) })
+      } catch (e) { if (e instanceof ApiError && e.code === 'exists') setExists(true); throw e }
+      forget(); done()
+    }
     // Without the gateway there is no agent to ask, and no folders to open.
     if (!s || ALONE) return void run(go, 'Share saved')
     run(() => opens.guard([{ share: { ship: s.ship, limits: lim, comet } }], async () => { await run(go, 'Share saved') }, 'Save anyway'))
@@ -61,6 +69,7 @@ function ShareForm({ s, taken, ship, libs, note, done, onClose, onPreview }: { s
         {!chosen && <p class="help">Choose at least one library or title.</p>}
         {chosen && <p class="help summary">This share: {describe(lim, Object.fromEntries(refs.map(l => [l.ref, l.name])))}.</p>}
         <Fail err={err} />
+        {(exists || has) && <button type="button" class="btn" onClick={() => onExisting(name)}>Edit that share</button>}
         <div class="row-btns">
           {s && !ALONE && <button type="button" class="btn" onClick={() => onPreview(s.ship)}>Preview what they see</button>}
           <button type="button" class="btn" onClick={onClose}>Cancel</button>
@@ -132,7 +141,7 @@ export function Sharing({ ship }: { ship: string }) {
           ))}
         </ul>
       </section>
-      {form && <ShareForm s={form === 'new' ? null : form} taken={(given.data ?? []).map(x => x.ship)} ship={ship} libs={libs} note={form && form !== 'new' ? groupNote(groups, 'ships', form.ship) : ''} onClose={() => setForm(null)} onPreview={setLook} done={() => { setForm(null); given.reload() }} />}
+      {form && <ShareForm key={form === 'new' ? 'new' : form.ship} onExisting={ship => { given.reload(); fresh('/shares', (x: Share) => x.ship === ship, null as unknown as Share).then(x => x && setForm(x)) }} s={form === 'new' ? null : form} taken={(given.data ?? []).map(x => x.ship)} ship={ship} libs={libs} note={form && form !== 'new' ? groupNote(groups, 'ships', form.ship) : ''} onClose={() => setForm(null)} onPreview={setLook} done={() => { setForm(null); given.reload() }} />}
       {look && <Preview ship={look} onClose={() => setLook(null)} />}
       {del && 'limits' in del && <Confirm title={'Revoke the share with ' + del.ship + '?'} yes="Revoke share" busy={busy} onNo={() => setDel(null)}
         text={'They lose access at once, and anything they are watching stops.' + ((groups ?? []).some(g => g.ships.includes(del.ship)) ? ' They leave their groups.' : '')}

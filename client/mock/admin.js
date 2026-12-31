@@ -349,6 +349,7 @@ export function makeAdmin(S) {
       if (s === ship) throw bad('You cannot share with yourself.')
       const b = obj(body)
       const old = shares.get(s)
+      if (b.create === true && old) throw err(409, 'exists', 'You already share with this ship. Edit that share instead.')
       shares.set(s, { limits: limits(b.limits, old?.limits ?? NOTHING), accepted: old?.accepted ?? false, comet: 'comet' in b ? flag(b.comet, 'comet') : old?.comet ?? false, since: old?.since ?? Date.now() })
       S.emit('shares')
       return { ok: true }

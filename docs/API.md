@@ -262,7 +262,7 @@ Changing quality, audio, version or a burned-in subtitle is a new `POST /api/pla
 | `GET\|POST /groups`, `PUT\|DELETE /groups/<gid>` | `GET` is `[{"gid", ..group}]`. `POST` and `PUT` take the fields of a group, and `PUT` keeps what it is not sent. A profile must exist and not be an owner, a ship must have a share, and folders and our libraries must exist, or the answer is 400 |
 | `GET /access` | Owner only. The folders and groups as the ship keeps them, `{"folders":{fid:{name,parent,items}},"groups":{gid:group}}`. A page that must read the whole state of both in one request uses it. The question of who gains is `POST /would`, and no page works that out itself |
 | `GET\|POST /profiles`, `PUT\|DELETE /profiles/<pid>` | body has `pin`: a string sets it, null clears it, absent leaves it |
-| `GET /shares`, `PUT\|DELETE /shares/<ship>`, `GET /shares/<ship>/preview` | shares that we give. The preview lists a season or an episode only when its show is not visible |
+| `GET /shares`, `PUT\|DELETE /shares/<ship>`, `GET /shares/<ship>/preview` | shares that we give. `PUT` with `create: true` is a new share, and it is 409 `exists` when a share with that ship is there already, so a form made from an old list cannot replace the limits of a share made since. Profiles, groups and folders get their ids from the route, so a create cannot replace one. Without the gateway the page reads the list again just before and a small gap stays. The preview lists a season or an episode only when its show is not visible |
 | `GET /friends`, `POST /friends/<ship>` `{"accept":bool}` | shares that we get |
 | `GET /devices`, `POST /pair` `{"code","name","profiles":[pid]}`, `DELETE /devices/<id>` | |
 | `GET /streams`, `DELETE /streams/<id>` | local and friends' streams |
