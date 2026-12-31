@@ -573,6 +573,14 @@
     %+  skim  ids
     |=(i=iid:sur &((~(has by had) i) !(~(has by vis) i)))
   ?:  &(?=(~ mine) ?=(~ gone))  ~
+  ::  a part cannot take back the name of a library, so when one has lost its
+  ::  last visible title the shelf goes whole
+  =/  lost
+    %+  skip  ~(tap in (~(dif in ~(key by (libs-of ~(val by had)))) ~(key by (libs-of mine))))
+    |=  l=lid:sur
+    %+  lien  ~(val by items)
+    |=(i=item:sur &(=(l lid.i) =(~ (judge:pol lim our.bowl iid.i (eff-of ~[iid.i]) now.bowl %play))))
+  ?^  lost  [(shelf-card who (fact-full who))]~
   [(shelf-card who [%0 %part (libs-of mine) mine gone])]~
 ::  the owner changed the edits of some titles
 ::

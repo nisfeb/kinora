@@ -30,28 +30,35 @@ kit = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(kit)
 
 
-def judge(lib, suite, text):
+def run(suite, texts, limit):
+    """The suite on a copy of the desk with these files changed: its exit code
+    and output, or None and '' when it takes longer than limit."""
     with tempfile.TemporaryDirectory() as d:
         shutil.copytree(f'{ROOT}/desk', f'{d}/desk')
         shutil.copy(f'{ROOT}/hoon-test.conf', d)
-        if text:
-            open(f'{d}/{lib}', 'w').write(text)
+        for path, text in texts.items():
+            open(f'{d}/{path}', 'w').write(text)
         env = {**os.environ, 'HOON_TEST_CONF': f'{d}/hoon-test.conf'}
         # own session, so a timeout kills the vere eval child too
         p = subprocess.Popen([sys.executable, f'{KIT}/offline-test.py', suite], cwd=d, env=env,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                              start_new_session=True)
         try:
-            out, _ = p.communicate(timeout=120)
+            out, _ = p.communicate(timeout=limit)
         except subprocess.TimeoutExpired:
             os.killpg(p.pid, signal.SIGKILL)
             p.communicate()
-            return 'killed'  # it loops
-        r = subprocess.CompletedProcess(p.args, p.returncode, out, '')
-        last = (r.stdout.strip().splitlines() or [''])[-1]
-        if ' passed, ' not in last:
-            return 'no-build'
-        return 'SURVIVED' if r.returncode == 0 else 'killed'
+            return None, ''
+        return p.returncode, out
+
+
+def judge(lib, suite, text):
+    rc, out = run(suite, {lib: text} if text else {}, 120)
+    if rc is None:
+        return 'killed'  # it loops
+    if ' passed, ' not in (out.strip().splitlines() or [''])[-1]:
+        return 'no-build'
+    return 'SURVIVED' if rc == 0 else 'killed'
 
 
 def main():

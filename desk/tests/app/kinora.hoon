@@ -425,6 +425,8 @@
     =/  f  !<(shelf-fact:sur q.cage.p.c)
     ?.(?=(%part +<.f) ~ `[set.f del.f])
   =/  w  base
+  ::  a second film that pel sees, so the library stays on the shelf
+  =^  l0  w  (told w [%items ~[(mk 'z1' `'PG')] ~])
   =^  l1  w  (told w [%items ~[(mk 'd1' `'R')] ~])
   =^  l2  w  (told w [%items ~[(mk 'd1' `'NC-17')] ~])
   =^  l3  w  (told w [%items ~ ~['d1']])
@@ -463,6 +465,13 @@
     ?.  ?=([%give %fact [[%shelf @ ~] ~] *] c)  ~
     `+<:!<(shelf-fact:sur q.cage.p.c)
   =/  w  base
+  ::  the only film that pel sees goes, and the library's name with it
+  =^  k0  w  (told w [%edit 'a1' to-r (sy ~['rating'])])
+  =/  w  base
+  =^  l  w  (go w fed t0 [%edit 'a1' to-r (sy ~['rating'])])
+  =/  gone  (~(got by shelves:(sav w pel)) fed)
+  =/  w  base
+  =^  l  w  (go w fed t0 [%items ~[(mk 'z1' `'PG')] ~])
   =^  k1  w  (told w [%edit 'a1' to-r (sy ~['rating'])])
   =^  k2  w  (told w [%edit 'a1' *edit:sur (sy ~['rating'])])
   =^  k3  w  (told w [%edit 'b1' to-r (sy ~['rating'])])
@@ -472,6 +481,8 @@
   =^  l  w2  (go w2 fed t0 [%library 'movies' ['Films' %movie]])
   =/  s  (~(got by shelves:(sav w2 pel)) fed)
   ;:  weld
+    (ok %last-one-is-a-whole-shelf =(~[%full] k0))
+    (ok %no-name-without-a-film =(~ libs.gone))
     (ok %hide-is-a-part =(~[%part] k1))
     (ok %show-is-a-part =(~[%part] k2))
     (ok %hidden-edit-is-quiet =(~ k3))

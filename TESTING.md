@@ -14,7 +14,7 @@ cd client && npm ci && npx tsc --noEmit && npm test     # the client, against a 
 
 `scripts/gateway-tests.sh` needs the test films from `fixtures/make.sh`, and refuses to run without them. `KINORA_NO_FIXTURES=1` runs it anyway, and then five tests are skipped.
 
-`scripts/offline-tests.sh desk/tests/app/kinora.hoon` runs one suite. `scripts/shape-check.sh` compares the saved states and the nouns that go to friends with those of a commit, by default the last one before state 6. Every mutant that `policy-mutants.py` prints is a rule that no test guards, so add the test.
+`scripts/offline-tests.sh desk/tests/app/kinora.hoon` runs one suite. `desk/tests/app/kinora-walk.hoon` changes a host at random and compares the shelf that a friend holds with a fresh one after every step. `scripts/shelf-walks.py 2000 5` runs it with 2000 seeds and at most five titles in a shelf, and 0 keeps the real limit. `scripts/shape-check.sh` compares the saved states and the nouns that go to friends with those of a commit, by default the last one before state 6. Every mutant that `policy-mutants.py` prints is a rule that no test guards, so add the test.
 
 Put `scripts/capped` before anything that starts ffmpeg, node or a browser. It limits the command to 4 GB, so a runaway test dies alone. `CAP=8G` raises that.
 
