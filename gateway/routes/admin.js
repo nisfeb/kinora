@@ -404,6 +404,7 @@ export function admin(ctx) {
   const putSettings = ({ body }) => {
     const b = obj(body);
     const set = {};
+    if ('cacheGiB' in b && typeof b.cacheGiB !== 'number') throw bad('cacheGiB is a number.');
     if ('cacheGiB' in b) set.cacheGiB = int(b.cacheGiB, 0, 1, 100000);
     if ('encoder' in b) {
       if (!ENCODERS.includes(b.encoder)) throw bad('Unknown encoder.');

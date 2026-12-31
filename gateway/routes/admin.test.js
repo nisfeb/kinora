@@ -340,7 +340,7 @@ test('settings have defaults, validate, and never show the key', async () => {
   await call(routes, 'PUT', '/api/admin/settings', { body: { tmdb: false } });
   assert.equal(scans(), 2, 'switching it off does');
   const n = ctx.db.prepare('SELECT count(*) AS n FROM settings').get().n;
-  for (const body of [null, { cacheGiB: 0 }, { cacheGiB: 'big' }, { cacheGiB: 1.5 }, { encoder: 'rm -rf' }, { tmdb: 'yes' }]) {
+  for (const body of [null, { cacheGiB: 0 }, { cacheGiB: 'big' }, { cacheGiB: 1.5 }, { cacheGiB: '' }, { cacheGiB: true }, { encoder: 'rm -rf' }, { tmdb: 'yes' }]) {
     assert.equal((await call(routes, 'PUT', '/api/admin/settings', { body })).status, 400, JSON.stringify(body));
   }
   assert.equal(ctx.db.prepare('SELECT count(*) AS n FROM settings').get().n, n);
