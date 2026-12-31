@@ -3,7 +3,7 @@
 // writes into a media folder. An upload is hostile until it has been re-encoded.
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TMDB_KEEP } from './art.js';
 
@@ -15,6 +15,8 @@ const PIXELS = 50_000_000;
 const BOX = { poster: [2000, 3000], backdrop: [3840, 2160], thumb: [3840, 2160] };
 const GRACE = 10 * 60_000; // a file this young may belong to a poke that has not come back yet
 const TMP_OLD = 3_600_000;
+const TRASH_KEEP = 30 * 86_400_000; // a picture that no edit names stays this long in custom/trash before it goes
+const AT_ONCE = 4; // bodies being received at one time
 const TMDB_REFRESH = 90 * 86_400_000;
 // A picture with clear parts is laid on a plain dark slate. Left alone, the clear parts show whatever colour
 // the file keeps under them, often black, and a dark logo then cannot be seen. A picture without them is not changed.
@@ -58,12 +60,14 @@ export class Custom {
   #root;
   #dir;
   #tmp;
+  #trash;
   #ffmpeg;
   #scry;
   #grace;
   #now;
   #chain = Promise.resolve();
-  #busy = false;
+  #open = 0; // uploads that are being received or made
+  #gate = Promise.resolve(); // pictures are made one at a time
   #after;
 
   // scry(path) asks the agent. after() is called when files went, so that their copies can go too.
@@ -71,6 +75,7 @@ export class Custom {
     this.#root = join(dataDir, 'custom');
     this.#dir = join(this.#root, 'art');
     this.#tmp = join(this.#root, 'tmp');
+    this.#trash = join(this.#root, 'trash');
     this.#ffmpeg = ffmpeg;
     this.#scry = scry;
     this.#grace = grace;
@@ -88,6 +93,7 @@ export class Custom {
   async #ready() {
     await mkdir(this.#dir, { recursive: true, mode: 0o700 });
     await mkdir(this.#tmp, { recursive: true, mode: 0o700 });
+    await mkdir(this.#trash, { recursive: true, mode: 0o700 });
   }
 
   #ff(args) {
@@ -117,47 +123,56 @@ export class Custom {
   // item. If anything fails, the old picture stays and no file is left. Gives the tag.
   async put(req, kind, commit) {
     if (!KINDS.includes(kind)) throw err(400, 'bad-request', 'That is not a kind of picture.');
-    if (this.#busy) throw err(429, 'busy', 'Another picture is being made. Try again in a moment.');
-    this.#busy = true;
-    await this.#ready();
+    if (this.#open >= AT_ONCE) throw err(429, 'busy', 'Other pictures are being sent. Try again in a moment.');
+    this.#open++;
     const id = randomBytes(12).toString('hex');
     const raw = join(this.#tmp, `${id}.in`);
     const out = join(this.#tmp, `${id}.jpg`);
     try {
+      await this.#ready();
       if (!(await this.#receive(req, raw))) throw err(400, 'bad-picture', 'The picture is empty.');
-      const head = sniff(await readFile(raw));
-      if (!head) throw err(400, 'bad-picture', 'That is not a JPEG, PNG or WebP picture.');
-      if (!(head.w > 0 && head.h > 0 && head.w <= SIDE && head.h <= SIDE && head.w * head.h <= PIXELS)) {
-        throw err(400, 'bad-picture', 'That picture is too large. It can be 12000 pixels on a side and 50 million in all.');
-      }
-      const [w, h] = BOX[kind];
+      // a slow body holds nobody up: only the making of the picture waits for its turn
+      const turn = this.#gate;
+      let done;
+      this.#gate = new Promise((r) => { done = r; });
+      await turn;
       try {
-        await this.#ff(['-protocol_whitelist', 'file', '-f', DEMUX[head.type], '-i', raw, '-frames:v', '1', '-an', '-sn', '-dn', '-map_metadata', '-1',
-          '-vf', `scale='min(${w},iw)':'min(${h},ih)':force_original_aspect_ratio=decrease,${FLAT}`, '-pix_fmt', 'yuvj420p', '-c:v', 'mjpeg', '-q:v', '3',
-          '-fflags', '+bitexact', '-flags:v', '+bitexact', '-f', 'image2', '-update', '1', out]);
-      } catch {
-        throw err(400, 'bad-picture', 'That picture cannot be read.');
+        return await this.#make(raw, out, kind, commit);
+      } finally {
+        done();
       }
-      const jpg = await readFile(out);
-      if (!sniff(jpg)) throw err(400, 'bad-picture', 'That picture cannot be read.');
-      const tag = createHash('sha256').update(jpg).digest('hex').slice(0, 12);
-      return await this.#lock(async () => {
-        const file = join(this.#dir, `${tag}.jpg`);
-        const had = await stat(file).then(() => true, () => false);
-        if (!had) await rename(out, file);
-        try {
-          await commit(tag);
-        } catch (e) {
-          if (!had) await rm(file, { force: true }); // ours and not set: nobody else can have it
-          throw e;
-        }
-        return tag;
-      });
     } finally {
-      this.#busy = false;
+      this.#open--;
       await rm(raw, { force: true });
       await rm(out, { force: true });
     }
+  }
+
+  async #make(raw, out, kind, commit) {
+    const head = sniff(await readFile(raw));
+    if (!head) throw err(400, 'bad-picture', 'That is not a JPEG, PNG or WebP picture.');
+    if (!(head.w > 0 && head.h > 0 && head.w <= SIDE && head.h <= SIDE && head.w * head.h <= PIXELS)) {
+      throw err(400, 'bad-picture', 'That picture is too large. It can be 12000 pixels on a side and 50 million in all.');
+    }
+    const [w, h] = BOX[kind];
+    try {
+      // The header can lie about the size, so the decoder is limited too, and does not decode a frame of more than PIXELS.
+      await this.#ff(['-protocol_whitelist', 'file', '-f', DEMUX[head.type], '-max_pixels', String(PIXELS), '-i', raw, '-frames:v', '1', '-an', '-sn', '-dn', '-map_metadata', '-1',
+        '-vf', `scale='min(${w},iw)':'min(${h},ih)':force_original_aspect_ratio=decrease,${FLAT}`, '-pix_fmt', 'yuvj420p', '-c:v', 'mjpeg', '-q:v', '3',
+        '-fflags', '+bitexact', '-flags:v', '+bitexact', '-f', 'image2', '-update', '1', out]);
+    } catch {
+      throw err(400, 'bad-picture', 'That picture cannot be read.');
+    }
+    const jpg = await readFile(out);
+    if (!sniff(jpg)) throw err(400, 'bad-picture', 'That picture cannot be read.');
+    const tag = createHash('sha256').update(jpg).digest('hex').slice(0, 12);
+    return this.#lock(async () => {
+      const file = join(this.#dir, `${tag}.jpg`);
+      if (!(await stat(file).then(() => true, () => false))) await rename(out, file);
+      // If the answer to the poke is lost, the ship may have the tag. So the file stays, and a sweep decides later.
+      await commit(tag);
+      return tag;
+    });
   }
 
   // Saves the choice of a TMDB picture. `path` is what Art understands, 'tmdb:w780/abc.jpg'.
@@ -168,12 +183,7 @@ export class Custom {
       const file = join(this.#dir, `${tag}.tmdb`);
       const had = await stat(file).then(() => true, () => false);
       if (!had) await writeFile(file, JSON.stringify({ path, at: this.#now(), kind: from.kind, id: from.id }), { mode: 0o600 });
-      try {
-        await commit(tag);
-      } catch (e) {
-        if (!had) await rm(file, { force: true });
-        throw e;
-      }
+      await commit(tag); // the file stays when this throws: see #make
       return tag;
     });
   }
@@ -192,23 +202,34 @@ export class Custom {
     return (await readdir(this.#dir).catch(() => [])).filter((n) => /^[a-z0-9]{1,64}\.(?:jpg|tmdb)$/.test(n));
   }
 
-  // Removes every picture that no edit names. It does nothing when the agent cannot be asked.
+  // A picture that no edit names goes to custom/trash, and from there away after 30 days. A picture that an edit names again
+  // comes back. It does nothing when the agent cannot be asked, and nothing when it has no items at all
+  // (an empty answer is more likely a fault than a library with nothing in it). Gives how many went to the trash.
   sweep() {
     return this.#lock(async () => {
       const c = await this.#catalog();
-      if (!c) return 0;
+      if (!c || !c.items.length) return 0;
+      await this.#ready();
       const used = new Set(Object.values(c.edits).flatMap((e) => Object.values(e?.art ?? {})));
+      const base = (f) => f.slice(0, f.lastIndexOf('.'));
+      const list = async (d) => (await readdir(d).catch(() => [])).filter((n) => /^[a-z0-9]{1,64}\.(?:jpg|tmdb)$/.test(n));
       let n = 0;
+      for (const f of await list(this.#trash)) {
+        const p = join(this.#trash, f);
+        if (used.has(base(f))) await rename(p, join(this.#dir, f)).catch(() => {});
+        else if (this.#now() - ((await stat(p).catch(() => null))?.mtimeMs ?? this.#now()) > TRASH_KEEP) await rm(p, { force: true });
+      }
       for (const f of await this.#names()) {
         const p = join(this.#dir, f);
         const st = await stat(p).catch(() => null);
-        if (!st || used.has(f.slice(0, f.lastIndexOf('.'))) || this.#now() - st.mtimeMs < this.#grace) continue;
-        await rm(p, { force: true });
+        if (!st || used.has(base(f)) || this.#now() - st.mtimeMs < this.#grace) continue;
+        await rename(p, join(this.#trash, f));
+        await utimes(join(this.#trash, f), new Date(this.#now()), new Date(this.#now())); // the thirty days count from now
         n++;
       }
       for (const f of await readdir(this.#tmp).catch(() => [])) {
         const p = join(this.#tmp, f);
-        if (this.#now() - ((await stat(p).catch(() => null))?.mtimeMs ?? this.#now()) > TMP_OLD && !this.#busy) await rm(p, { force: true });
+        if (this.#now() - ((await stat(p).catch(() => null))?.mtimeMs ?? this.#now()) > TMP_OLD && !this.#open) await rm(p, { force: true });
       }
       if (n) await this.#after();
       return n;
@@ -250,7 +271,7 @@ export class Custom {
   // and the found picture shows until TMDB answers again. A choice ends only when TMDB answers and the
   // picture is not there. `images(item, kind, pick)` gives the list that TMDB has for the picture's title,
   // or null when it cannot say. `bytes(path)` throws 'no such picture' when TMDB says the file is gone.
-  // Gives [{iid, kind, tag, title}] to set: a new tag, or null when the picture is gone.
+  // Gives [{iid, kind, from, tag, title}] to set (`from` is the tag the edit had when this looked): a new tag, or null when the picture is gone.
   async refresh(images, tmdbArt, bytes, forget) {
     const c = await this.#catalog();
     if (!c) return [];
@@ -274,8 +295,8 @@ export class Custom {
         if (there) {
           const art = tmdbArt(path, SIZE[kind] ?? 'w780', this.#now());
           await this.putTmdb(art.path, art.tag, async () => {}, { kind: pick.kind, id: pick.id });
-          out.push({ iid, kind, tag: art.tag, title: item?.title ?? null });
-        } else if (answered) out.push({ iid, kind, tag: null, title: item?.title ?? null });
+          out.push({ iid, kind, from: tag, tag: art.tag, title: item?.title ?? null });
+        } else if (answered) out.push({ iid, kind, from: tag, tag: null, title: item?.title ?? null });
         else if (age >= TMDB_KEEP) await forget(tag); // the bytes may not be kept longer, the choice stays
       }
     }

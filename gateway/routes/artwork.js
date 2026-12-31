@@ -29,7 +29,14 @@ export default function artwork(ctx) {
   const set = async (iid, kind, tag) => {
     const ref = `${ctx.ship.name}:${iid}`;
     const before = ctx.mirror.item?.(ref)?.art?.[kind];
-    await poke(ctx, { art: { iid, kind, tag } });
+    try {
+      await poke(ctx, { art: { iid, kind, tag } });
+    } catch (e) {
+      if (e?.status !== 409) throw e;
+      // The ship may have taken the change and the answer been lost, so look at what it has before saying anything.
+      const now = await ctx.ship.scry(`/item/${iid}`).then((r) => r?.edit?.art?.[kind] ?? null, () => undefined);
+      if (now !== tag) throw fail(409, 'unclear', now === undefined ? 'The ship did not say whether it took the picture. Look at the item again.' : 'The ship did not confirm the change. Look at the item to see which picture it has.');
+    }
     await custom.note(iid, kind).catch(() => {}); // the owner has chosen again: the notice about the old choice goes
     for (let i = 0; i < 30 && ctx.mirror.item && ctx.mirror.item(ref)?.art?.[kind] === before && tag !== before; i++) await new Promise((r) => setTimeout(r, 100));
   };
@@ -124,6 +131,9 @@ export default function artwork(ctx) {
         },
         (p, size, at) => t.art(p, size, at), (path) => t.image(path), (tag) => ctx.art.forget(tag));
       for (const a of todo) {
+        // the owner may have chosen again while this ran: an old answer does not undo a newer choice
+        const now = await ctx.ship.scry(`/item/${a.iid}`).then((r) => r?.edit?.art?.[a.kind] ?? null, () => undefined);
+        if (now !== a.from) continue;
         await poke(ctx, { art: { iid: a.iid, kind: a.kind, tag: a.tag } });
         if (!a.tag) await custom.note(a.iid, a.kind, a);
       }

@@ -28,6 +28,26 @@ before(() => {
   const ex = Buffer.from('45786966000049492a0008000000010012010300010000000600000000000000', 'hex');
   const sideways = Buffer.concat([pics.jpg.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, ex.length + 2]), ex, pics.jpg.subarray(2)]);
   pics.phone = sideways;
+  // Pictures whose header lies. The size in the header is small, and the frame that is decoded is 9000 x 9000.
+  const huge = (n, ...a) => (ff('-f', 'lavfi', '-i', 'color=c=red:s=9000x9000', '-frames:v', '1', ...a, join(dir, n)), readFileSync(join(dir, n)));
+  const j = huge('huge.jpg');
+  let at = 2;
+  while (j[at + 1] !== 0xc0 && j[at + 1] !== 0xc2) at += 2 + j.readUInt16BE(at + 2);
+  const sof = Buffer.from(j.subarray(at, at + 2 + j.readUInt16BE(at + 2)));
+  sof.writeUInt16BE(100, 5);
+  sof.writeUInt16BE(100, 7);
+  pics.lieJpeg = Buffer.concat([j.subarray(0, 2), sof, j.subarray(2)]); // a small first frame header, then the real one
+  const wp = huge('huge.webp', '-c:v', 'libwebp').subarray(12);
+  const x = Buffer.alloc(18);
+  x.write('VP8X', 0, 'latin1');
+  x.writeUInt32LE(10, 4);
+  x.writeUIntLE(99, 12, 3);
+  x.writeUIntLE(99, 15, 3);
+  const all = Buffer.concat([Buffer.from('WEBP'), x, wp]);
+  const hd = Buffer.alloc(8);
+  hd.write('RIFF', 0, 'latin1');
+  hd.writeUInt32LE(all.length, 4);
+  pics.lieWebp = Buffer.concat([hd, all]); // a canvas of 100 x 100 over a picture of 9000 x 9000
 });
 after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -43,6 +63,7 @@ function world(over = {}) {
   ctx.ship.name = '~fed';
   ctx.ship.scry = async (p) => {
     if (ctx.deaf) throw new Error('down');
+    if (p === '/catalog' && ctx.empty) return { items: [], edits: {} };
     if (p === '/catalog') return { items: Object.keys(over.items ?? { [IID]: 1 }).map(scanned), edits };
     const m = /^\/item\/(.+)$/.exec(p);
     if (m && (over.items ?? { [IID]: 1 })[m[1]]) return { scanned: scanned(m[1]), edit: { art: edits[m[1]]?.art ?? {} } };
@@ -54,6 +75,7 @@ function world(over = {}) {
     const { iid, kind, tag } = a.art;
     edits[iid] = { art: { ...edits[iid]?.art } };
     if (tag) edits[iid].art[kind] = tag; else delete edits[iid].art[kind];
+    if (ctx.lost) { if (ctx.deafen) ctx.deaf = true; throw new Error('the answer was lost'); } // the ship has it, the gateway does not hear
   };
   const tmdb = over.tmdb ?? { on: false };
   ctx.art = new Art({ db, dataDir: data, tmdb });
@@ -162,12 +184,47 @@ test('a refused poke leaves the old picture, and no new file', async () => {
   assert.equal((await w.up('poster', pics.png)).status, 200);
   const first = w.files('art');
   w.ctx.nack = true;
-  assert.equal((await w.up('poster', pics.webp)).status, 409);
-  assert.deepEqual(w.files('art'), first);
+  const r = await w.up('poster', pics.webp);
+  assert.deepEqual([r.status, r.error], [409, 'unclear']); // it is not said to be refused, because that is not known
+  assert.equal(w.files('art').length, 2); // the file stays: a sweep takes it when no edit names it
   assert.deepEqual(w.files('tmp'), []);
-  assert.equal((await w.up('poster', pics.png)).status, 409); // the same picture again: the file that was there stays
-  assert.deepEqual(w.files('art'), first);
-  assert.equal(w.edits[IID].art.poster, first[0].slice(0, 12));
+  assert.equal((await w.up('poster', pics.png)).status, 200); // the ship already has this one, so a lost answer does not matter
+  assert.ok(w.files('art').includes(first[0]));
+  assert.equal(w.edits[IID].art.poster, first[0].slice(0, 12)); // the old picture is still the edit
+});
+
+test('when the ship took the change and its answer was lost, the picture is not deleted and the owner is not told it was refused', async () => {
+  const w = world();
+  w.ctx.lost = true;
+  const r = await w.up('poster', pics.png);
+  const tag = w.edits[IID].art.poster;
+  assert.ok(tag);
+  assert.equal(r.status, 200); // the ship has it, so it is done
+  assert.deepEqual(w.files('art'), [tag + '.jpg']);
+  // the ship cannot be asked afterwards: nothing is known, and it says so
+  w.ctx.deafen = true;
+  const u = await w.up('poster', pics.webp);
+  assert.deepEqual([u.status, u.error], [409, 'unclear']);
+  assert.equal(w.files('art').length, 2);
+  w.ctx.deaf = false;
+  w.ctx.lost = false;
+  const d = await w.call('DELETE', `/api/admin/items/${IID}/art/poster`);
+  assert.equal(d.status, 200);
+  assert.equal(w.edits[IID].art.poster, undefined);
+});
+
+test('a TMDB choice whose answer was lost keeps its small file', async () => {
+  const w = world({ tmdb: tmdb() });
+  w.ctx.lost = true;
+  w.ctx.deaf = false;
+  const r = await w.call('POST', base() + '/pick', { b: { path: '/p2.jpg' } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(w.files('art'), [w.edits[IID].art.poster + '.tmdb']);
+  w.ctx.nack = true;
+  w.ctx.lost = false;
+  const n = await w.call('POST', base() + '/pick', { b: { path: '/p1.jpg' } });
+  assert.deepEqual([n.status, n.error], [409, 'unclear']);
+  assert.equal(w.files('art').length, 2);
 });
 
 test('a kind, an item or a body that does not fit is refused', async () => {
@@ -361,7 +418,7 @@ test('a choice by hand is never dropped for lack of an answer, and ends only whe
   assert.equal(w.edits[IID].art.poster, old);
   // TMDB answers and says it is gone
   const [end] = await go([{ path: '/p9.jpg' }]);
-  assert.deepEqual(end, { iid: IID, kind: 'poster', tag: null, title: 'Harbor' });
+  assert.deepEqual(end, { iid: IID, kind: 'poster', from: old, tag: null, title: 'Harbor' });
 });
 
 test('the found picture shows while the chosen one cannot be had, and the chosen one comes back', async () => {
@@ -444,4 +501,130 @@ test('over http: the owner only, with the header, and the body is not parsed as 
   assert.equal(r.headers.get('content-type').startsWith('application/json'), true);
   assert.equal((await fetch(url, { method: 'PUT', headers: { 'x-kinora': '1' }, body: Buffer.alloc(21 << 20) })).status, 413);
   assert.equal(w.files('art').length, 1);
+});
+
+// ---- the review of the first version
+
+test('a catalog without items, or with no edits, cannot clear the pictures; a picture goes to the trash first and comes back', async () => {
+  const { Custom } = await import('../custom.js');
+  const w = world();
+  const tag = (await w.up('poster', pics.png)).body.tag;
+  const c = (grace = 0, now = Date.now) => new Custom({ dataDir: w.data, scry: (p) => w.ctx.ship.scry(p), grace, now });
+  w.ctx.empty = true; // a catalog of the right shape that holds nothing
+  assert.equal(await c().sweep(), 0);
+  assert.deepEqual(w.files('art'), [tag + '.jpg']);
+  w.ctx.empty = false;
+  // the edits are gone but the items are there: the file is moved, not deleted
+  const edit = w.edits[IID];
+  w.edits[IID] = { art: {} };
+  assert.equal(await c().sweep(), 1);
+  assert.deepEqual([w.files('art'), w.files('trash')], [[], [tag + '.jpg']]);
+  // an edit that names it again brings it back by itself
+  w.edits[IID] = edit;
+  await c().sweep();
+  assert.deepEqual([w.files('art'), w.files('trash')], [[tag + '.jpg'], []]);
+  // not named: it stays in the trash for 30 days and is then deleted
+  w.edits[IID] = { art: {} };
+  await c().sweep();
+  await c(0, () => Date.now() + 29 * DAYS).sweep();
+  assert.deepEqual(w.files('trash'), [tag + '.jpg']);
+  await c(0, () => Date.now() + 31 * DAYS).sweep();
+  assert.deepEqual([w.files('art'), w.files('trash')], [[], []]);
+});
+
+test('a header that lies about the size does not get the picture decoded at full size', async () => {
+  const w = world();
+  for (const name of ['lieJpeg', 'lieWebp']) {
+    assert.ok(sniff(pics[name]).w <= 100, name + ' says it is small');
+    const r = await w.up('poster', pics[name]);
+    assert.deepEqual([r.status, r.error], [400, 'bad-picture'], name);
+  }
+  assert.deepEqual(w.files('art'), []);
+  assert.deepEqual(w.ctx.pokes, []);
+});
+
+test('an upload that cannot make its folders does not lock the others', async () => {
+  const w = world();
+  writeFileSync(join(w.data, 'custom'), 'a file where the folder should be');
+  for (let i = 0; i < 6; i++) await assert.rejects(w.up('poster', pics.png).then((r) => { if (r.status !== 200) throw new Error('x'); }));
+  rmSync(join(w.data, 'custom'));
+  assert.equal((await w.up('poster', pics.png)).status, 200);
+});
+
+test('one slow upload does not hold up another, and only a few can be open at once', async () => {
+  const w = world();
+  const stalled = () => {
+    let go;
+    const gate = new Promise((r) => { go = r; });
+    const req = Object.assign(Readable.from((async function* () { yield pics.png.subarray(0, 100); await gate; yield pics.png.subarray(100); })()), { headers: {} });
+    return { req, go };
+  };
+  const slow = stalled();
+  const first = w.call('PUT', `/api/admin/items/${IID}/art/poster`, { req: slow.req });
+  assert.equal((await w.up('backdrop', pics.webp)).status, 200); // done while the first is still arriving
+  const more = [stalled(), stalled(), stalled()];
+  const pending = more.map((s) => w.call('PUT', `/api/admin/items/${IID}/art/poster`, { req: s.req }));
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal((await w.up('poster', pics.png)).status, 429); // the fifth
+  slow.go();
+  more.forEach((s) => s.go());
+  assert.equal((await first).status, 200);
+  for (const p of pending) assert.equal((await p).status, 200);
+});
+
+test('a choice made while the renewal ran is not undone by it', async () => {
+  const t = tmdb();
+  const w = world({ tmdb: t });
+  const old = (await w.call('POST', base() + '/pick', { b: { path: '/p2.jpg' } })).body.tag;
+  setAge(w, old, 100);
+  const mine = 'bbbbbbbbbbbb';
+  const images = t.images;
+  t.images = async (...a) => { const r = await images(...a); w.edits[IID].art.poster = mine; return r; }; // the owner chooses while TMDB answers
+  w.ctx.pokes.length = 0;
+  await w.ctx.artUpkeep(true);
+  assert.deepEqual(w.ctx.pokes, []);
+  assert.equal(w.edits[IID].art.poster, mine);
+});
+
+test('a choice is not ended when TMDB was not asked: no id, or the title is not known', async () => {
+  const t = tmdb();
+  const w = world({ tmdb: t });
+  const asked = [];
+  t.images = async (...a) => { asked.push(a); return { posters: [], backdrops: [] }; };
+  t.image = async () => { throw new Error('no such picture'); };
+  // saved without the id of the title
+  const tag = 'cccccccccccc';
+  await w.custom.putTmdb('tmdb:w780/p2.jpg', tag, async () => {}, { kind: 'movie', id: null });
+  w.edits[IID] = { art: { poster: tag } };
+  setAge(w, tag, 200);
+  w.ctx.pokes.length = 0;
+  await w.ctx.artUpkeep(true);
+  assert.deepEqual([w.ctx.pokes, asked], [[], []]);
+  assert.equal(w.edits[IID].art.poster, tag);
+  // with an id, but an item that the agent does not have
+  const gone = 'dddddddddddd';
+  await w.custom.putTmdb('tmdb:w780/p2.jpg', gone, async () => {}, { kind: 'movie', id: 77 });
+  w.edits.zzzzzzzz = { art: { poster: gone } };
+  setAge(w, gone, 200);
+  t.images = async (...a) => { asked.push(a); return null; }; // and TMDB cannot say
+  await w.ctx.artUpkeep(true);
+  assert.deepEqual(w.ctx.pokes, []);
+  assert.equal(w.edits.zzzzzzzz.art.poster, gone);
+});
+
+test('a picture file that is gone shows the found picture, and is listed for the owner', async () => {
+  const w = world();
+  w.db.prepare('INSERT INTO art VALUES (?, ?, ?, ?)').run(IID, 'poster', OLD, join(dir, 'a.jpg'));
+  const tag = (await w.up('poster', pics.png)).body.tag;
+  rmSync(join(w.data, 'custom', 'art', tag + '.jpg'));
+  rmSync(join(w.data, 'art', tag + '.jpg'), { force: true });
+  const ctx = makeCtx({ items: [item(IID, { art: { poster: tag } })], visible: { owner: new Set([`~fed:${IID}`]) }, profiles: { owner: { owner: true } } });
+  ctx.art = new Art({ db: w.db, dataDir: w.data });
+  ctx.artFallback = w.ctx.artFallback;
+  ctx.sendFile = async (req, res, path, type) => { res.sent = [path, type]; };
+  const res = { setHeader(k, v) { this[k] = v; } };
+  await browse(ctx).find((r) => r[1] === '/api/art/:ref/:kind/:tag')[3]({ req: {}, res, who: { pid: 'owner', owner: true }, params: { ref: `~fed:${IID}`, kind: 'poster', tag }, query: new URLSearchParams() });
+  assert.deepEqual(res.sent, [join(dir, 'a.jpg'), 'image/jpeg']);
+  assert.equal(res['Cache-Control'], 'private, max-age=60');
+  assert.deepEqual((await w.call('GET', '/api/admin/art/problems')).body.missing.map((m) => m.tag), [tag]);
 });
