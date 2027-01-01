@@ -48,8 +48,9 @@ export function decide(info, caps, { height = null, maxHeight = null, audio = nu
   const vc = !encode && !small && !burn && videoCopy(v, caps);
   const ac = !!a && audioCopy(a, caps);
   const limit = Math.min(hard, caps.maxHeight || Infinity);
-  const out = { video: vc ? 'copy' : 'transcode', audio: a && { n, copy: ac }, height: !vc && limit < v.height ? Math.floor(limit / 2) * 2 : null, burn };
   const direct = !remote && vc && (!a || (ac && n === dflt)) && NATIVE[info.container]?.includes(v.codec);
+  // a browser plays MP3 in a plain file, and refuses it in the parts of a stream
+  const out = { video: vc ? 'copy' : 'transcode', audio: a && { n, copy: ac && (!!direct || a.codec !== 'mp3') }, height: !vc && limit < v.height ? Math.floor(limit / 2) * 2 : null, burn };
   return { mode: direct ? 'direct' : vc ? 'remux' : 'transcode', ...out };
 }
 

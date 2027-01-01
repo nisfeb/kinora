@@ -101,6 +101,9 @@ test('decide: tracks, codecs and containers', () => {
   assert.deepEqual(decide(rev, caps).audio, { n: 1, copy: true });
   const au = (codec, c) => decide({ ...H264, audio: [{ codec, default: true }] }, { ...caps, aac: false, ...c }).audio.copy;
   assert.deepEqual([au('opus', {}), au('opus', { opus: true }), au('mp3', {}), au('ac3', {}), au('eac3', { ac3: true }), au('flac', { ac3: true })], [false, true, true, false, true, false]);
+  const mp3 = (container, codec, o) => decide({ ...H264, container, video: { ...H264.video, codec }, audio: [{ codec: 'mp3', default: true }] }, caps, o);
+  assert.deepEqual([mp3('mp4', 'h264'), mp3('mkv', 'h264'), mp3('avi', 'mpeg4'), mp3('mp4', 'h264', { remote: true })].map((d) => [d.mode, d.audio.copy]),
+    [['direct', true], ['remux', false], ['transcode', false], ['remux', false]]);
   assert.equal(decide({ ...H264, audio: [] }, caps).mode, 'direct');
   const vid = (container, codec, c, v = {}) => decide({ ...H264, container, video: { ...H264.video, codec, ...v } }, { ...caps, ...c });
   assert.deepEqual([vid('mp4', 'av1', {}).video, vid('mp4', 'av1', { av1: true }).mode, vid('mp4', 'vp9', {}).video, vid('mp4', 'vp9', { vp9: true }).mode], ['transcode', 'direct', 'transcode', 'direct']);
