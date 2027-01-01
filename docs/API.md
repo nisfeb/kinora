@@ -224,7 +224,7 @@ Owner powers need both an owner's device and an owner profile. A managed profile
 | `POST /api/report` `{"ref"}` | Tells the owner that the match of a film or show looks wrong. The title must be of this ship and visible to the profile, otherwise 404 `missing` (the same answer for a hidden title and a missing one). One open report per title (a second one answers `{"ok":true}` and changes nothing), at most 200 are kept (409 `full`), and a device may send 6 a minute (429 `slow`). The report keeps the profile name and the time, in the `reports` table (`iid`, `who`, `at`). It changes nothing about the title |
 | `GET /api/lists`, `PUT /api/lists/<id>`, `DELETE /api/lists/<id>` | playlists with Cards. Items that the profile may not see are left out. |
 | `GET /api/history` | `[{"at","done","item":Card}]` |
-| `GET /api/events` | server-sent events: `library`, `lists`, `watch`, `profiles`, `shares`, `scan`, `stop`. A device keeps at most 6 streams, and opening another closes its oldest |
+| `GET /api/events` | server-sent events: `library`, `lists`, `watch`, `profiles`, `shares`, `scan`, `photos`, `stop`. `library` also comes, with `{"lib"}`, when a photo library that the profile may see changes. `photos` is the photo scan and goes to owners only. A device keeps at most 6 streams, and opening another closes its oldest |
 
 ### Playing
 
@@ -243,6 +243,19 @@ Owner powers need both an owner's device and an owner profile. A managed profile
 A track is played with the same calls. `play.video` is `null`, `play.heights` and `play.subs` are empty, and `height` has no meaning. The mode is `direct` when the browser plays the file as it is (the type is sent from what the probe found, never from the name), `remux` when the sound is copied (AAC, Opus) and `transcode` when it is encoded to AAC. A track on another ship is never `direct`. Sound is always one ffmpeg run from the start of the track, because two AAC runs do not join cleanly, so a seek past what is made waits for that run. The segments are a 6 second grid. `next` and `prev` are the tracks of the same album by their sort field. `thumbs.json` is `{"interval":0}`, there are no pictures, and `thumbs/<n>.jpg` is 404. Progress of a track is not a watch, so only `ended` is poked. A run of sound takes a copy slot, never a transcode slot, and a download at home is the file as it is, with its own type and extension. From a friend it is one fragmented `.m4a` (`audio/mp4`).
 
 Changing quality, audio, version or a burned-in subtitle is a new `POST /api/play` with `at`. Text subtitles are switched in the player. A device has at most 3 plays, and one more ends its oldest. When a friend's stream limit is reached, the new play takes over a slot that this device already holds there. The play that lost its place answers 403 `streams`.
+
+### Photos
+
+Photo libraries are kept by the gateway alone (`docs/PHOTOS.md` has the design). Every route asks what the profile may see in the query itself, so a library, a picture or a count that is hidden is as good as missing.
+
+| Request | Result |
+|---|---|
+| `GET /api/photos/libraries` | `[{"id","name","count","cover"}]`. An owner also gets empty libraries |
+| `GET /api/photos?lib=&album=&year=&q=&sort=taken\|random&dir=desc\|asc&saver=1&best=1\|0&at=&offset=&limit=` | `{"total","items":[Photo],"years","months":[["2024-05",312]],"at","ai"}`. `best=0` is for an owner only, and is 403 `forbidden` for anybody else. The order is `taken`, then `id`. `months` is there only with `sort=taken`, `offset=0` and no `q`. `at` is the place of the photo `at` in the whole list, or null when it is not there or not for this profile. With `q` there are at most 200 results |
+| `GET /api/photos/albums?lib=` | `[{"album","name","count","cover","from","to"}]`. 400 without `lib` |
+| `GET /api/photos/<id>/<tag>/<thumb\|view>` | the JPEG, made on the first ask, with a year of caching for a tag |
+
+A `Photo` is `{"id","lib","album","name","taken","w","h","thumb","view"}`, and for an owner also `best` and `pick`. A profile is let into a library for `all` or for the `best` pictures only, and with `best` every list, count, cover, year, search and file is of the good ones alone. The owner's routes are in the next section.
 
 ### Owner only, under `/api/admin`
 
@@ -275,6 +288,7 @@ Changing quality, audio, version or a burned-in subtitle is a new `POST /api/pla
 | `GET /devices`, `POST /pair` `{"code","name","profiles":[pid]}`, `DELETE /devices/<id>` | |
 | `GET /streams`, `DELETE /streams/<id>` | local and friends' streams |
 | `GET\|PUT /settings` | cache size, encoder, TMDB on or off, and `subs` for subtitles from the internet (never the keys, only `subsKey`, whether one is set). Changing that starts a scan. `intros` (default true) switches the background look for title sequences, see `chapters` of a play. `introProgress` is `{looked, total}`, the episodes that were looked at and all that can be, or null without a gateway. Switching `intros` off keeps what was found and still serves it |
+| `GET\|POST /photos`, `PUT\|DELETE /photos/<id>`, `PUT /photos/<id>/<photo>` `{"pick"}`, `POST /photos/scan` `{"id"?}` | Photo libraries. `GET` is `{"vips","ai","libs":[{"id","name","paths","profiles":{pid:"all"\|"best"},"saver":"best"\|"all"\|"off","count","best","failed"}],"scan":{..}}`. `failed` is the number of pictures that could not be made, and folders that could not be read are named in `scan.errors`. `pick` is true, false or null (back to the guess) |
 | `GET /status` | ship, agent, `wire` (`ok`, `no-wire`, `no-blob` or null), ffmpeg, encoder, disk and cache use, and `art`, with `missing` and `ended` as in `GET /art/problems` |
 
 ## 6. The gateway's files

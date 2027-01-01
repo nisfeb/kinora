@@ -116,7 +116,8 @@ How much a very large collection adds has not been measured. Prepared video is k
 | A ship | A planet is best. A comet or a moon works too. |
 | Vere | An ordinary one for your own films, or the blob Vere to share and to watch from other ships. See "Two ways to run it". Without the gateway, the `media-appliance` Vere. |
 | A computer beside the ship | Linux, with Node 26 or newer and ffmpeg. Without the gateway you need Node only to build the app. |
-| Disk space | Up to 20 GiB for prepared video. You can change that in the settings. |
+| Disk space | Up to 20 GiB for prepared video. You can change that in the settings. Photo libraries add small copies of every picture, and up to 2 GiB of larger ones. |
+| For photos | libvips (the `vips` and `vipsheader` programs, with HEIF support for phone pictures) and, for search by what is in a picture, Python 3. Both are optional, and a photo library stays empty without libvips. |
 
 Use a machine that nobody else has an account on, or keep the ship's web port closed to them. The gateway holds a session of your ship.
 
@@ -206,6 +207,14 @@ A library can have up to 20 folders, and two libraries cannot cover the same fol
 You can move files as you like. But a film or show is known by the title and year in its names, so if you change those, it becomes a new title with no history, edits or shares of its own.
 
 A film with no known rating is hidden from every profile and friend that has an age limit, until you set its rating or allow unrated items.
+
+## Add your photos
+
+Open the owner area, choose "Photos" and add a library. Pick the folders, say who may see it and whether the screensaver may show it. Nothing is copied or moved, and Kinora never writes in a photo folder. The pictures are read once, and small copies are made in Kinora's data folder. A film library can cover the same folder.
+
+You can let a profile see all of a library or only its good ones. A phone upload folder holds screenshots, receipts and labels, and the good ones are a guess that you can correct picture by picture.
+
+Install libvips first. On Debian or Ubuntu that is `sudo apt install libvips-tools libheif1`, on Arch `sudo pacman -S libvips libheif`. To search by what is in a picture ("a dog on a beach") and to sort the good pictures from the rest, run `scripts/photo-ai.sh <data folder>`. It makes a Python environment with pinned versions of four libraries, and downloads the model SigLIP 2 (about 700 MB) from Hugging Face at a fixed revision, and checks each file against its SHA-256. Nothing else goes online. Without it, photos are found by name, album and date, and the good ones are guessed from the camera's file names and EXIF. The model needs about 1.1 GB of memory while it works, and it ends itself after five idle minutes.
 
 ## Share with a friend
 
