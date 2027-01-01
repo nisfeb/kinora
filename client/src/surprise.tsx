@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { ComponentChild, render } from 'preact'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { api, Card, Detail, epLine, fmtRun, img, Items } from './api'
 import { href } from './route'
 import { Icon, Menu, Modal } from './ui'
@@ -12,9 +13,18 @@ export function SurpriseButton({ scope, extra = '', genre = '', shows = false }:
   return (
     <>
       <button class="btn surprisebtn" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label="Surprise me" title="Surprise me"><Icon n="shuffle" /><span>Surprise me</span></button>
-      {open && <Surprise scope={scope} extra={extra} genre={genre} shows={shows} onClose={() => setOpen(false)} />}
+      {/* at the root of the page: the banner of Home styles every picture inside it, and lies under the top bar */}
+      {open && <AtRoot><Surprise scope={scope} extra={extra} genre={genre} shows={shows} onClose={() => setOpen(false)} /></AtRoot>}
     </>
   )
+}
+
+// ponytail: createPortal needs preact/compat, which changes the input events of the whole app
+function AtRoot({ children }: { children: ComponentChild }) {
+  const box = useRef<HTMLDivElement>()
+  useLayoutEffect(() => { const b = box.current = document.body.appendChild(document.createElement('div')); return () => { render(null, b); b.remove() } }, [])
+  useLayoutEffect(() => render(children, box.current!))
+  return null
 }
 
 function Surprise({ scope, extra, genre: g0, shows, onClose }: { scope: string; extra: string; genre: string; shows: boolean; onClose: () => void }) {

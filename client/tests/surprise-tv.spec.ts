@@ -50,3 +50,16 @@ test('the sleep timer is set with the remote, and its controls fit on one row', 
   const mid = await page.evaluate(() => [...document.querySelectorAll('.buttons > *')].map(e => { const r = e.getBoundingClientRect(); return r.top + r.height / 2 }))
   expect(Math.max(...mid) - Math.min(...mid)).toBeLessThan(4) // all on one row
 })
+
+test('from Home the poster keeps its place in the panel, and the panel lies over the top bar', async ({ page }) => {
+  await page.goto('/#/')
+  await page.getByRole('button', { name: 'Surprise me' }).press('Enter')
+  const d = page.getByRole('dialog', { name: 'Surprise me' }), img = d.locator('.sp-pick-art img')
+  await expect(d.locator('.sp-pick[aria-busy="false"]')).toBeVisible()
+  await expect(img).toBeVisible()
+  expect((await img.boundingBox())!.width).toBeLessThan(150)
+  expect(await page.evaluate(() => !!document.elementFromPoint(480, 15)?.closest('.scrim'))).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(d).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Surprise me' })).toBeFocused()
+})
