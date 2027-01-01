@@ -16,8 +16,8 @@ Photos are kept by the gateway alone. The ship is never told of them, so friends
 
 `<data>/photos.db`, its own SQLite file (mode 600, `user_version` steps as in `db.js`), so that vectors do not grow `kinora.db`:
 
-- `libs (id TEXT PRIMARY KEY, name, saver INTEGER, at)`, `roots (lib, path)`, `allowed (lib, pid)`
-- `photos (id TEXT PRIMARY KEY, lib, path UNIQUE, album, name, size, mtime, taken INTEGER, w, h, tag, error, vec BLOB)`
+- `libs (id TEXT PRIMARY KEY, name, saver TEXT, at)`, `roots (lib, path)`, `allowed (lib, pid, level)`
+- `photos (id TEXT PRIMARY KEY, lib, path UNIQUE, album, name, size, mtime, taken INTEGER, w, h, tag, error, vec BLOB, best INTEGER, pick INTEGER)`
 
 `id` is 16 hex of a hash of the library and the path under its root. `tag` is 12 hex of a hash of path, size and mtime. `album` is the folder under the root, '' for the root itself. `taken` is ms: EXIF DateTimeOriginal, else a date in the file name (`IMG_20240131_...`, `2024-01-31 ...`), else mtime. EXIF has no time zone, so it is read as UTC and shown as UTC.
 
@@ -29,6 +29,19 @@ Pictures are made with `vips thumbnail` and read with `vipsheader` (libvips, wit
 
 A photo folder may not hold or lie in another photo folder. It may overlap a film library.
 
+## Good photos
+
+A folder that a phone fills also holds screenshots, receipts and labels. So each picture is marked `best` or not, and the screensaver of a library shows only the best ones.
+
+- The owner's own choice for a picture (`pick`, 1 or 0) always wins. It is kept by the picture's id, so it lasts when the file changes.
+- Else a picture whose file name or folder says screenshot, a PNG, GIF or WebP, one with a short side under 720, and one longer than 2.5 to 1 is not.
+- Else, with the AI on, its vector is compared with two fixed lists of short descriptions, good ones and bad ones. It is best when the nearest good one leads the nearest bad one by 0.01 or more. A picture that the AI has not read yet is not. On 313 real phone pictures this kept 65%, and none of 25 screenshots. The result is stored in the row, and a change of the lists or the cut works it out again from the stored vectors.
+- Else, with the AI off, it is best when its EXIF has an exposure time or f-number, or its name is one a camera gives (`IMG_2024...`, `PXL_2024...`, `DSC...`, `20240131_...`).
+
+It is a guess and no lock. The owner's page says so.
+
+**Access has two levels.** For each library a profile may see `all` or `best`. With `best`, every list, count, album, cover, year, search and file is of the best ones alone, and any other photo is missing. So a TV that everybody uses can show the good photos without the rest. The owner has `all`.
+
 ## The AI
 
 `gateway/photo-ai.py`, run with `python -I` from `<data>/ai/venv`, when `<data>/ai/model` is there. `scripts/photo-ai.sh` makes both: pinned versions of onnxruntime, tokenizers, numpy and pillow, and SigLIP 2 base patch16 224 (Apache 2.0) at revision `dedd1e35000301332db9d8d769b3c0f9d5af72ad` of `onnx-community/siglip2-base-patch16-224-ONNX`, each file checked by SHA-256. Nothing else ever goes online.
@@ -39,18 +52,19 @@ A search asks the text vector once, then compares it with the vectors of the lib
 
 ## Routes
 
-`Photo` is `{"id","lib","album","name","taken","w","h","thumb","view"}`. `thumb` and `view` are complete URLs with the tag in them, and may be cached for ever, privately. `w` and `h` are of the upright picture.
+`Photo` is `{"id","lib","album","name","taken","w","h","thumb","view"}`. `thumb` and `view` are complete URLs with the tag in them, and may be cached for ever, privately. `w` and `h` are of the upright picture. An owner also gets `best` (bool) and `pick` (bool or null).
 
 | Request | Result |
 |---|---|
 | `GET /api/photos/libraries` | `[{"id","name","count","cover"}]`, by name. `cover` is a thumb URL or null. An owner also gets empty ones |
-| `GET /api/photos?lib=&album=&year=&q=&sort=taken\|random&dir=desc\|asc&saver=1&offset=&limit=` | `{"total","items":[Photo],"years":[2024,..],"months":[["2024-05",312],..],"at":index or null,"ai":bool}`. Without `lib`, all that the profile may see. `saver=1` keeps libraries that may be in the screensaver. `sort=random` is a new draw each time and ignores `offset`. With `q` the order is the best first, `dir` and `sort` are ignored, and there are at most 200. `ai` is whether the search looked at what is in the pictures. `years` is of the library and album, before `year` and `q`. `months` counts all that the filters keep, in the order of `dir`, so that a page can lay out its headings at once. It is there only with `sort=taken`, `offset=0` and no `q`, else `[]`. The request may have `at=<photo id>`. The answer then has its place in the whole list under `at`, or null when it is not in there or not for this profile. With `q`, `total` is the number found, at most 200. `limit` is 1 to 200, 100 when not given. `album` is exact, and `album=` is the root |
+| `GET /api/photos?lib=&album=&year=&q=&sort=taken\|random&dir=desc\|asc&saver=1&offset=&limit=` | `{"total","items":[Photo],"years":[2024,..],"months":[["2024-05",312],..],"at":index or null,"ai":bool}`. Without `lib`, all that the profile may see. `saver=1` keeps what may be in the screensaver. `best=1` or `best=0` keeps the best ones or the others, and `best=0` is for an owner only. `sort=random` is a new draw each time and ignores `offset`. With `q` the order is the best first, `dir` and `sort` are ignored, and there are at most 200. `ai` is whether the search looked at what is in the pictures. `years` is of the library and album, before `year` and `q`. `months` counts all that the filters keep, in the order of `dir`, so that a page can lay out its headings at once. It is there only with `sort=taken`, `offset=0` and no `q`, else `[]`. The request may have `at=<photo id>`. The answer then has its place in the whole list under `at`, or null when it is not in there or not for this profile. With `q`, `total` is the number found, at most 200. `limit` is 1 to 200, 100 when not given. `album` is exact, and `album=` is the root |
 | `GET /api/photos/albums?lib=` | `[{"album","name","count","cover","from","to"}]`, the newest first. `name` is the last part of the folder, or the library's name for the root. `from` and `to` are the first and last `taken` |
 | `GET /api/photos/:id/:tag/:size` | The JPEG. `size` is `thumb` or `view`. A wrong tag is missing |
-| `GET /api/admin/photos` | Owner. `{"vips":bool,"ai":"on"\|"off"\|"failed","libs":[{"id","name","paths","profiles":[pid],"saver":bool,"count","failed"}],"scan":{"running","lib","phase":"files"\|"ai","seen","total","errors":[..]}}` |
-| `POST /api/admin/photos` `{"name","paths","profiles","saver"}` | Owner. Answers the library, and starts to read it. `saver` is true when not given |
+| `GET /api/admin/photos` | Owner. `{"vips":bool,"ai":"on"\|"off"\|"failed","libs":[{"id","name","paths","profiles":{"<pid>":"all"\|"best"},"saver":"best"\|"all"\|"off","count","best","failed"}],"scan":{"running","lib","phase":"files"\|"ai","seen","total","errors":[..]}}` |
+| `POST /api/admin/photos` `{"name","paths","profiles","saver"}` | Owner. Answers the library, and starts to read it. `saver` is `best` when not given, and `all` is for a folder that somebody has chosen by hand |
 | `PUT /api/admin/photos/:id` | Owner. The same fields, each optional |
 | `DELETE /api/admin/photos/:id` | Owner. Forgets it and deletes the copies. The originals stay |
+| `PUT /api/admin/photos/:id/:photo` `{"pick":true\|false\|null}` | Owner. Best, not, or back to the guess. Answers the `Photo` |
 | `POST /api/admin/photos/scan` `{"id"?}` | Owner |
 
 Changes of libraries send the event `library`, so open pages read again. The scan sends `photos` with the `scan` object, to owners only.
@@ -59,10 +73,10 @@ Changes of libraries send the event `library`, so open pages read again. The sca
 
 - **Tabs.** Each photo library has a tab after the others, at `#/photos/<id>`.
 - **Library.** Square thumbnails, newest first, under a heading for each month. Tools: All photos or Albums, year, a search box, Slideshow. The page stays quick with 50,000 photos: pages are fetched as they come near, and only what is near the screen is in the DOM.
-- **Viewer.** `#/photos/<id>?at=<photo>` keeps the filters, so Back returns to the same place with the focus on that photo. Left and right go on, swipe on a phone, Escape closes. It shows the name, the date and the album, which hide after 3 seconds. The next one is loaded ahead.
+- **Viewer.** `#/photos/<id>?at=<photo>` keeps the filters, so Back returns to the same place with the focus on that photo. Left and right go on, swipe on a phone, Escape closes. It shows the name, the date and the album, which hide after 3 seconds. The next one is loaded ahead. An owner has one button here, "Leave out of the good ones" or "Add to the good ones", and a tool on the library page to show all, the good ones, or the ones left out.
 - **Slideshow.** The same viewer, going on by itself every 8 seconds with a slow fade, at random or in order. The TV stays awake while it runs.
 - **Search.** The search page has a row "Photos" with the best 20, and "See all" opens them at `#/photos?q=<words>`, which looks through all libraries.
-- **Owner area.** "Photos" has the libraries, the folder picker that media libraries use, who may see each, whether it may be in the screensaver, the scan, and what is missing (vips or the AI, with the command).
+- **Owner area.** "Photos" has the libraries, the folder picker that media libraries use, who may see each (nothing, the good ones, or all), what the screensaver may show (the good ones, all, or nothing), a link to look through the good ones and the ones left out, the scan, and what is missing (vips or the AI, with the command).
 - **Screensaver.** `#/saver` is a slideshow with no controls: photos with `saver=1`, or backdrops of films and shows that the profile may see when there are none. It shows the time small in a corner that changes with each picture, moves slowly so that nothing burns in, never plays sound, and shows a plain dim logo that moves when it is not signed in or the gateway is away. It tries again each minute.
 
 ## The TV app
