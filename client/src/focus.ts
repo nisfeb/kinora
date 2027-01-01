@@ -77,8 +77,9 @@ function step(dir: string) {
   return best
   }
   const inDock = !!cur && dock(cur)
-  // Left and right stay in the bar. A title behind it can be nearer than the next button.
-  const best = near(inDock ? (dir === 'ArrowLeft' || dir === 'ArrowRight' ? all.filter(dock) : all) : all.filter(e => !dock(e))) || (inDock ? null : near(all.filter(dock)))
+  // Left and right stay in the music bar and in the header. A title behind it or a button under it can be nearer than the next one.
+  const bar = dir === 'ArrowLeft' || dir === 'ArrowRight' ? cur?.closest('[data-dock], header') : null
+  const best = bar ? near(all.filter(e => bar.contains(e))) : near(inDock ? all : all.filter(e => !dock(e))) || (inDock ? null : near(all.filter(dock)))
   if (!best) return false
   moved = true
   go(best)

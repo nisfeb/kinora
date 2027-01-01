@@ -85,3 +85,17 @@ test('a page that nobody touches stays where it is when its lists are read again
   }
   expect(await at()).toEqual(before)
 })
+
+test('the ring round each tab of the header is whole', async ({ page }) => {
+  await open(page)
+  const tabs = page.locator('.top nav a')
+  await page.locator('.top .brandlink').focus()
+  for (let i = 0; i < await tabs.count(); i++) {
+    await page.keyboard.press('ArrowRight')
+    await expect(tabs.nth(i)).toBeFocused()
+    expect(await tabs.nth(i).evaluate(e => {
+      const s = getComputedStyle(e), out = parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset), a = e.getBoundingClientRect(), b = e.closest('nav')!.getBoundingClientRect()
+      return s.outlineStyle === 'solid' && a.left - out >= b.left - .5 && a.right + out <= b.right + .5 && a.top - out >= b.top - .5 && a.bottom + out <= b.bottom + .5
+    })).toBe(true)
+  }
+})
