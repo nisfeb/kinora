@@ -3,7 +3,7 @@
 const EXT = /\.[a-z0-9]{1,5}$/i;
 const QUALITY = /(?<![a-z0-9])(?:2160p|1080[pi]|720p|576p|480p|4k|uhd|hdr10|hdr|blu-?ray|bdrip|brrip|remux|web-?dl|web-?rip|hdtv|dvdrip|x26[45]|h ?26[45]|hevc|xvid|truehd|atmos|ac3|eac3|dts)(?![a-z0-9])/i;
 const EDITION = /(?<![a-z0-9])(?:director'?s cut|extended(?: cut| edition)?|theatrical(?: cut| edition)?|unrated|uncut|remastered|final cut|imax|special edition|ultimate edition|collector'?s edition)(?![a-z0-9])/i;
-const EXTRAS = /^(?:extras?|featurettes?|behind the scenes|deleted scenes?|interviews?|scenes|shorts|trailers?|other|samples?|subs|subtitles|@eadir|#recycle|\$recycle\.bin|lost\+found)$/i;
+const EXTRAS = /^(?:extras?|featurettes?|behind the scenes|deleted scenes?|interviews?|scenes|shorts|trailers?|other|plex versions|samples?|subs|subtitles|@eadir|#recycle|\$recycle\.bin|lost\+found)$/i;
 const SAMPLE = /^sample(?:[ ._-](?!.*\((?:19|20)\d\d\))|$)/i;
 const SKIP_FILE = /-(?:sample|trailer|featurette|behindthescenes|deleted|interview|scene|short|other)$|[ ._]trailer$/i;
 const GENERIC = /^(?:movie|film|video|main|feature)$/i;

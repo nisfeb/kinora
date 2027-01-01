@@ -90,7 +90,7 @@ test('a show may be called Extras, and a film Sample Size', () => {
 });
 
 test('extras, samples and trailers are skipped', () => {
-  for (const r of ['Film (2001)/Extras/x.mkv', 'Film/Sample/x.mkv', 'sample.mkv', 'Film-sample.mkv',
+  for (const r of ['Film (2001)/Extras/x.mkv', 'Film/Plex Versions/TV/x.mkv', 'Film/Sample/x.mkv', 'sample.mkv', 'Film-sample.mkv',
     'Film-trailer.mkv', 'Film trailer.mkv', 'Film/Behind The Scenes/a.mkv', '.hidden/x.mkv', 'Film/Featurettes/a.mkv']) {
     assert.equal(p(r, 'movie'), null, r);
   }
