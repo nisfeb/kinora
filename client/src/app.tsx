@@ -46,6 +46,7 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
   const top = r.path[0] || ''
   // Both the device and the profile must be the owner's. The gateway checks it again.
   const isOwner = !!me.owner && !!me1?.owner
+  const waiting = useApi<{ count: number }>(isOwner && !SHIP ? '/api/admin/reports' : null).data?.count // reports of a wrong match, as a number by the owner area
   // Before the page restores its focus, or the scroll to the top would undo it.
   useLayoutEffect(() => { window.scrollTo(0, 0) }, [r.key.split('?')[0]])
   // A new page takes the focus, unless the page or a dialog has it already. Not on the first load.
@@ -93,7 +94,7 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
             { value: '#/playlists', label: 'Playlists' },
             { value: '#/all', label: 'All titles' },
             ...(SHIP ? [] : [{ value: 'switch', label: 'Switch profile' }]),
-            ...(isOwner ? [{ value: 'owner', label: 'Owner area' }] : []),
+            ...(isOwner ? [{ value: 'owner', label: 'Owner area' + (waiting ? ` (${waiting})` : '') }] : []),
             ...(tvAgent() && layout !== 'normal' ? [] : [{ value: 'layout', label: 'TV layout: ' + LAYOUT_NAME[layout] }]), // a TV keeps its layout
             ...(SHIP ? [] : [{ value: 'out', label: 'Sign out' }]),
           ] as { value: string | null; label: string }[]}
