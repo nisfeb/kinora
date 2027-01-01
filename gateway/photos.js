@@ -33,6 +33,9 @@ const steps = [`
 `, `
   CREATE TABLE picks (lib TEXT NOT NULL REFERENCES libs (id) ON DELETE CASCADE, id TEXT NOT NULL, v INTEGER NOT NULL, PRIMARY KEY (lib, id));
   INSERT INTO picks SELECT lib, id, pick FROM photos WHERE pick IS NOT NULL;
+`, `
+  ALTER TABLE photos ADD COLUMN lewd INTEGER;
+  UPDATE photos SET vec = NULL, best = COALESCE(pick, 0) WHERE vec IS NOT NULL;
 `];
 
 // A search shows a picture when its vector is close enough to the words. Right hits of SigLIP 2 score 0.06

@@ -1,11 +1,12 @@
 # The AI of photo search. It reads one JSON object a line on stdin and answers one a line on stdout:
 #   {"n":1,"image":"<path of a JPEG>"} or {"n":2,"text":"two cats"}  ->  {"n":1,"v":"<base64>"} or {"n":1,"error":"..."}
-# A vector is 768 int8, the unit vector times 127. Both models load when they are first needed.
+# and for an image also "x", the chance in 1000 that it is lewd (rounded up), by a second model.
+# A vector is 768 int8, the unit vector times 127. The models load when they are first needed.
 # It has no network code and reads only the model folder (argv[1]) and the pictures that it is asked about.
 import base64, json, sys
 
 M = sys.argv[1] if len(sys.argv) > 1 else ''
-vision = text = tok = None
+vision = nudity = text = tok = None
 
 def session(name):
     import onnxruntime as o
@@ -20,13 +21,16 @@ def unit(x):
     return base64.b64encode(np.clip(np.rint(x * 127), -127, 127).astype('int8').tobytes()).decode()
 
 def see(path):
-    global vision
+    global vision, nudity
     import numpy as np
     from PIL import Image
     vision = vision or session('vision_model.onnx')
-    im = Image.open(path).convert('RGB').resize((224, 224), Image.BILINEAR)
-    px = ((np.asarray(im, dtype=np.float32) / 255 - .5) / .5).transpose(2, 0, 1)[None]
-    return unit(vision.run(['pooler_output'], {'pixel_values': px})[0])
+    nudity = nudity or session('nudity_model.onnx')
+    im = Image.open(path).convert('RGB')
+    def px(n):
+        return ((np.asarray(im.resize((n, n), Image.BILINEAR), dtype=np.float32) / 255 - .5) / .5).transpose(2, 0, 1)[None]
+    sfw, nsfw = nudity.run(['logits'], {'pixel_values': px(384)})[0].reshape(-1).astype('float64')
+    return {'v': unit(vision.run(['pooler_output'], {'pixel_values': px(224)})[0]), 'x': int(np.ceil(1000 / (1 + np.exp(sfw - nsfw))))}
 
 def read(q):
     global text, tok
@@ -42,7 +46,7 @@ for line in sys.stdin:
     try:
         r = json.loads(line)
         n = r['n']
-        out = {'n': n, 'v': see(r['image']) if 'image' in r else read(r['text'])}
+        out = {'n': n, **(see(r['image']) if 'image' in r else {'v': read(r['text'])})}
     except Exception as e:
         out = {'n': n, 'error': str(e)[:200]}
     sys.stdout.write(json.dumps(out) + '\n')

@@ -18,7 +18,8 @@ test('a text and a picture give a vector of 768 bytes', async (t) => {
   const a = await v.ask({ text: 'Two Cats' });
   assert.equal(a.length, DIM);
   assert.equal(new Int8Array(a.buffer, a.byteOffset, DIM)[spot('two cats')], 127);
-  assert.equal((await v.ask({ image: STUB })).length, DIM);
+  const r = await v.ask({ image: STUB });
+  assert.deepEqual([r.vec.length, r.lewd], [DIM, 0]);
 });
 
 test('a crash fails what waits and the AI rests, with no start storm', async (t) => {

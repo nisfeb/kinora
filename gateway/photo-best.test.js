@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { B, G, HASH, guess, margin } from './photo-good.js';
+import { B, G, HASH, LEWD, N, guess, margin } from './photo-good.js';
 import { Photos } from './photos.js';
 import { DIM } from './photo-vec.js';
 
@@ -145,7 +145,7 @@ test('the good ones are found by the AI from the lists, and again when the lists
   const A = (await p.save(null, { name: 'AI', paths: [a] })).id;
   await p.work.settled();
   const guide = p.db.prepare('SELECT kind, count(*) AS n FROM guide WHERE hash = ? GROUP BY kind ORDER BY kind').all(HASH).map((r) => [r.kind, r.n]);
-  assert.deepEqual(guide, [['b', B.length], ['g', G.length]], 'the descriptions went through the worker once and are kept');
+  assert.deepEqual(guide, [['b', B.length], ['g', G.length], ['n', N.length]], 'the descriptions went through the worker once and are kept');
   assert.equal(p.db.prepare("SELECT value FROM meta WHERE key = 'best'").get().value, HASH);
   // a picture that looks like a good description is good: give one the vector of the first
   const g0 = p.db.prepare("SELECT vec FROM guide WHERE kind = 'g' AND n = 0").get().vec;
@@ -184,10 +184,27 @@ test('a picture that the AI cannot read is not best, whatever its name said befo
   assert.deepEqual({ ...row(three) }, { best: 0, n: 0 });
 });
 
+test('the chance of nudity is kept with the picture and keeps it out of the good ones', T, async () => {
+  const a = tmp(); put(a, 'one.jpg');
+  const p = new Photos({ dir: tmp(), profiles: () => ps, ai: { cmd: ['env', 'X=900', process.execPath, STUB, 'ok'] }, work: { first: 0, poll: 20 } });
+  p.start(); live.push(p);
+  const A = (await p.save(null, { name: 'AI', paths: [a], profiles: { kid: 'best' } })).id;
+  await p.work.settled();
+  assert.equal(p.db.prepare('SELECT lewd FROM photos').get().lewd, 900);
+  // the vector of a good description does not help it
+  p.db.prepare("UPDATE photos SET vec = (SELECT vec FROM guide WHERE kind = 'g' AND n = 0)").run();
+  const again = async () => { p.db.prepare("DELETE FROM meta WHERE key = 'best'").run(); put(a, `${Math.random()}.jpg`); p.scan(A); await p.work.settled(); };
+  await again();
+  assert.equal((await list(p, KID)).total, 0);
+  p.db.prepare("UPDATE photos SET lewd = 0 WHERE name = 'one'").run();
+  await again();
+  assert.equal((await list(p, KID)).total, 1);
+});
+
 test('margin and guess', () => {
   const vec = (k) => { const b = Buffer.alloc(DIM); b.writeInt8(127, k); return b; };
-  const guide = { g: [new Int8Array(vec(1))], b: [new Int8Array(vec(2))] };
-  const p = { name: 'x', album: '', path: '/a/x.jpg', w: 1000, h: 800 };
+  const guide = { g: [new Int8Array(vec(1))], b: [new Int8Array(vec(2))], n: [new Int8Array(vec(4))] };
+  const p = { name: 'x', album: '', path: '/a/x.jpg', w: 1000, h: 800, lewd: 0 };
   assert.equal(margin(vec(1), guide), 1);
   assert.equal(margin(vec(2), guide), -1);
   assert.equal(guess({ ...p, vec: vec(1) }, guide, true), 1);
@@ -198,6 +215,12 @@ test('margin and guess', () => {
   assert.equal(guess({ ...p, vec: vec(1), name: 'Screenshot 1' }, guide, true), 0);
   assert.equal(guess({ ...p, vec: vec(1), h: 400 }, guide, true), 0);
   assert.equal(guess({ ...p, vec: vec(1), w: 2600, h: 1000 }, guide, true), 0);
+  // what nobody wants on a shared TV
+  for (const lewd of [null, undefined, LEWD, 1000]) assert.equal(guess({ ...p, vec: vec(1), lewd }, guide, true), 0, `lewd ${lewd}`);
+  assert.equal(guess({ ...p, vec: vec(1), lewd: LEWD - 1 }, guide, true), 1);
+  const both = vec(1); both.writeInt8(126, 4); // as near to a good description as to one of the third list
+  assert.equal(margin(both, guide), 1);
+  assert.equal(guess({ ...p, vec: both }, guide, true), 0);
   assert.equal(guess({ ...p, cam: 1 }, null, false), 1);
   assert.equal(guess({ ...p, name: 'IMG_20240101_101010' }, null, false), 1);
   assert.equal(guess({ ...p, name: 'plan' }, null, false), 0);

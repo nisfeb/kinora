@@ -19,6 +19,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (mode === 'wrong-n') return say({ n: r.n + 1, v: vec(1) });
     if (mode === 'short') return say({ n: r.n, v: Buffer.alloc(5).toString('base64') });
     if (mode === 'error' && r.image) return say({ n: r.n, error: 'cannot read' });
-    say({ n: r.n, v: vec(r.text !== undefined ? spot(r.text) : statSync(r.image).size % 768) });
+    say({ n: r.n, x: +(process.env.X ?? 0), v: vec(r.text !== undefined ? spot(r.text) : statSync(r.image).size % 768) });
   });
 }

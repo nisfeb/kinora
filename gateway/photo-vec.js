@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 const SCRIPT = new URL('./photo-ai.py', import.meta.url).pathname;
-const FILES = ['vision_model.onnx', 'text_model_quantized.onnx', 'tokenizer.json'];
+const FILES = ['vision_model.onnx', 'text_model_quantized.onnx', 'tokenizer.json', 'nudity_model.onnx'];
 export const DIM = 768;
 
 export class Vec {
@@ -22,7 +22,8 @@ export class Vec {
   // 'off' is not installed, 'failed' is resting after a fault, else 'on'
   state() { return !this.present() ? 'off' : Date.now() < this.#until ? 'failed' : 'on'; }
 
-  // body is {image: path} or {text}. Gives the vector as a Buffer of 768 bytes. An `error` of the AI for one picture
+  // body is {image: path} or {text}. Gives the vector as a Buffer of 768 bytes, and for an image
+  // {vec, lewd}, where lewd is the chance of nudity in 1000. An `error` of the AI for one picture
   // rejects only that one. Anything else that goes wrong rejects all that wait and starts the rest.
   ask(body) {
     if (this.#closed) return Promise.reject(new Error('stopped'));
@@ -74,11 +75,11 @@ export class Vec {
       const job = this.#cur;
       const v = typeof r?.v === 'string' ? Buffer.from(r.v, 'base64') : null;
       // anything that is not the answer to what was asked means that the process cannot be trusted
-      if (!job || r?.n !== job.n || (v ? v.length !== DIM || v.toString('base64') !== r.v : typeof r.error !== 'string')) return this.#die(new Error('the AI gave an answer that is not its own'));
+      if (!job || r?.n !== job.n || (v ? v.length !== DIM || v.toString('base64') !== r.v || (job.kind === 'image' && !(Number.isInteger(r.x) && r.x >= 0 && r.x <= 1000)) : typeof r.error !== 'string')) return this.#die(new Error('the AI gave an answer that is not its own'));
       clearTimeout(job.timer);
       this.#cur = null;
       this.#seen.add(job.kind);
-      if (v) job.res(v); else job.rej(Object.assign(new Error(r.error), { picture: true }));
+      if (v) job.res(job.kind === 'image' ? { vec: v, lewd: r.x } : v); else job.rej(Object.assign(new Error(r.error), { picture: true }));
       if (this.#queue.length) this.#pump();
       else this.#idle = setTimeout(() => this.#end(), this.#o.idle).unref();
     }

@@ -6,7 +6,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readdir, realpath, rename, rm, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, extname, join, sep } from 'node:path';
 import { exec } from './media/probe.js';
-import { B, G, HASH, guess } from './photo-good.js';
+import { B, G, HASH, N, guess } from './photo-good.js';
 
 const KINDS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.tif', '.tiff', '.heic', '.heif', '.avif']);
 const RAW = new Set(['.dng', '.cr2', '.cr3', '.nef', '.arw', '.orf', '.rw2', '.raf']);
@@ -268,7 +268,7 @@ export class Work {
     const todo = [[root, real, '']];
     const put = this.#db.prepare('INSERT INTO photos (id, lib, path, album, name, size, mtime, tag, pick) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, (SELECT v FROM picks WHERE lib = ?2 AND id = ?1))');
     const got = this.#db.prepare('SELECT id, size, mtime, tag, w, best FROM photos WHERE path = ?');
-    const changed = this.#db.prepare('UPDATE photos SET size = ?, mtime = ?, tag = ?, w = NULL, h = NULL, vec = NULL, error = NULL WHERE id = ?');
+    const changed = this.#db.prepare('UPDATE photos SET size = ?, mtime = ?, tag = ?, w = NULL, h = NULL, vec = NULL, lewd = NULL, error = NULL WHERE id = ?');
     while (todo.length) {
       await this.#calm();
       const [dir, dreal, rel] = todo.pop();
@@ -397,9 +397,9 @@ export class Work {
     try {
       const file = copy(this.#dir, row.tag, 480);
       if (!(await stat(file).catch(() => null))) await render(this.#dir, await this.#real(row), row.tag, 480, { signal: this.#ac.signal, nice: true, raw: RAW.has(extname(row.path).toLowerCase()) });
-      const vec = await this.#vec.ask({ image: file });
-      const g = guess({ ...row, vec }, this.#guide, true), best = row.pick ?? g;
-      db.prepare('UPDATE photos SET vec = ?, best = COALESCE(pick, ?) WHERE id = ? AND tag = ?').run(vec, g, row.id, row.tag);
+      const { vec, lewd } = await this.#vec.ask({ image: file });
+      const g = guess({ ...row, vec, lewd }, this.#guide, true), best = row.pick ?? g;
+      db.prepare('UPDATE photos SET vec = ?, lewd = ?, best = COALESCE(pick, ?) WHERE id = ? AND tag = ?').run(vec, lewd, g, row.id, row.tag);
       if (best !== row.best) this.#dirt(row.lib, true, best === 1); // the words find it now: the page is the same
       this.scan.seen++;
     } catch (e) {
@@ -418,14 +418,14 @@ export class Work {
 
   // ---- good pictures
 
-  // The vectors of the descriptions of good and bad pictures, kept in the database under the hash of the lists.
+  // The vectors of the three lists of descriptions, kept in the database under the hash of the lists.
   // Null while the AI has not made them.
   guide() {
     if (this.#guide) return this.#guide;
     const rows = this.#db.prepare('SELECT kind, vec FROM guide WHERE hash = ? ORDER BY kind, n').all(HASH);
-    if (rows.length !== G.length + B.length) return null;
+    if (rows.length !== G.length + B.length + N.length) return null;
     const of = (k) => rows.filter((r) => r.kind === k).map((r) => new Int8Array(r.vec.buffer, r.vec.byteOffset, r.vec.length));
-    return (this.#guide = { g: of('g'), b: of('b') });
+    return (this.#guide = { g: of('g'), b: of('b'), n: of('n') });
   }
   // the guess of a row, as it is now, for the owner's "back to the guess"
   guess(row) { return guess(row, this.guide(), this.#vec.present()); }
@@ -437,7 +437,7 @@ export class Work {
     if (!this.guide()) {
       try {
         const rows = [];
-        for (const [kind, l] of [['g', G], ['b', B]]) for (const [n, t] of l.entries()) rows.push([kind, n, await this.#vec.ask({ text: t })]);
+        for (const [kind, l] of [['g', G], ['b', B], ['n', N]]) for (const [n, t] of l.entries()) rows.push([kind, n, await this.#vec.ask({ text: t })]);
         db.exec('BEGIN');
         db.prepare('DELETE FROM guide').run();
         for (const [kind, n, v] of rows) db.prepare('INSERT INTO guide (hash, kind, n, vec) VALUES (?, ?, ?, ?)').run(HASH, kind, n, v);
@@ -449,7 +449,7 @@ export class Work {
       }
     }
     if (db.prepare("SELECT 1 FROM meta WHERE key = 'best' AND value = ?").get(HASH)) return true;
-    const sel = db.prepare('SELECT rowid AS r, id, lib, album, name, path, w, h, cam, best, pick, vec FROM photos WHERE w IS NOT NULL AND rowid > ? ORDER BY rowid LIMIT 500');
+    const sel = db.prepare('SELECT rowid AS r, id, lib, album, name, path, w, h, cam, best, pick, vec, lewd FROM photos WHERE w IS NOT NULL AND rowid > ? ORDER BY rowid LIMIT 500');
     const set = db.prepare('UPDATE photos SET best = COALESCE(pick, ?) WHERE id = ?');
     const moved = new Set();
     for (let at = 0;;) {
