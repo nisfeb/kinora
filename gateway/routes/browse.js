@@ -389,7 +389,7 @@ export function browse(ctx) {
       title: (n) => (n.kind === 'album' || n.kind === 'track' ? n.t.replace(/^(?:the|a|an) /, '') : n.it.sort || n.t), added: (n) => n.it.added, year: when, duration: (n) => n.it.duration ?? 0,
       rating: (n) => ageOf(n.it.rating), // null when unknown, and those go last
     };
-    if (!Object.hasOwn(keys, sort)) throw fail(400, 'bad-request', 'Unknown sort.');
+    if (sort !== 'random' && !Object.hasOwn(keys, sort)) throw fail(400, 'bad-request', 'Unknown sort.');
     const year = int(q.year, null, 0, 3000), offset = int(q.offset, 0, 0, 1e7), limit = int(q.limit, 60, 1, 200);
     const { x, vis, st, card: c } = await scope(who);
     if (q.kind && !['movie', 'show', 'artist', 'album', 'track'].includes(q.kind)) throw fail(400, 'bad-request', 'Unknown kind.');
@@ -417,6 +417,12 @@ export function browse(ctx) {
     for (const n of list) { const k = filmOf(w, n); if (k) push(same, k, n.ref); }
     list = once(w, st, list);
     if (q.unwatched === '1') list = list.filter((n) => (n.kind === 'show' ? c(n).unwatched > 0 : !st.watch.get(n.ref)?.done));
+    // Surprise me: films up to so many minutes. The same list as above, so the same visibility.
+    if (q.maxDuration !== undefined) { const ms = int(q.maxDuration, 0, 1, 1e5) * 60000; list = list.filter((n) => n.it.duration > 0 && n.it.duration <= ms); }
+    if (sort === 'random') { // a fresh order each time, so it is for the first page only
+      for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+      return { total: list.length, items: list.slice(0, limit).map(c), genres, years, collections, labels };
+    }
     const k = keys[sort], sign = (dir ?? (sort === 'title' ? 'asc' : 'desc')) === 'asc' ? 1 : -1;
     list.sort((a, b) => {
       const x = k(a), y = k(b);

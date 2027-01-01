@@ -293,6 +293,7 @@ html[data-tv] .controls { padding-bottom: 2.5rem; }
 .buttons .btn.round:hover { background: rgba(255, 255, 255, .15); }
 .buttons .btn.big { background: var(--accent); }
 .buttons .menuwrap .trigger { width: 2.9rem; padding: 0; background: none; }
+.buttons .menuwrap .trigger:has(> span) { width: auto; padding: 0 .7rem; gap: .3rem; } /* "28 min" and "1.5×" need room */
 .buttons .menuwrap .trigger:hover { background: rgba(255, 255, 255, .15); }
 .slider { position: relative; flex: 1; height: 2rem; display: flex; align-items: center; cursor: pointer; touch-action: none; border-radius: .3rem; }
 .slider.vol { flex: none; width: 6rem; }
@@ -311,6 +312,8 @@ html[data-tv] .controls { padding-bottom: 2.5rem; }
 .tip small { color: var(--accent); }
 .thumbimg { width: 10rem; aspect-ratio: 16 / 9; object-fit: cover; border-radius: .4rem; background: #000; }
 .skipbtn { position: absolute; right: var(--pad); bottom: 7rem; z-index: 4; background: var(--raise); border: 1px solid var(--line); }
+.sleepnote { position: absolute; left: var(--pad); bottom: 7rem; z-index: 5; display: flex; align-items: center; gap: .8rem; padding: .6rem .9rem; border-radius: var(--r); background: var(--raise); border: 1px solid var(--line); }
+.sleepnote b { color: var(--accent); }
 .upnext { position: absolute; right: var(--pad); bottom: 7rem; z-index: 5; display: flex; gap: 1rem; padding: .9rem; border-radius: var(--r); background: var(--raise); border: 1px solid var(--line); box-shadow: 0 1rem 2.5rem rgba(0, 0, 0, .6); max-width: calc(100% - 2 * var(--pad)); }
 .upnext > div:last-child { display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
 .upnext small { color: var(--accent); font-weight: 700; }
@@ -321,11 +324,12 @@ html[data-tv] .controls { padding-bottom: 2.5rem; }
   .btn.round { width: 2.3rem; min-height: 2.3rem; }
   .buttons .btn.big { width: 3rem; min-height: 3rem; }
   .buttons .menuwrap .trigger { width: 2.3rem; }
+  .buttons .menuwrap .trigger:has(> span) { width: auto; padding: 0 .4rem; font-size: .8rem; }
   .buttons .mute, .slider.vol, .kbhelp { display: none; }
   .buttons .grow { display: none; }
   .buttons { justify-content: space-between; }
   .buttons > :last-child { margin-left: auto; }
-  .upnext, .skipbtn { bottom: 9rem; }
+  .upnext, .skipbtn, .sleepnote { bottom: 9rem; }
   .playshell:has(.skipbtn) .roomnote, body:has(.skipbtn) .toast { bottom: 12.5rem; }
   .up-art { display: none; }
 }
@@ -455,3 +459,25 @@ html[data-tv] .invite .btn { order: -1; } /* the buttons at the left edge, where
 .tmdb-credit { display: flex; align-items: center; gap: .7rem; font-size: .8rem; margin: 2rem 0 .5rem; padding: 0; }
 .tmdb-credit img { flex: none; height: 1.25rem; width: auto; }
 @media (max-width: 700px) { .pghead .avatar { width: 4.6rem; height: 4.6rem; font-size: 1.8rem; } }
+
+/* Surprise me */
+.dialog:has(> .surprise) { width: min(38rem, 100%); text-align: left; }
+.surprise { display: flex; flex-direction: column; gap: .7rem; }
+.surprise h2 { margin: 0; }
+.surprise .bar-tools { margin: 0; }
+.sp-pick { display: flex; gap: 1rem; align-items: flex-start; }
+.sp-pick[aria-busy="true"] { opacity: .5; }
+.sp-pick-art { flex: none; width: 7.5rem; aspect-ratio: 2 / 3; border-radius: .5rem; overflow: hidden; background: var(--surface); }
+.sp-pick-art img, .sp-pick-art .sk { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sp-pick-text { min-width: 0; display: flex; flex-direction: column; gap: .3rem; }
+.sp-pick-text h3 { margin: 0; }
+.sp-pick-text p { margin: 0; }
+.sp-pick-text .blurb { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.surprise .actions { margin-top: .2rem; }
+@media (max-width: 700px) { .sp-pick-art { width: 5.5rem; } .surprise .actions .btn { flex: 1 1 auto; justify-content: center; } }
+html[data-tv] .sp-pick-art { width: 6rem; }
+html[data-tv] .sp-pick-text .blurb { -webkit-line-clamp: 3; }
+html[data-tv] .dialog:has(> .surprise) { padding: 1rem 1.4rem; gap: .5rem; }
+/* the tools of a library must stay on one line beside the title, so there the button is its icon */
+.libtop .surprisebtn span { display: none; }
+html .library .bar-tools .btn.surprisebtn { padding-left: .2rem; padding-right: .2rem; }

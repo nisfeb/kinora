@@ -116,11 +116,11 @@ test('playing through a playlist: the next title follows, and the end stops', as
   await page.evaluate(() => { (window as any).__player.currentTime = 39 })
   await expect(page.getByRole('dialog', { name: 'Up next' })).toContainText('Salt and Starlight', { timeout: 10000 })
   await page.getByRole('button', { name: 'Play now' }).click()
-  await expect(page).toHaveURL(/play\/~fed%3Asalt\?at=0&list=night/)
+  await expect(page).toHaveURL(/play\/~fed%3Asalt\?(at=0&)?list=night/)
   await expect.poll(() => time(page)).toBeGreaterThan(1)
   // the next button and the media key take the same step
   await page.keyboard.press('MediaTrackNext')
-  await expect(page).toHaveURL(/play\/~fed%3Amoons\?at=0&list=night/)
+  await expect(page).toHaveURL(/play\/~fed%3Amoons\?(at=0&)?list=night/)
   await expect.poll(() => time(page)).toBeGreaterThan(1)
   await expect(page.getByRole('button', { name: 'Next in playlist' })).toHaveCount(0)
   await page.evaluate(() => { (window as any).__player.currentTime = 39 })

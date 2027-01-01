@@ -427,7 +427,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
         if (dirQ && dirQ !== 'asc' && dirQ !== 'desc') return bad('dir is asc or desc.')
         const age = i => (i.rating in AGES ? AGES[i.rating] : null)
         const keys = { title: i => i.title.toLowerCase(), added: i => i.added, year: i => i.year ?? 0, duration: i => i.duration ?? 0, rating: age }
-        if (!(sort in keys)) return bad('Unknown sort.')
+        if (sort !== 'random' && !(sort in keys)) return bad('Unknown sort.')
         const year = int(q.get('year'), null, 0, 3000), off = int(q.get('offset'), 0, 0, 1e7), lim = int(q.get('limit'), 60, 1, 200)
         if ([year, off, lim].some(Number.isNaN)) return bad('A number is out of range.')
         // A music library lists artists. kind=album or kind=track lists the others. Without a music library the list is films and shows.
@@ -453,6 +453,8 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
         if (q.get('collection')) list = list.filter(i => i.collections.includes(q.get('collection')))
         if (year !== null) list = list.filter(i => i.year === year)
         if (q.get('unwatched') === '1') list = list.filter(i => (i.kind === 'show' ? card(i).unwatched > 0 : !watch.get(i.ref)?.done))
+        if (q.has('maxDuration')) { const m = int(q.get('maxDuration'), 0, 1, 1e5); if (Number.isNaN(m)) return bad('A number is out of range.'); list = list.filter(i => i.duration > 0 && i.duration <= m * 60000) }
+        if (sort === 'random') return send(res, 200, { total: list.length, items: list.map(i => [Math.random(), i]).sort((a, b) => a[0] - b[0]).slice(0, lim).map(a => C(a[1])), genres, years, collections, labels: [...new Set(shown(pid).flatMap(i => i.labels))].sort() })
         const k = keys[sort], sign = (dirQ ?? (sort === 'title' ? 'asc' : 'desc')) === 'asc' ? 1 : -1
         const byTitle = (a, b) => (a.title.toLowerCase() < b.title.toLowerCase() ? -1 : 1)
         list.sort((a, b) => {

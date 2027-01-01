@@ -5,6 +5,7 @@ import { ListView, useBarHeight, useView, ViewMenu } from './libview'
 import { go } from './route'
 import { TrackList } from './musicui'
 import { SelectBar, SelectButton, useSelection } from './select'
+import { SurpriseButton } from './surprise'
 import { CardView, Icon, Menu } from './ui'
 
 const SORTS = [
@@ -118,6 +119,7 @@ export function LibraryPage({ ref0, q, owner }: { ref0: string; q: URLSearchPara
         {(collections.length > 0 || collection) && <Menu label="Collection" text={collection || 'All collections'} value={collection}
           options={[{ value: '', label: 'All collections' }, ...collections.map(c => ({ value: c, label: c }))]} onPick={v => nav({ collection: v })} />}
         {label && <button class="btn" aria-pressed="true" aria-label={'Label ' + label + ', remove'} onClick={() => nav({ label: '' })}>Label: {label}<Icon n="close" /></button>}
+        {!music && <SurpriseButton scope={ref0} shows={lib?.kind === 'show'} genre={genre} extra={FILTERS.filter(k => k !== 'genre' && f[k]).map(k => `&${k}=` + encodeURIComponent(f[k])).join('')} />}
         {!music && <button class="btn" aria-pressed={unwatched} onClick={() => nav({ unwatched: unwatched ? '' : '1' })}>Unwatched</button>}
         {(genre || year || collection || label || unwatched) && <button class="btn" onClick={() => nav({ genre: '', year: '', collection: '', label: '', unwatched: '' })}>Clear filters</button>}
         {owner && !SHIP && kind !== 'track' && (sel.on || (first.data ? total > 0 : !first.error)) && <SelectButton sel={sel} />}
