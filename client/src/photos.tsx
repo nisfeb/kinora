@@ -11,8 +11,13 @@ import './photos.css'
 export { Saver } from './saver'
 
 const GAP = 4
+// The place on the page: the photo that starts the first whole row under the header, and how far down the screen that row is.
+type Spot = { i: number; id?: string; dy: number }
+// From the layout, as the page is still sliding in when it is measured.
+const topOf = (e: HTMLElement | null) => { let y = 0; for (; e; e = e.offsetParent as HTMLElement | null) y += e.offsetTop; return y }
+const headH = () => document.querySelector('.top')?.getBoundingClientRect().height ?? 0
 type Row = { top: number; h: number; head?: string; hd?: boolean; start: number; n: number }
-type Lay = { rows: Row[]; pr: Row[]; tops: Float64Array; height: number }
+type Lay = { rows: Row[]; pr: Row[]; tops: Float64Array; ptops: Float64Array; height: number }
 
 // Every row has its place from the month counts, before a photo is there. So nothing moves when pages arrive.
 function layout(months: [string, number][], total: number, cols: number, s: number, hh: number): Lay {
@@ -27,7 +32,7 @@ function layout(months: [string, number][], total: number, cols: number, s: numb
     }
     start += count
   }
-  return { rows, pr, tops: Float64Array.from(rows, r => r.top), height: y }
+  return { rows, pr, tops: Float64Array.from(rows, r => r.top), ptops: Float64Array.from(pr, r => r.top), height: y }
 }
 // The last row that starts at or above y.
 const find = (tops: Float64Array, y: number) => { let lo = 0, hi = tops.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (tops[m] <= y) lo = m; else hi = m - 1 } return lo }
@@ -53,14 +58,45 @@ function VGrid({ list, at, bar, viewing }: { list: PList; at: (p: Photo) => stri
   const L = useRef(lay); L.current = lay
   const G = useRef(geo); G.current = geo
   const [, tick] = useState(0)
+  // The place is kept in the history entry, so Back and a reload find it, and a new visit starts at the top.
+  const spot = useRef<Spot | null | undefined>(undefined)
+  if (spot.current === undefined) spot.current = history.state?.spot ?? null
+  const back = useRef(!!spot.current) // came back to a place, so the focus does not move the page
+  const rowY = useRef(-1), set = useRef(-1) // where the row of the spot was, and the scroll that was set here and not by a person
+  const V = useRef(viewing); V.current = viewing
+  const hash = useRef(''); if (!viewing) hash.current = location.hash
+  const spotY = () => {
+    const p = spot.current!, n = p.id ? list.local(p.id) : null
+    if (n !== null) p.i = n // photos came or went above it. ponytail: one that moved further than the pages read again keeps its number
+    return G.current.top + L.current.pr[findRow(L.current.pr, Math.min(p.i, list.total - 1))].top
+  }
+  // Puts the row of the spot back where it was on the screen, when it has moved.
+  const hold = (force = false) => {
+    if (!spot.current || !G.current.w) return
+    const y = spotY()
+    if (!force && y === rowY.current) return
+    rowY.current = y
+    scrollTo(0, y - spot.current.dy); set.current = scrollY
+  }
+  const mark = () => {
+    if (V.current || !G.current.w || Math.abs(scrollY - set.current) < 2) return
+    set.current = -1
+    const g = G.current, { pr, ptops } = L.current, y = scrollY + headH()
+    if (y <= g.top) { spot.current = null; return }
+    const k = Math.min(find(ptops, y - g.top - 1) + 1, pr.length - 1), i = pr[k].start
+    rowY.current = g.top + pr[k].top
+    spot.current = { i, id: list.get(i)?.id, dy: rowY.current - scrollY }
+  }
+  const save = () => { if (!V.current && location.hash === hash.current) history.replaceState(spot.current && { spot: spot.current }, '') }
 
   // Cells are as large as lets three rows and a heading fit under the tools. Their columns fill the width.
+  // The height is not innerHeight, which changes on a phone as the address bar comes and goes.
   const measure = () => {
     const el = box.current
     if (!el) return
     const cs = getComputedStyle(document.documentElement), rem = parseFloat(cs.fontSize)
-    const w = el.clientWidth, top = el.getBoundingClientRect().top + scrollY, hh = Math.round(2.4 * rem)
-    const room = innerHeight - top - (parseFloat(cs.scrollPaddingBottom) || 0) - hh
+    const w = el.clientWidth, top = topOf(el), hh = Math.round(2.4 * rem)
+    const room = document.documentElement.clientHeight - top - (parseFloat(cs.scrollPaddingBottom) || 0) - hh - 2 // the layout gives whole pixels, so the real top may be a little lower
     const s = Math.max(64, Math.min(w < 700 ? 130 : 190, Math.floor(room / 3) - GAP))
     const cols = Math.max(2, Math.ceil((w + GAP) / (s + GAP)))
     const n = { w, top, s: Math.floor((w - (cols - 1) * GAP) / cols), cols, hh }
@@ -82,12 +118,15 @@ function VGrid({ list, at, bar, viewing }: { list: PList; at: (p: Photo) => stri
     setWin(w => w[0] === a && w[1] === b ? w : [a, b])
   }
   useEffect(() => {
-    let f = 0
-    const on = () => { if (!f) f = requestAnimationFrame(() => { f = 0; update() }) }
-    addEventListener('scroll', on, { passive: true })
-    return () => { removeEventListener('scroll', on); cancelAnimationFrame(f) }
+    let f = 0, t = 0
+    const on = () => { if (!f) f = requestAnimationFrame(() => { f = 0; mark(); update(); clearTimeout(t); t = window.setTimeout(save, 150) }) }
+    // The page went to its top for a new address, after the layout here.
+    if (spot.current) hold(true); else if (!viewing && scrollY + headH() > G.current.top) scrollTo(0, 0)
+    addEventListener('scroll', on, { passive: true }); addEventListener('click', save, true); addEventListener('pagehide', save)
+    return () => { removeEventListener('scroll', on); removeEventListener('click', save, true); removeEventListener('pagehide', save); cancelAnimationFrame(f); clearTimeout(t) }
   }, [])
-  useLayoutEffect(update, [lay, geo.top])
+  useLayoutEffect(() => { hold(); update() }, [lay, geo.top])
+  useLayoutEffect(() => { if (!viewing) { hold(true); update() } }, [viewing]) // the screen may have turned while a photo was open
   const [a, b] = win
   const first = lay.rows[Math.min(a, lay.rows.length - 1)]
   useEffect(() => { if (first) list.ensure(first.start, lay.rows[Math.min(b, lay.rows.length - 1)].start + geo.cols) }, [a, b, lay, list.ready])
@@ -95,14 +134,16 @@ function VGrid({ list, at, bar, viewing }: { list: PList; at: (p: Photo) => stri
   // A row is brought into view, with its heading when it is the first of a month. The page scrolls only on a key.
   const reveal = (i: number, far = false) => {
     const r = lay.pr[findRow(lay.pr, i)], g = G.current
-    const hd = document.querySelector('.top')?.getBoundingClientRect().height ?? 0
+    const hd = headH()
     const low = parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0
     const y0 = g.top + r.top - (r.hd ? g.hh : 0), y1 = g.top + r.top + r.h
-    const seen = y0 >= scrollY + hd && y1 <= scrollY + innerHeight - low
-    if (!seen) scrollTo(0, y0 < scrollY + hd || far ? y0 - hd - 8 : y1 - innerHeight + low)
+    const a = scrollY + hd, b = scrollY + innerHeight - low
+    const some = y1 > a && y0 < b, seen = y0 >= a && y1 <= b
+    // After the viewer a photo that shows in part stays where it is, and one that is far goes to the middle.
+    if (!seen && !(far && some && !isTv())) scrollTo(0, far && !some ? (y0 + y1 - hd - innerHeight + low) / 2 : y0 < a ? y0 - hd - 8 : y1 - innerHeight + low)
     update()
   }
-  const focusAt = (i: number, far = false) => { if (i < 0 || i >= list.total) return; want.current = i; pin.current = findRow(lay.pr, i); reveal(i, far); tick(n => n + 1) }
+  const focusAt = (i: number, far = false, still = false) => { if (i < 0 || i >= list.total) return; want.current = i; pin.current = findRow(lay.pr, i); if (!still) reveal(i, far); tick(n => n + 1) }
   useLayoutEffect(() => {
     if (want.current === null) return
     const el = box.current?.querySelector<HTMLElement>(`a[data-i="${want.current}"]`)
@@ -114,10 +155,11 @@ function VGrid({ list, at, bar, viewing }: { list: PList; at: (p: Photo) => stri
     const from = list.last ?? recall(location.hash), a = document.activeElement
     if (!from && !isTv()) return
     if (!list.last && a && a !== document.body && a.id !== 'main') return // whoever moved already keeps the place
-    list.last = null
-    if (!from) { focusAt(0); return }
+    const still = back.current && !list.last
+    list.last = null; back.current = false
+    if (!from) { focusAt(spot.current?.i ?? 0); return }
     let live = true
-    list.where(from).then(i => { if (live && i !== null) focusAt(i, true) })
+    list.where(from).then(i => { if (live && i !== null) focusAt(i, true, still) })
     return () => { live = false }
   }, [list.ready, viewing])
 
@@ -221,7 +263,7 @@ export function PhotoPage({ id, q, owner }: { id: string; q: URLSearchParams; ow
         list?.error && !list.ready ? <p class="lede">{list.error.message} <button class="btn" onClick={() => void list.load(0)}>Try again</button></p> :
         !list?.ready ? <div class="pgrid" style={{ height: '40vh' }} aria-busy="true" /> :
         !total ? <p class="lede">{words ? `Nothing found for \u201c${words}\u201d.` : 'No photos here yet.'}</p> :
-        <VGrid list={list} bar={bar} viewing={viewing} at={p => url({ at: p.id })} />}
+        <VGrid key={list.base} list={list} bar={bar} viewing={viewing} at={p => url({ at: p.id })} />}
       {viewing && list && <AtRoot><Viewer list={list} id={id} q={q} owner={owner} /></AtRoot>}
     </section>
   )

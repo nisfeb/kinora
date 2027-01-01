@@ -22,10 +22,13 @@ export class PList {
   constructor(public base: string) {}
   get = (i: number) => this.pages.get(Math.floor(i / PAGE))?.[i % PAGE]
   private tell() { this.subs.forEach(f => f()) }
+  local(id: string): number | null {
+    for (const [p, items] of this.pages) { const k = items.findIndex(x => x.id === id); if (k >= 0) return p * PAGE + k }
+    return null
+  }
   // The place of a photo in the whole list, or null.
   async where(id: string): Promise<number | null> {
-    for (const [p, items] of this.pages) { const k = items.findIndex(x => x.id === id); if (k >= 0) return p * PAGE + k }
-    return api<Answer>(`/api/photos?${this.base}&offset=0&limit=1&at=${enc(id)}`).then(d => d.at, () => null)
+    return this.local(id) ?? api<Answer>(`/api/photos?${this.base}&offset=0&limit=1&at=${enc(id)}`).then(d => d.at, () => null)
   }
   // Page 0 has the months.
   load(p: number): Promise<void> {

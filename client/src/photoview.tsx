@@ -25,7 +25,7 @@ export function Viewer({ list, id, q, owner }: { list: PList; id: string; q: URL
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   const cur = mode === 'random' ? feed.current[pos] : idx === null ? undefined : list.get(idx)
-  if (cur) list.last = cur.id // where the focus comes home to, set as the photo shows
+  if (cur && mode === 'order') list.last = cur.id // where the focus comes home to, set as the photo shows. A shuffle does not move the list
   const nextOf = () => mode === 'random' ? feed.current[pos + 1] : idx === null ? undefined : list.get(list.total ? (idx + 1) % list.total : 0)
   const clean = () => { const n = new URLSearchParams(q); n.delete('at'); n.delete('show'); return '#/photos' + (id ? '/' + encodeURIComponent(id) : '') + (String(n) ? '?' + n : '') }
   const close = () => { closing.current = true; if (opened.v) { opened.v = false; history.back() } else go(clean(), true) }

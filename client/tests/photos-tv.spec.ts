@@ -14,7 +14,7 @@ for (const [name, w, h] of [['tv', 960, 540], ['laptop', 1366, 650]] as const) {
     await owner(page)
     await page.goto('/#/photos/family')
     await page.locator('a.pcell').first().waitFor()
-    expect(await rows(page)).toBeGreaterThanOrEqual(3)
+    await expect.poll(() => rows(page)).toBeGreaterThanOrEqual(3) // the page slides in first
   })
 }
 

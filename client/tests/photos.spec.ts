@@ -258,3 +258,106 @@ test('the owner page follows a scan that it starts', async ({ page }) => {
   await expect(box).toContainText('of 20')
   await expect(box).toHaveAttribute('data-scan', 'idle')
 })
+
+test.describe('the place on the page', () => {
+  // The photo at the top of the view and where it stands on the screen.
+  const top = (page: Page) => page.evaluate(() => {
+    const hd = document.querySelector('.top')?.getBoundingClientRect().height ?? 0
+    const e = [...document.querySelectorAll<HTMLElement>('a.pcell')].filter(e => e.getBoundingClientRect().top >= hd).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || +a.dataset.i! - +b.dataset.i!)[0]
+    return e ? [e.dataset.fk, Math.round(e.getBoundingClientRect().top)] : []
+  })
+  const open = async (page: Page, q = '') => {
+    await owner(page)
+    await page.goto('/#/photos/family' + q)
+    await page.locator('a.pcell').first().waitFor()
+    await page.evaluate(() => scrollTo(0, 1700))
+    await page.waitForTimeout(400) // the place is kept when the scroll has come to rest
+    const at = await top(page)
+    expect(at).toHaveLength(2)
+    return at
+  }
+  const grid = (page: Page) => page.locator('a.pcell').first()
+
+  test('Back and a reload keep it, and a new visit starts at the top', async ({ page }) => {
+    const at = await open(page)
+    await page.evaluate(() => { location.hash = '#/' })
+    await expect(grid(page)).toHaveCount(0)
+    await page.goBack()
+    await expect.poll(() => top(page)).toEqual(at)
+    await page.evaluate(() => { location.hash = '#/photos/family?view=albums' })
+    await expect(grid(page)).toHaveCount(0)
+    await page.goBack()
+    await expect.poll(() => top(page)).toEqual(at)
+    await page.reload()
+    await expect.poll(() => top(page)).toEqual(at)
+    await page.evaluate(() => { location.hash = '#/' })
+    await expect(grid(page)).toHaveCount(0)
+    await page.evaluate(() => { location.hash = '#/photos/family' })
+    await grid(page).waitFor()
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0)
+  })
+
+  test('a screen that turns and turns back keeps it, with a photo open too', async ({ page }) => {
+    const at = await open(page), vp = page.viewportSize()!, turned = { width: vp.height, height: vp.width }
+    await page.setViewportSize(turned)
+    await expect(page.locator(`a.pcell[data-fk="${at[0]}"]`)).toBeInViewport()
+    await page.setViewportSize(vp)
+    await expect.poll(() => top(page)).toEqual(at)
+    await page.locator(`a.pcell[data-fk="${at[0]}"]`).click()
+    await expect(page.locator('.pv-cap b')).toBeVisible()
+    await page.setViewportSize(turned)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: 'Photo viewer' })).toHaveCount(0)
+    await expect(page.locator(`a.pcell[data-fk="${at[0]}"]`)).toBeInViewport()
+    await page.setViewportSize(vp)
+    await expect.poll(() => top(page)).toEqual(at)
+  })
+
+  test('the viewer leaves it alone when its photo shows, and else brings the photo to the middle', async ({ page }) => {
+    const at = await open(page), pv = page.getByRole('dialog', { name: 'Photo viewer' })
+    await page.locator(`a.pcell[data-fk="${at[0]}"]`).click()
+    await expect(page.locator('.pv-cap b')).toBeVisible()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Escape')
+    await expect(pv).toHaveCount(0)
+    await page.waitForTimeout(200)
+    expect(await top(page)).toEqual(at)
+    await page.locator(`a.pcell[data-fk="${at[0]}"]`).click()
+    await expect(page.locator('.pv-cap b')).toBeVisible()
+    for (let i = 0; i < 70; i++) await page.keyboard.press('ArrowRight')
+    await expect.poll(() => page.url()).not.toContain(String(at[0]))
+    await page.waitForTimeout(300)
+    const id = new URL(page.url().replace('#', '')).searchParams.get('at')
+    await page.keyboard.press('Escape')
+    await expect(pv).toHaveCount(0)
+    const c = page.locator(`a.pcell[data-fk="${id}"]`)
+    await expect(c).toBeFocused()
+    await expect(c).toBeInViewport({ ratio: 1 })
+  })
+
+  test('a shuffle leaves it alone', async ({ page }) => {
+    const at = await open(page)
+    await page.locator(`a.pcell[data-fk="${at[0]}"]`).click()
+    await expect(page.locator('.pv-cap b')).toBeVisible()
+    await page.getByRole('button', { name: 'Shuffle' }).click()
+    await expect.poll(() => page.url()).toContain('show=random')
+    for (let i = 0; i < 5; i++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(50) }
+    await page.getByRole('button', { name: 'Close' }).click()
+    await expect(page.getByRole('dialog', { name: 'Photo viewer' })).toHaveCount(0)
+    await page.waitForTimeout(300)
+    expect(await top(page)).toEqual(at)
+  })
+
+  test('photos that go from above it do not move it', async ({ page }) => {
+    const at = await open(page, '?best=1')
+    // a whole row and more, so that every row would move up
+    for (const p of (await list(page, 'lib=family&best=1')).items.slice(0, 16)) await page.request.put('/api/admin/photos/family/' + p.id, { headers: X, data: { pick: false } })
+    const n = page.locator('.photos .head .muted')
+    await expect(n).toHaveText('180 photos')
+    await page.request.post('/api/admin/photos/scan', { headers: X, data: {} })
+    await expect(n).toHaveText('164 photos', { timeout: 15000 })
+    const c = page.locator(`a.pcell[data-fk="${at[0]}"]`)
+    await expect(c).toBeInViewport()
+    expect(Math.round((await c.boundingBox())!.y)).toBe(at[1])
+  })
+})
