@@ -73,6 +73,7 @@ export function ItemEdit({ d, onClose }: { d: Detail; onClose: () => void }) {
   return (
     <Modal label={'Edit ' + d.title} onClose={onClose} wide>
       <h2>Edit this {d.kind}</h2>
+      {d.versions && <p class="help">You have {d.versions.length} versions of this film. This changes only the one you opened, also who may see it. To tag all of them at once, select the film in its library.</p>}
       {loadErr ? <p class="err" role="alert">{loadErr}</p> : !got ? <p class="muted" role="status">Loading</p> : <Form d={d} got={got} onClose={onClose} />}
       {loadErr && <div class="row-btns"><button type="button" class="btn" onClick={onClose}>Close</button></div>}
     </Modal>

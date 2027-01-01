@@ -10,10 +10,12 @@ export type Card = {
   genres: string[]; collections?: string[]; labels?: string[]; people: Person[]; tagline: string; summary: string; studio: string
   duration: number; height: number; added?: number; art: Art
   watch: Watch | null; later: boolean; unwatched?: number
+  copies?: string[] // in a list: the refs of the other copies of this film
   show?: string | null; season?: number | null // episodes only
 }
 export type Detail = Card & {
   parents?: Card[]; children?: Card[]; next?: Card | null; related?: Card[]; download?: boolean
+  versions?: { ref: string; height: number; duration: number; size: number; edition: string }[] // the copies of this film, when there are several
   faces?: Record<string, string> // a picture for each person that TMDB lists by that name
 }
 export type Playlist = { id: string; name: string; at: number; items: Card[] }

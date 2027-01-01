@@ -1,4 +1,5 @@
 import { ageOf } from '../ages.js';
+import { filesOf } from '../media/open.js';
 
 // Browsing routes. Every answer is built from mirror.visible(pid), so an
 // item that is hidden looks exactly like one that does not exist.
@@ -80,6 +81,9 @@ const allTok = (ws, toks) => {
 const push = (m, k, v) => (m.get(k)?.push(v) ?? m.set(k, [v]));
 const byIndex = (a, b) => (a.it.index ?? 0) - (b.it.index ?? 0) || cmpTitle(a, b);
 const cmpTitle = (a, b) => (a.it.sort || a.t).localeCompare(b.it.sort || b.t);
+
+// How a copy of a film differs from the others, as its file name tells.
+const EDITION = /\b(despeciali[sz]ed|colou?ri[sz]ed|remastered|extended|unrated|uncut|theatrical|final[ ._-]cut|director'?s[ ._-]cut|special[ ._-]edition|imax|3d)\b/i;
 
 const specials = (n) => (n === 0 ? 1 : 0); // season 0 goes after the others
 
@@ -243,6 +247,20 @@ export function browse(ctx) {
       await building;
     }
   }
+  // Two files of one film can be two titles, since their names differ. The same TMDB film in one library is one film, and a
+  // list shows one card for it. The titles stay as they are, so nothing that is kept for one of them is lost.
+  const filmOf = (w, n) => { const id = n.kind === 'movie' && !n.from && w.meta.get(n.ref)?.id; return id ? `${n.it.lib} ${id}` : null; };
+  // Keeps the order. The copy that was watched last stands for the film, and else the best one.
+  function once(w, st, list) {
+    const first = new Map(), out = [];
+    const at = (n) => st.watch.get(n.ref)?.at ?? 0, v = (n, k) => n.it[k] ?? 0;
+    for (const n of list) {
+      const k = filmOf(w, n), i = k === null ? undefined : first.get(k), b = out[i];
+      if (i === undefined) { if (k !== null) first.set(k, out.length); out.push(n); }
+      else if ((at(n) - at(b) || v(n, 'height') - v(b, 'height') || v(n, 'duration') - v(b, 'duration')) > 0) out[i] = n;
+    }
+    return out;
+  }
   // The addresses of pictures come from a hash of the path, so they are made when a page needs them.
   const photoUrl = (f) => (f.path ? `/api/person/photo/${(f.tag ??= ctx.tmdb.tag(f.path))}` : null);
   // tag to picture, for the photo route only, made from what changed since it was asked last
@@ -271,8 +289,8 @@ export function browse(ctx) {
 
   const home = async ({ who }) => {
     const { x, vis, st, card: c } = await scope(who);
-    const rows = [];
-    const row = (id, title, kind, ns) => ns.length && rows.push({ id, title, kind, items: ns.slice(0, 20).map(c) });
+    const rows = [], w = await web(x);
+    const row = (id, title, kind, ns) => ns.length && rows.push({ id, title, kind, items: (kind === 'later' ? ns : once(w, st, ns)).slice(0, 20).map(c) });
 
     const cont = [];
     for (const [ref, w] of st.watch) {
@@ -334,9 +352,9 @@ export function browse(ctx) {
   };
 
   const libraries = async ({ who }) => {
-    const { x, vis } = await scope(who);
+    const { x, vis, st } = await scope(who);
     const count = new Map();
-    for (const n of x.byRef.values()) {
+    for (const n of once(await web(x), st, x.byRef.values().filter((n) => vis.has(n.ref)))) {
       if ((n.kind === 'movie' || n.kind === 'show' || n.kind === 'artist') && vis.has(n.ref)) count.set(`${n.ship}:${n.it.lib}`, (count.get(`${n.ship}:${n.it.lib}`) ?? 0) + 1);
     }
     const owner = await isOwner(who);
@@ -383,6 +401,9 @@ export function browse(ctx) {
     for (const l of query?.getAll ? query.getAll('label').slice(0, 20) : [].concat(q.label ?? [])) list = list.filter((n) => n.it.labels?.includes(l));
     if (q.collection) list = list.filter((n) => n.it.collections?.includes(q.collection));
     if (year !== null) list = list.filter((n) => n.it.year === year);
+    const w = await web(x), same = new Map(); // after the filters, which may fit one copy only, and before "unwatched", which one watched copy answers
+    for (const n of list) { const k = filmOf(w, n); if (k) push(same, k, n.ref); }
+    list = once(w, st, list);
     if (q.unwatched === '1') list = list.filter((n) => (n.kind === 'show' ? c(n).unwatched > 0 : !st.watch.get(n.ref)?.done));
     const k = keys[sort], sign = (dir ?? (sort === 'title' ? 'asc' : 'desc')) === 'asc' ? 1 : -1;
     list.sort((a, b) => {
@@ -390,7 +411,9 @@ export function browse(ctx) {
       if (x === null || y === null) return x === y ? cmpTitle(a, b) : x === null ? 1 : -1; // unknown last, either way
       return (x < y ? -1 : x > y ? 1 : 0) * sign || cmpTitle(a, b); // ties run A to Z, either way
     });
-    return { total: list.length, items: list.slice(offset, offset + limit).map(c), genres, years, collections, labels };
+    // the other copies, so that what the owner does with selected cards is done to all of them
+    const all = (n) => { const o = same.get(filmOf(w, n))?.filter((r) => r !== n.ref); return o?.length ? { ...c(n), copies: o } : c(n); };
+    return { total: list.length, items: list.slice(offset, offset + limit).map(all), genres, years, collections, labels };
   };
 
   const detail = async ({ who, params }) => {
@@ -410,10 +433,15 @@ export function browse(ctx) {
     const list = (n.kind === 'episode' ? x.eps.get(n.show) : n.kind === 'show' ? x.eps.get(ref) : n.kind === 'season' ? children.filter((k) => k.kind === 'episode') : null)?.filter((e) => vis.has(e.ref));
     if (list && n.kind === 'episode') next = list.slice(list.indexOf(n) + 1).find((e) => !e.season === !n.season) ?? null; // as in the player: no running on into the specials
     else if (list) next = upNext(list, s.st.watch) ?? list.find((e) => e.season) ?? list[0] ?? null; // all watched: from the start
-    let related = [], faces = null;
+    let related = [], faces = null, versions = null;
     if (n.kind === 'movie' || n.kind === 'show') {
       const w = await web(x);
       const me = w.meta.get(ref);
+      const film = filmOf(w, n), twins = film ? [...x.byRef.values()].filter((o) => vis.has(o.ref) && filmOf(w, o) === film) : [];
+      if (twins.length > 1) versions = twins.map((o) => {
+        const f = filesOf(ctx.db, o.it.id)[0];
+        return { ref: o.ref, height: o.it.height ?? 0, duration: o.it.duration ?? 0, size: f?.r.size ?? 0, edition: f ? EDITION.exec(f.r.path.split('/').slice(-2).join('/'))?.[1].toLowerCase().replace(/[._-]/g, ' ') ?? '' : '' };
+      }).sort((a, b) => b.height - a.height || b.size - a.size);
       // only folders that this viewer may see give points, or the order would show the others
       const inFolder = new Map();
       for (const f of await ctx.mirror.folders(who.pid)) for (const r of f.refs) push(inFolder, r, f.fid);
@@ -423,7 +451,7 @@ export function browse(ctx) {
       for (const k of new Set((n.it.people ?? []).map((p) => norm(p.name)))) for (const o of pp.get(k)?.ns ?? []) together.set(o, (together.get(o) ?? 0) + 1);
       const scored = [];
       for (const o of x.byRef.values()) {
-        if (o === n || o.kind !== n.kind || !vis.has(o.ref)) continue;
+        if (twins.includes(o) || o === n || o.kind !== n.kind || !vis.has(o.ref)) continue;
         const both = (a, b) => (a ?? []).filter((v) => b?.includes(v)).length;
         const you = w.meta.get(o.ref);
         let sc = 0;
@@ -435,7 +463,7 @@ export function browse(ctx) {
         if (sc) scored.push([sc, o]);
       }
       scored.sort((a, b) => b[0] - a[0] || cmpTitle(a[1], b[1]));
-      related = scored.slice(0, 12).map((p) => p[1]);
+      related = once(w, s.st, scored.map((p) => p[1])).slice(0, 12);
       // a picture for each person that the page lists, by name, so that a name the owner typed never gets one by chance
       if (me) {
         for (const p of n.it.people ?? []) {
@@ -450,7 +478,7 @@ export function browse(ctx) {
       try { download = !!(await ctx.mirror.may(who.pid, ref, 'load')).ok; } catch { /* no answer is no */ }
     }
     return {
-      ...c(n), parents: parents.map(c), children: children.map(c), next: next && c(next), related: related.map(c), ...(faces && { faces }), download,
+      ...c(n), parents: parents.map(c), children: children.map(c), next: next && c(next), related: related.map(c), ...(faces && { faces }), ...(versions && { versions }), download,
     };
   };
 
@@ -458,7 +486,7 @@ export function browse(ctx) {
     const q = norm(String(qs(query).q ?? '').slice(0, 100)).replace(/\s+/g, ' ').trim();
     const toks = words(q);
     if (!toks.length) return { items: [], people: [] };
-    const { x, vis, card: c } = await scope(who);
+    const { x, vis, st, card: c } = await scope(who);
     const hits = [];
     for (const n of x.byRef.values()) {
       if (n.kind === 'season' || !vis.has(n.ref)) continue;
@@ -482,23 +510,24 @@ export function browse(ctx) {
       if (s < Infinity) names.push([s, p]);
     }
     names.sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name));
-    const people = [];
+    const people = [], w = await web(x);
     for (const [, p] of names) {
       const ns = p.ns.filter((n) => vis.has(n.ref));
       // the first spelling that was seen may be of a title that is hidden: say it as a visible title does
-      if (ns.length) people.push({ name: ns[0].it.people?.find((q) => norm(q.name) === p.k)?.name ?? p.name, items: ns.sort(cmpTitle).slice(0, 20).map(c) });
+      if (ns.length) people.push({ name: ns[0].it.people?.find((q) => norm(q.name) === p.k)?.name ?? p.name, items: once(w, st, ns.sort(cmpTitle)).slice(0, 20).map(c) });
       if (people.length === 10) break;
     }
-    return { items: hits.slice(0, 40).map((h) => c(h[1])), people };
+    return { items: once(w, st, hits.map((h) => h[1])).slice(0, 40).map(c), people };
   };
 
   const person = async ({ who, query }) => {
     const name = String(qs(query).name ?? '').slice(0, 200);
-    const { x, vis, card: c } = await scope(who);
+    const { x, vis, st, card: c } = await scope(who);
+    const w = await web(x);
     const ns = ((await peopleOf(x)).get(norm(name))?.ns ?? []).filter((n) => vis.has(n.ref));
-    const out = { name, items: ns.sort(cmpTitle).slice(0, 200).map(c), bio: null, born: null, died: null, place: null, photo: null };
+    const out = { name, items: once(w, st, ns.sort(cmpTitle)).slice(0, 200).map(c), bio: null, born: null, died: null, place: null, photo: null };
     // Only the titles that this viewer sees name a TMDB id. One id gives a page, two give none.
-    const w = await web(x), key = norm(name), found = new Map();
+    const key = norm(name), found = new Map();
     for (const n of ns) for (const f of w.meta.get(n.ref)?.faces ?? []) if (f.k === key) found.set(f.id, f);
     if (found.size !== 1) return out;
     const [[id, f]] = found;

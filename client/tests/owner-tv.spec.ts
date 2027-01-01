@@ -32,7 +32,13 @@ test.beforeEach(async ({ page }) => { await tvMode(page); await owner(page) })
 test('the owner area opens from the menu and its sections are reached by arrows', async ({ page, csp }) => {
   await page.goto('/')
   await expect(page.locator('.hero h1')).toBeVisible()
-  await enter(page, /^Profile$/)
+  // the header is above the page, and right and left in the page never go there
+  await page.getByRole('link', { name: 'Play' }).first().focus()
+  await page.keyboard.press('ArrowUp')
+  await expect(page.locator('header :focus')).toHaveCount(1)
+  for (let i = 0; i < 9 && (await name(page)).id !== 'Profile'; i++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(60) }
+  await expect.poll(async () => (await name(page)).id).toBe('Profile')
+  await page.keyboard.press('Enter')
   await enter(page, /^Owner area$/)
   await expect(page.getByRole('heading', { name: 'Libraries' })).toBeVisible()
   // the section links sit above the page, so the way is: up onto the row of links, then left

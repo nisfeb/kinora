@@ -691,6 +691,36 @@ function webWorld(o = {}) {
 }
 const ids = (b) => b.related.map((i) => i.id);
 
+test('copies of one film are one card, by what the viewer may see and has watched', async () => {
+  const { ctx, routes } = webWorld();
+  const as = (who) => async (u) => (await call(routes, 'GET', u, { who })).body;
+  const own = as(OWNER), kid = as(KID);
+  const shown = async (get, q = '') => (await get('/api/items' + q)).items.map((i) => i.id);
+  assert.equal((await shown(own)).length, 5);
+  // 1, 2 and the hidden 3 are the same film now, and 2 is the best of them
+  const match = (iid, id) => ctx.db.prepare('INSERT OR REPLACE INTO titles (iid, tmdb) VALUES (?, ?)').run(iid, id);
+  for (const i of ['m0000001', 'm0000002', 'm0000003']) match(i, 7);
+  ctx.titlesRev = 1;
+  const x = await core(ctx).ix();
+  x.byRef.get(F + 'm0000002').it.height = 2160;
+  const r = await own('/api/items');
+  assert.deepEqual([r.total, r.items.find((i) => i.copies).id, r.items.find((i) => i.copies).copies.sort()], [3, 'm0000002', [F + 'm0000001', F + 'm0000003']]);
+  assert.equal((await own('/api/libraries'))[0].count, 3);
+  assert.deepEqual((await own('/api/search?q=harbor')).items.map((i) => i.id), ['m0000001'], 'found by the name of either copy');
+  assert.equal((await own('/api/home')).rows.find((w) => w.id === 'recent-movies').items.length, 3);
+  const d = await own('/api/items/~fed:m0000001');
+  assert.deepEqual(d.versions.map((v) => [v.ref, v.height]).slice(0, 1), [[F + 'm0000002', 2160]]);
+  assert.equal(d.versions.length, 3);
+  assert.ok(!d.related.some((i) => ['m0000002', 'm0000003'].includes(i.id)), 'no copy is its own related title');
+  // a hidden copy is not told of
+  assert.ok(!JSON.stringify([await kid('/api/items'), await kid('/api/items/~fed:m0000001'), await kid('/api/home')]).includes('m0000003'));
+  assert.equal((await kid('/api/items/~fed:m0000001')).versions.length, 2);
+  // one watched copy makes the film watched, and stands for it
+  ctx.mirror.watch = async () => new Map([[F + 'm0000001', { pos: 0, duration: 1, done: true, at: 5 }]]);
+  assert.ok((await shown(own)).includes('m0000001'));
+  assert.deepEqual((await shown(own, '?unwatched=1')).sort(), ['m0000004', 'm0000005']);
+});
+
 test('related titles use TMDB data, and never name or rank by a hidden title', async () => {
   const { ctx, routes } = webWorld();
   const get = (u, who = KID) => call(routes, 'GET', u, { who });

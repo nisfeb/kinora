@@ -103,7 +103,9 @@ export function useSelection({ owner, items, total, base, filter }: { owner: boo
   const away = [...picked].filter(([r]) => !here.has(r)), old = away.filter(([, p]) => p.filter !== filter).length
   return {
     on, pick: on ? pick : undefined, has: (c: Card) => on && picked.has(c.ref), busy, all, total, old, rest: away.length - old, whole: items.length >= (total ?? 0), search: !base,
-    cards: [...picked.values()].map(p => p.c), last, filed,
+    cards: [...picked.values()].map(p => p.c), last,
+    // with the other copies of each film, which the list shows as one card: a tag that hides a film must be on all of them
+    every: [...picked.values()].flatMap(({ c }) => [c, ...(c.copies ?? []).map(ref => ({ ...c, ref, id: ref.split(':')[1] }))]), filed,
     notes: Object.values(notes), hush: () => { filing.current++; setNotes({}) },
     clear: () => { stop(); filing.current++; setPicked(new Map()); setNotes({}) },
     toggle: () => { stop(); filing.current++; setPicked(new Map()); setNotes({}); last.current = ''; setActive(!active) },
@@ -164,9 +166,9 @@ export function SelectBar({ sel }: { sel: Selection }) {
       <div class="selacts">
         <button class="btn" aria-busy={sel.busy} onClick={sel.all}>{sel.busy && <span class="spin" aria-hidden="true" />}Select all{total ? ' ' + count(total) : ''}</button>
         <button class="btn" onClick={sel.clear}>Clear</button>
-        <AddToFolder owner refs={cards.map(c => c.ref)} onResult={sel.filed}
+        <AddToFolder owner refs={sel.every.map(c => c.ref)} onResult={sel.filed}
           onClosed={() => { if (!cards.length) setTimeout(first) }} /> {/* its button goes with the last title, and the focus with it */}
-        <TagTitles cards={cards} />
+        <TagTitles cards={sel.every} />
         <button class="btn" onClick={leave}><Icon n="close" />Done</button>
       </div>
       <div class="selnotes" role="status">

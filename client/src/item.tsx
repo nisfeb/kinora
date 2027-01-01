@@ -5,7 +5,7 @@ import { Face, TmdbCredit } from './person'
 import { PlayButtons, TrackList } from './musicui'
 import { AddToFolder } from './folders'
 import { AddToPlaylist, refsOf } from './playlists'
-import { href } from './route'
+import { go, href } from './route'
 import { WatchTogether } from './together'
 import { Art, CardView, hue, Icon, SkStrip, Strip, toast, Menu } from './ui'
 
@@ -36,6 +36,9 @@ function Episode({ c }: { c: Card }) {
     </div>
   )
 }
+
+// "4K, 2 h 32 min, 5.6 GB", with what the file name says of the cut first
+const nameOf = (v: NonNullable<Detail['versions']>[number]) => [v.edition && v.edition[0].toUpperCase() + v.edition.slice(1), v.height >= 2000 ? '4K' : v.height ? v.height + 'p' : '', fmtRun(v.duration), v.size ? (v.size / 1e9).toFixed(1) + ' GB' : ''].filter(Boolean).join(', ')
 
 export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
   const { data: d, error, reload } = useApi<Detail>('/api/items/' + ref0)
@@ -76,7 +79,8 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
     const on = k === 'later' ? !later : !done
     setPatch(p => ({ ...p, [k]: on }))
     const mark = async () => {
-      const refs = whole ? await refsOf(d) : [d.ref]
+      // one watched copy makes the film watched, so to undo that is to undo it for each
+      const refs = whole ? await refsOf(d) : on ? [d.ref] : [d.ref, ...(d.versions ?? []).map(v => v.ref).filter(r => r !== d.ref)]
       for (let i = 0; i < refs.length; i += 200) await api('/api/watched', { method: 'POST', body: { refs: refs.slice(i, i + 200), done: on } })
     }
     const req = k === 'later' ? api('/api/later', { method: 'POST', body: { ref: d.ref, on } }) : mark()
@@ -118,6 +122,7 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
               </a>
             )}
             {target && resume && <a class="btn" href={href('play', target.ref) + '?at=0'}>From the start</a>}
+            {d.versions && <Menu icon="layers" label="Version" text={nameOf(d.versions.find(v => v.ref === d.ref)!)} value={d.ref} options={d.versions.map(v => ({ value: v.ref, label: nameOf(v) }))} onPick={r => go(href('i', r), true)} />}
             {!SHIP && (d.kind === 'movie' || d.kind === 'episode') && <WatchTogether d={d} owner={!!owner} />}
             <button class="btn" aria-pressed={later} onClick={() => toggle('later')}><Icon n={later ? 'laterOn' : 'later'} />{later ? 'On watchlist' : 'Watchlist'}</button>
             {d.download && !isTv() && (

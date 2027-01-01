@@ -490,3 +490,29 @@ musicTest('artists and albums are picked, tracks are not', async ({ page }) => {
   await btn(page, 'Tracks').click()
   await expect(page.locator('.selbar, .selbtn, [role=checkbox]')).toHaveCount(0)
 })
+
+test('a film with two copies: the page offers both, and a tag for the card goes to both', async ({ page }) => {
+  const R = (id: string) => '~fed:' + id
+  await owner(page)
+  const two = [{ ref: R('vesper'), height: 2160, duration: 9_120_000, size: 5.6e9, edition: 'remastered' }, { ref: R('marigold'), height: 1080, duration: 7_200_000, size: 2e9, edition: '' }]
+  await page.route(/\/api\/items\/[^/?]+$/, async r => { const a = await r.fetch(); await r.fulfill({ response: a, json: { ...(await a.json()), versions: two } }) })
+  await page.goto('/#/i/' + encodeURIComponent(R('vesper')))
+  const menu = page.getByRole('button', { name: /^Version/ })
+  await expect(menu).toContainText('Remastered, 4K, 2 h 32 min, 5.6 GB')
+  await menu.click()
+  await page.getByText(/^1080p, 2 h.*2\.0 GB$/).click()
+  await expect(page).toHaveURL(/marigold/)
+  await expect(menu).toContainText('1080p')
+
+  await page.route(/\/api\/items\?/, async r => { const a = await r.fetch(), b = await a.json(); await r.fulfill({ response: a, json: { ...b, items: b.items.map((i: any) => (i.id === 'vesper' ? { ...i, copies: [R('marigold')] } : i)).filter((i: any) => i.id !== 'marigold') } }) })
+  let sent: any = null
+  await page.route('**/api/admin/**', r => { const t = r.request().postData() ?? ''; if (/vesper/.test(t) && r.request().method() !== 'GET') sent ??= t; return r.continue() })
+  await page.goto('/#/lib/' + encodeURIComponent('~fed:movies'))
+  await page.locator('.selbtn').click()
+  await page.locator(`.grid .card[data-fk="${R('vesper')}"]`).click()
+  await page.locator('.selbar').getByRole('button', { name: 'Tag', exact: true }).click()
+  await page.getByRole('dialog').getByRole('textbox').first().fill('Pairs')
+  await page.keyboard.press('Enter')
+  await page.getByRole('dialog').getByRole('button', { name: /^(Add|Save|Tag)/ }).last().click()
+  await expect.poll(() => sent).toContain('marigold')
+})

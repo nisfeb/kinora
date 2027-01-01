@@ -1289,6 +1289,13 @@ export class Scanner extends EventEmitter {
       if (kind === 'movie' && info.video === null && info.audio?.length) continue; // a sound track beside a film is not a film
       files.push(f);
     }
+    // The clip beside a film that shows what it looks like, or that a player recorded by mistake. Only a minute or so beside a
+    // whole film, since "Blood Sample" can be one.
+    if (kind === 'movie') {
+      const longest = files.reduce((m, f) => m.set(f.dir, Math.max(m.get(f.dir) ?? 0, f.ms)), new Map());
+      const clip = (f) => f.dir !== f.root && f.ms < 180_000 && longest.get(f.dir) > 2_400_000 && /[ ._([-]sample[)\]]?$|^vlc-record-/i.test(f.base);
+      files.splice(0, Infinity, ...files.filter((f) => !clip(f)));
+    }
     if (kind === 'movie') for (const { path, dir } of files) add(titles, dir, fileTitle(path.split(sep).join('/')));
     for (const f of files) await rest(), f.p = parseName(f.path.slice(f.root.length + 1).split(sep).join('/'), kind, titles.get(f.dir)?.size > 1);
     const named = files.filter((f) => f.p);

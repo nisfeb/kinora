@@ -83,7 +83,9 @@ function step(dir: string) {
   const grid = dir === 'ArrowUp' && !!cur?.closest('main .grid')
   // Left and right in the page never go to the header. Its tabs are near the tools of a library.
   const side = dir === 'ArrowLeft' || dir === 'ArrowRight' ? all.filter(e => !e.closest('header')) : all
-  const best = bar ? near(all.filter(e => bar.contains(e))) : (grid && near(all.filter(e => e.closest('main')))) || near(inDock ? side : side.filter(e => !dock(e))) || (inDock ? null : near(all.filter(dock)))
+  // From the end of the tools to a button beside them, such as Select, but not down to a poster.
+  const beside = (e: Element) => !!e.closest('main') && !dock(e) && !e.closest('.grid, .list, .trks')
+  const best = bar ? near(all.filter(e => bar.contains(e))) || (bar.matches('.bar-tools') ? near(all.filter(beside)) : null) : (grid && near(all.filter(e => e.closest('main')))) || near(inDock ? side : side.filter(e => !dock(e))) || (inDock ? null : near(all.filter(dock)))
   if (!best) return false
   moved = true
   go(best)

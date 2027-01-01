@@ -1341,6 +1341,17 @@ test('a copy without a year goes to the one of several films that has its length
   assert.deepEqual(s.list('movie'), [['Ghost Harbor', 1995, 1], ['Ghost Harbor', 2017, 2]]);
 });
 
+test('a sample beside its film is no film, and a film with that word in its name is', async (t) => {
+  const s = await titles(t, 'movie', {
+    'Harbor Lights (1998)/Harbor Lights.mkv': 120, 'Harbor Lights (1998)/harbor-lights-sample.mkv': 1, 'Harbor Lights (1998)/vlc-record-2019-01-02.mp4': 0.5,
+    'Blood Sample (2011)/Blood Sample.mkv': 95, // whole
+    'Little Films/The Sample.mkv': 2, 'Little Films/Rain.mkv': 9, // no whole film beside it
+    'Free Sample.mkv': 1, 'Long One (1990).mkv': 100, // not in a folder of its own
+  });
+  assert.ok(!s.list('movie').some((m) => /harbor lights sample|vlc/i.test(m[0])), JSON.stringify(s.list('movie')));
+  assert.equal(s.list('movie').reduce((n, m) => n + m[2], 0), 6, JSON.stringify(s.list('movie')));
+});
+
 test('the clip of a release group is no film, and other short films are', async (t) => {
   const s = await titles(t, 'movie', {
     'Spyglass.2015.1080p.x264-GRPX/Spyglass.2015.1080p.x264-GRPX.mkv': 120, 'Spyglass.2015.1080p.x264-GRPX/GRPX.com.mp4': 0.3,
