@@ -131,6 +131,16 @@ test('a film gets its summary, people and pictures, but never a rating', async (
   assert.equal(s.asked.length + s.pushes.length, 0, 'known titles are not asked for again');
 });
 
+test('what TMDB says wins from what is written inside the file', async (t) => {
+  const s = await setup(t);
+  s.info.tags = { title: '07 Harbor Lights - Comedy 2001 Eng Subs', comment: 'made by a group', genre: 'Junk' };
+  s.put('Harbor Lights (2001).mkv');
+  assert.deepEqual((await s.scan()).errors, []);
+  const m = s.get('movie');
+  assert.equal(m.title, 'Harbor Lights');
+  assert.ok(m.summary && m.summary !== 'made by a group' && !m.genres.includes('Junk'));
+});
+
 test('NFO files and pictures beside the film win', async (t) => {
   const s = await setup(t);
   s.put('Harbor Lights (2001)/Harbor Lights (2001).mkv');

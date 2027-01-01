@@ -76,7 +76,6 @@ function tagsOf(info) {
   const s = (k, n = 300) => (typeof t[k] === 'string' ? t[k].trim().slice(0, n).toWellFormed() : '');
   const y = /\d{4}/.exec(s('date') || s('year'));
   return {
-    title: s('title'),
     year: y ? +y[0] : null,
     summary: s('description', 4000) || s('synopsis', 4000) || s('comment', 4000),
     genres: s('genre').split(/[;,]/).map((g) => g.trim()).filter(Boolean).slice(0, 20),
@@ -1548,7 +1547,8 @@ export class Scanner extends EventEmitter {
     };
     const web = (d, kind, size) => (d ? this.#tmdb.art(d[kind], size, d.at) : null);
     const finish = (r, nfo, tag) => {
-      const m = merge(nfo, tag, r.web, r.names);
+      // what is written inside a file comes last, and its title never counts: that is often a disc, a group or a program
+      const m = merge(nfo, r.web, r.names, tag);
       const sort = nfo?.sort || (r.index != null && r.kind !== 'movie' ? `${pad(r.index)} ${sortKey(m.title)}` : sortKey(m.title));
       for (const [k, v] of Object.entries(r.art)) art.push([r.iid, k, v.tag, v.path]);
       const tags = Object.fromEntries(Object.entries(r.art).map(([k, v]) => [k, v.tag]));

@@ -392,7 +392,7 @@ test('at most four files are probed at once', async (t) => {
   assert.equal(max, 4);
 });
 
-test('metadata: NFO first, then embedded tags, then names', async (t) => {
+test('metadata: NFO first, then names, then embedded tags, whose title is junk too often', async (t) => {
   const s = setup('movie', {
     probe: async (p) => info(p.includes('Tagged') ? { tags: { title: 'Tag Title', date: '2004-01-01', description: 'from tags', genre: 'Drama; Comedy' } } : {}),
   });
@@ -408,8 +408,8 @@ test('metadata: NFO first, then embedded tags, then names', async (t) => {
   await s.scanner.scan('l');
   const full = s.byTitle('Nfo Title');
   assert.deepEqual([full.year, full.rating, full.genres, full.labels], [2002, 'PG' && 'R', ['Horror'], ['gory']]);
-  const tagged = s.byTitle('Tag Title');
-  assert.deepEqual([tagged.year, tagged.summary, tagged.genres], [2004, 'from tags', ['Drama', 'Comedy']]);
+  const tagged = s.byTitle('Tagged');
+  assert.deepEqual([tagged.year, tagged.summary, tagged.genres], [2001, 'from tags', ['Drama', 'Comedy']]);
   assert.equal(s.byTitle('Named').year, 2005);
   assert.ok(s.byTitle('Wrong'));
   assert.ok(s.byTitle('Folder Nfo'));
@@ -1207,12 +1207,11 @@ test('F74 a subtitle added later is recorded without a new probe', async (t) => 
 });
 
 test('F74 tag texts are cut', async (t) => {
-  const s = setup('movie', { probe: async () => info({ tags: { title: 'T'.repeat(500), comment: 'S'.repeat(5000) } }) });
+  const s = setup('movie', { probe: async () => info({ tags: { comment: 'S'.repeat(5000) } }) });
   t.after(s.done);
   s.put('Film (2001).mkv');
   await s.scanner.scan('l');
   const it = [...s.items.values()][0];
-  assert.equal(it.title.length, 300);
   assert.equal(it.summary.length, 4000);
 });
 
