@@ -447,7 +447,7 @@ Everything works with a keyboard and a remote control, as the pages of today do.
 
 ## 11. Room for pictures later
 
-This is not designed here. It only says what must not get in the way.
+Designed since, in `docs/PHOTOS.md`: photos stay in the gateway and off the ship. This section says what led to that.
 
 - Folders, groups and tags work on a `ref` and do not ask what kind it is. A photo or an album can go into them as it is.
 - A photo library needs a new `library` kind and new item kinds. Both types cross ships in `shelf-fact`. **An older ship refuses a whole shelf that holds a kind it does not know**, so its owner would stop getting updates for films as well. Photos must therefore stay off the `%0` shelf until there is a `%1` that both sides know.

@@ -1,0 +1,74 @@
+# Photo libraries
+
+Photos are kept by the gateway alone. The ship is never told of them, so friends cannot see them and no desk changes. Folders, tags, playlists and sharing do not hold photos. A Kinora without a gateway has none.
+
+## Rules
+
+1. **Nobody by default.** A new library is seen by owner profiles only. The owner lets in other profiles one by one. A profile with "every library" in its limits gets no photos from that.
+2. **One guard.** Every route for viewers asks `may(who)` in `gateway/photos.js`, which gives the ids of the libraries that the profile may see. Lists, search and pictures filter by it in the SQL, before anything is ranked or counted. What is hidden answers as what is missing: 404 `missing`. When the ship cannot say who is an owner, the answer is the usual `Unavailable`.
+3. **Originals are only read.** The gateway never writes, moves or deletes in a photo folder, and no route serves an original. What is served is a JPEG made here, turned upright, in sRGB, with all metadata removed.
+4. **No place and no camera.** They are not read into the database, not shown and not logged.
+5. **The AI is local and optional.** It sees only thumbnails of photos in these libraries, never TMDB's pictures or texts. It has no network code. Without it, search finds names, albums and dates.
+6. **Playback comes first.** Scanning, thumbnails and the AI wait while something plays or a media scan runs. One file at a time is read from the share.
+7. **A disk that is gone deletes nothing.** A root that cannot be read, or that is empty and had photos before, keeps its rows and says so in the status. So does a folder below it that fails.
+
+## Storage
+
+`<data>/photos.db`, its own SQLite file (mode 600, `user_version` steps as in `db.js`), so that vectors do not grow `kinora.db`:
+
+- `libs (id TEXT PRIMARY KEY, name, saver INTEGER, at)`, `roots (lib, path)`, `allowed (lib, pid)`
+- `photos (id TEXT PRIMARY KEY, lib, path UNIQUE, album, name, size, mtime, taken INTEGER, w, h, tag, error, vec BLOB)`
+
+`id` is 16 hex of a hash of the library and the path under its root. `tag` is 12 hex of a hash of path, size and mtime. `album` is the folder under the root, '' for the root itself. `taken` is ms: EXIF DateTimeOriginal, else a date in the file name (`IMG_20240131_...`, `2024-01-31 ...`), else mtime. EXIF has no time zone, so it is read as UTC and shown as UTC.
+
+`<data>/photos/<2 hex>/<tag>-480.jpg` is made by the scan and kept. `-1920.jpg` is made when it is first asked for, and the oldest go when they pass 2 GB together. A removed photo or library loses its copies.
+
+Kinds: jpg jpeg png webp gif tif tiff bmp heic heif avif, and raw (dng cr2 cr3 nef arw orf rw2 raf) unless a JPEG or HEIC of the same name lies beside it. Hidden files and folders, links out of the root, `@eaDir`, `.Trash*`, `Thumbs.db` are skipped. Videos are not shown.
+
+Pictures are made with `vips thumbnail` and read with `vipsheader` (libvips, with its HEIF and RAW loaders). One process at a time for the scan and two for viewers, each with a time limit and a cap on file size and pixels. A file that fails is marked with its error and tried again when it changes. Without `vips` the owner page says what to install.
+
+A photo folder may not hold or lie in another photo folder. It may overlap a film library.
+
+## The AI
+
+`gateway/photo-ai.py`, run with `python -I` from `<data>/ai/venv`, when `<data>/ai/model` is there. `scripts/photo-ai.sh` makes both: pinned versions of onnxruntime, tokenizers, numpy and pillow, and SigLIP 2 base patch16 224 (Apache 2.0) at revision `dedd1e35000301332db9d8d769b3c0f9d5af72ad` of `onnx-community/siglip2-base-patch16-224-ONNX`, each file checked by SHA-256. Nothing else ever goes online.
+
+One JSON object a line, both ways. `{"n":1,"image":"<path of a 480 JPEG>"}` or `{"n":2,"text":"two cats"}` gives `{"n":1,"v":"<base64>"}` or `{"n":1,"error":"..."}`. A vector is 768 int8, the unit vector times 127. The vision part (`vision_model.onnx`, `pixel_values`, RGB, 224x224 bilinear, mean and deviation 0.5) and the text part (`text_model_quantized.onnx`, `input_ids`, lower case, cut and padded with 0 to 64) load on first use. Both use `pooler_output`. Four threads, `nice 19`. The gateway ends the process after 5 idle minutes, and starts it again on the next need. A process that dies or hangs fails what waited, and is not started again for a minute.
+
+A search asks the text vector once, then compares it with the vectors of the libraries that the viewer may see, in slices that let other requests through.
+
+## Routes
+
+`Photo` is `{"id","lib","album","name","taken","w","h","thumb","view"}`. `thumb` and `view` are complete URLs with the tag in them, and may be cached for ever, privately. `w` and `h` are of the upright picture.
+
+| Request | Result |
+|---|---|
+| `GET /api/photos/libraries` | `[{"id","name","count","cover"}]`, by name. `cover` is a thumb URL or null. An owner also gets empty ones |
+| `GET /api/photos?lib=&album=&year=&q=&sort=taken\|random&dir=desc\|asc&saver=1&offset=&limit=` | `{"total","items":[Photo],"years":[2024,..],"ai":bool}`. Without `lib`, all that the profile may see. `saver=1` keeps libraries that may be in the screensaver. `sort=random` is a new draw each time and ignores `offset`. With `q` the order is the best first, `dir` and `sort` are ignored, and there are at most 200. `ai` is whether the search looked at what is in the pictures. `years` is of the library and album, before `year` and `q`. `limit` is 1 to 200, 100 when not given. `album` is exact, and `album=` is the root |
+| `GET /api/photos/albums?lib=` | `[{"album","name","count","cover","from","to"}]`, the newest first. `name` is the last part of the folder, or the library's name for the root. `from` and `to` are the first and last `taken` |
+| `GET /api/photos/:id/:tag/:size` | The JPEG. `size` is `thumb` or `view`. A wrong tag is missing |
+| `GET /api/admin/photos` | Owner. `{"vips":bool,"ai":"on"\|"off"\|"failed","libs":[{"id","name","paths","profiles":[pid],"saver":bool,"count","failed"}],"scan":{"running","lib","phase":"files"\|"ai","seen","total","errors":[..]}}` |
+| `POST /api/admin/photos` `{"name","paths","profiles","saver"}` | Owner. Answers the library, and starts to read it. `saver` is true when not given |
+| `PUT /api/admin/photos/:id` | Owner. The same fields, each optional |
+| `DELETE /api/admin/photos/:id` | Owner. Forgets it and deletes the copies. The originals stay |
+| `POST /api/admin/photos/scan` `{"id"?}` | Owner |
+
+Changes of libraries send the event `library`, so open pages read again. The scan sends `photos` with the `scan` object, to owners only.
+
+## Screens
+
+- **Tabs.** Each photo library has a tab after the others, at `#/photos/<id>`.
+- **Library.** Square thumbnails, newest first, under a heading for each month. Tools: All photos or Albums, year, a search box, Slideshow. The page stays quick with 50,000 photos: pages are fetched as they come near, and only what is near the screen is in the DOM.
+- **Viewer.** `#/photos/<id>?at=<photo>` keeps the filters, so Back returns to the same place with the focus on that photo. Left and right go on, swipe on a phone, Escape closes. It shows the name, the date and the album, which hide after 3 seconds. The next one is loaded ahead.
+- **Slideshow.** The same viewer, going on by itself every 8 seconds with a slow fade, at random or in order. The TV stays awake while it runs.
+- **Search.** The search page has a row "Photos" with the best 20, and "See all" opens them.
+- **Owner area.** "Photos" has the libraries, the folder picker that media libraries use, who may see each, whether it may be in the screensaver, the scan, and what is missing (vips or the AI, with the command).
+- **Screensaver.** `#/saver` is a slideshow with no controls: photos with `saver=1`, or backdrops of films and shows that the profile may see when there are none. It shows the time small in a corner that changes with each picture, moves slowly so that nothing burns in, never plays sound, and shows a plain dim logo that moves when it is not signed in or the gateway is away. It tries again each minute.
+
+## The TV app
+
+`SaverService` is an Android `DreamService`: one WebView on `<origin>/?layout=tv#/saver`, which has the sign-in of the app. Any key ends it. Google TV does not list it in its settings, so it is chosen once over adb:
+
+    adb shell settings put secure screensaver_components com.nisfeb.kinora/.SaverService
+
+and given back with the value that was there before, for Google's own `com.google.android.apps.tv.dreamx/.service.Backdrop`.
