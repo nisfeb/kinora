@@ -8,7 +8,7 @@ import { FolderPicker } from './libraries'
 
 type Level = 'all' | 'best'
 type Saver = 'best' | 'all' | 'off'
-type PLib = { id: string; name: string; paths: string[]; profiles: Record<string, Level>; saver: Saver; count: number; best: number; failed: boolean | number }
+type PLib = { id: string; name: string; paths: string[]; profiles: Record<string, Level>; saver: Saver; count: number; best: number; failed: number }
 type Scan = { running: boolean; lib?: string | null; phase?: string; seen?: number; total?: number; errors?: string[] }
 type Info = { vips: boolean; ai: 'on' | 'off' | 'failed'; libs: PLib[]; scan: Scan }
 
@@ -124,7 +124,7 @@ export function Photos() {
               <h3>{l.name} <small class="chip">{l.count} photos, {l.best} good</small></h3>
               <ul class="plain">{l.paths.map(p => <li key={p}><code>{p}</code></li>)}</ul>
               <p class="muted">Seen by: {who(l)}. Screensaver: {{ best: 'good photos', all: 'all photos', off: 'none' }[l.saver]}.</p>
-              {!!l.failed && <p class="err">Some files could not be read.</p>}
+              {!!l.failed && <p class="err">{l.failed} {l.failed === 1 ? "picture" : "pictures"} could not be read.</p>}
               <p><a href={href('photos', l.id) + '?best=1'}>Look at the good ones</a> · <a href={href('photos', l.id) + '?best=0'}>Look at the ones left out</a></p>
             </div>
             <div class="row-btns">

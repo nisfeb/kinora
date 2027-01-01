@@ -72,7 +72,8 @@ export function makePhotos(S, dir, opt) {
     if (t) {
       const score = p => (p.name.toLowerCase().includes(t) ? 3 : 0) + (p.album.toLowerCase().includes(t) ? 2 : 0) + (DAY.format(p.taken).toLowerCase().includes(t) || new Date(p.taken).toISOString().startsWith(t) ? 1 : 0)
       all = all.map(p => [score(p), p]).filter(a => a[0]).sort((a, b) => b[0] - a[0] || newest(a[1], b[1])).slice(0, 200).map(a => a[1])
-      return { total: all.length, items: all.slice(0, lim).map(p => out(p, owner)), years, months: [], at: null, ai: false }
+      const at = q.has('at') ? all.findIndex(p => p.id === q.get('at')) : -1
+      return { total: all.length, items: all.slice(off, off + lim).map(p => out(p, owner)), years, months: [], at: at < 0 ? null : at, ai: false }
     }
     if (sort === 'random') return { total: all.length, items: all.map(p => [Math.random(), p]).sort((a, b) => a[0] - b[0]).slice(0, lim).map(a => out(a[1], owner)), years, months: [], at: null, ai: false }
     if (dir === 'asc') all = all.slice().reverse()
@@ -93,7 +94,7 @@ export function makePhotos(S, dir, opt) {
     return [...rows.values()].sort((a, b) => b.to - a.to)
   }
 
-  const adminLib = l => ({ id: l.id, name: l.name, paths: l.paths, profiles: l.profiles, saver: l.saver, count: l.list.length, best: l.list.filter(eff).length, failed: l.failed ?? false })
+  const adminLib = l => ({ id: l.id, name: l.name, paths: l.paths, profiles: l.profiles, saver: l.saver, count: l.list.length, best: l.list.filter(eff).length, failed: l.failed ?? 0 })
   const nested = (a, c) => a === c || a.startsWith(c + '/') || c.startsWith(a + '/')
   function check(b, l) {
     if (!b || typeof b !== 'object' || Array.isArray(b)) throw bad('The body must be an object.')
