@@ -161,6 +161,29 @@ test('the good ones are found by the AI from the lists, and again when the lists
   assert.equal(p.db.prepare("SELECT value FROM meta WHERE key = 'best'").get().value, HASH);
 });
 
+test('a picture that the AI cannot read is not best, whatever its name said before', T, async () => {
+  const data = tmp(), a = tmp();
+  put(a, 'Screenshot_1.jpg');
+  const run = async (ai) => {
+    const p = new Photos({ dir: data, profiles: () => ps, ai, work: { first: 0, poll: 20 } });
+    p.start(); live.push(p);
+    await p.work.settled();
+    return p;
+  };
+  const one = await run({ cmd: [process.execPath, STUB, 'ok'] }); // the guide is made, and the guesses are current
+  await one.save(null, { name: 'AI', paths: [a] });
+  await one.work.settled();
+  await one.stop();
+  put(a, 'IMG_20250101_120000_123.jpg');
+  const two = await run({}); // no AI: the camera name makes it good
+  const row = (p) => p.db.prepare("SELECT best, length(vec) AS n FROM photos WHERE name LIKE 'IMG_%'").get();
+  assert.equal(row(two).best, 1);
+  await two.stop();
+  const three = await run({ cmd: [process.execPath, STUB, 'error'] }); // the AI cannot read it
+  await three.work.settled();
+  assert.deepEqual({ ...row(three) }, { best: 0, n: 0 });
+});
+
 test('margin and guess', () => {
   const vec = (k) => { const b = Buffer.alloc(DIM); b.writeInt8(127, k); return b; };
   const guide = { g: [new Int8Array(vec(1))], b: [new Int8Array(vec(2))] };

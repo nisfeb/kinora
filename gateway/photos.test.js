@@ -80,6 +80,35 @@ test('months of odd dates are counted in one pass and in order', T, async () => 
   await w.stop();
 });
 
+test('an upper-case extension is cut from the name', T, async () => {
+  const data = tmp(), d = tmp();
+  png(d, 'Holiday.PNG'); png(d, 'Other.Jpeg.png');
+  const p = new Photos({ dir: data, profiles: () => ps, work: { first: 0, poll: 50 } });
+  p.start(); live.push(p);
+  const id = (await p.save(null, { name: 'Caps', paths: [d] })).id;
+  await p.work.settled();
+  assert.deepEqual((await list(p, OWNER, { lib: id })).items.map((i) => i.name).sort(), ['Holiday', 'Other.Jpeg']);
+  await p.stop(); p.close();
+});
+
+test('a library removed during its walk leaves the progress right', T, async () => {
+  const data = tmp(), d = tmp();
+  png(d, 'a.png'); png(d, 'b.png');
+  let hold = false, calls = 0;
+  const p = new Photos({ dir: data, profiles: () => ps, busy: () => hold && ++calls > 1, work: { first: 0, poll: 20 } });
+  p.start(); live.push(p);
+  const id = (await p.save(null, { name: 'Gone', paths: [d] })).id;
+  await p.work.settled();
+  hold = true; calls = 0;
+  p.scan(id); // the walk starts, and waits for the busy
+  for (let t = Date.now(); calls < 3 && Date.now() - t < 5000;) await new Promise((r) => setTimeout(r, 20));
+  await p.remove(id);
+  hold = false;
+  await p.work.settled();
+  assert.equal(p.work.status().total, 0, 'the total is of what is there, and not of the walk that was cut');
+  await p.stop(); p.close();
+});
+
 test('what a profile may not see is not counted, listed, found or made', T, async () => {
   const w = await world();
   const secret = (await list(w.p, OWNER, { lib: w.B })).items[0];

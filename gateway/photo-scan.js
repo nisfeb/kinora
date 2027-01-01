@@ -223,6 +223,9 @@ export class Work {
   #err(m) { if (this.scan.errors.length < 50) this.scan.errors.push(m); }
 
   async #walk(id, hard) {
+    try { await this.#read(id, hard); } finally { this.#walking = false; } // also when the library is removed in the middle
+  }
+  async #read(id, hard) {
     const db = this.#db, s = this.scan;
     const lib = db.prepare('SELECT id, name FROM libs WHERE id = ?').get(id);
     if (!lib) return;
@@ -293,7 +296,7 @@ export class Work {
             if (!visited.has(r)) { visited.add(r); todo.push([abs, r, rel ? `${rel}/${name}` : name]); }
             continue;
           }
-          const ext = extname(name).toLowerCase(), stem = basename(name, ext);
+          const ext = extname(name).toLowerCase(), stem = basename(name, extname(name));
           if (!isFile || !(KINDS.has(ext) || (RAW.has(ext) && !stems.has(stem.toLowerCase())))) continue;
           st ??= await stat(abs);
           seen.add(abs);
@@ -400,7 +403,11 @@ export class Work {
       if (this.#ac.signal.aborted) return;
       // the AI could not read this picture: an empty vector says so, and it is not asked again. Anything else is the AI
       // or the disk, and waits for the AI's rest to end.
-      if (e.picture) db.prepare("UPDATE photos SET vec = x'' WHERE id = ? AND tag = ?").run(row.id, row.tag);
+      if (e.picture) {
+        // what was guessed without the AI (a camera name) is not good enough now: a picture that the AI cannot read is not best
+        db.prepare("UPDATE photos SET vec = x'', best = COALESCE(pick, 0) WHERE id = ? AND tag = ?").run(row.id, row.tag);
+        if (row.best === 1 && row.pick === null) this.#dirt(row.lib, true, false);
+      }
       else { await this.#lost(row.lib); await this.#sleep(this.#o.poll); }
     }
     this.#tell();
