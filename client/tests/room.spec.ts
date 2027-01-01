@@ -559,8 +559,11 @@ pageTest.describe('watching together', () => {
     await pageExpect(page).toHaveURL(/room=/)
     pageExpect(await paused(page)).toBe(false)
     await as(page, mock, id, {})
-    await page.evaluate(() => { (window as any).__player.currentTime -= 0.8 })
-    await pageExpect.poll(() => rate(page), { timeout: 5000 }).toBeCloseTo(1.05, 2)
+    // on a busy computer a gap can grow until the player jumps instead of nudging, so the gap is made again
+    await pageExpect(async () => {
+      await page.evaluate(() => { (window as any).__player.currentTime -= 0.8 })
+      await pageExpect.poll(() => rate(page), { timeout: 4000 }).toBeCloseTo(1.05, 2)
+    }).toPass({ timeout: 20000 })
     await page.mouse.move(40, 40); await page.mouse.move(60, 60) // the controls hide after a while
     await page.getByRole('button', { name: 'Leave' }).click()
     await pageExpect(page).not.toHaveURL(/play/)

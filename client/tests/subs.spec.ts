@@ -74,7 +74,7 @@ test('the title page: search, download, see it kept, remove it', async ({ page, 
   await expect(kept.getByRole('listitem')).toHaveCount(1)
   await press(page, kept.getByRole('button', { name: /^Remove EN subtitle 11/ }))
   await expect(kept).toHaveCount(0)
-  await page.getByLabel('Language').fill('not a code')
+  await page.getByLabel('Language').fill('e1')
   await press(page, page.getByRole('button', { name: 'Search' }))
   await expect(page.getByRole('alert')).toContainText('A language is a code')
   await press(page, page.getByRole('button', { name: 'Close' }))
