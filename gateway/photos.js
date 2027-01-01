@@ -167,17 +167,20 @@ export class Photos extends EventEmitter {
         if (probe.get(...args, Date.UTC(y, 0, 1), Date.UTC(y + 1, 0, 1))) years.push(y);
       }
     }
+    await new Promise(setImmediate); // each step below is one query: the loop is free between them
     if (q.year !== undefined) { where += ' AND taken >= ? AND taken < ?'; args.push(Date.UTC(q.year, 0, 1), Date.UTC(q.year + 1, 0, 1)); }
     if (q.q) {
       const r = await this.#search(who, q, where, args);
       return { ...r, items: r.items.map((p) => card(p, see.owner)), years, months: [] };
     }
+    await new Promise(setImmediate);
     const cols = 'id, lib, album, name, taken, w, h, tag, best, pick';
     const total = db.prepare(`SELECT count(*) AS n FROM photos WHERE ${where}`).get(...args).n;
     const asc = q.dir === 'asc';
     const rows = q.sort === 'random'
       ? db.prepare(`SELECT ${cols} FROM photos WHERE ${where} ORDER BY random() LIMIT ?`).all(...args, q.limit)
       : db.prepare(`SELECT ${cols} FROM photos WHERE ${where} ORDER BY taken ${asc ? 'ASC' : 'DESC'}, id LIMIT ? OFFSET ?`).all(...args, q.limit, q.offset);
+    await new Promise(setImmediate);
     // the place of one picture in this list: how many come before it. A picture that is not in the list, or not for
     // this profile, is not found by the same query, and is null.
     let at = null;
@@ -185,6 +188,7 @@ export class Photos extends EventEmitter {
       const p = db.prepare(`SELECT taken, id FROM photos WHERE ${where} AND id = ?`).get(...args, q.at);
       if (p) at = db.prepare(`SELECT count(*) AS n FROM photos WHERE ${where} AND (taken ${asc ? '<' : '>'} ? OR (taken = ? AND id < ?))`).get(...args, p.taken, p.taken, p.id).n;
     }
+    await new Promise(setImmediate);
     // photos per month, for the headings: a count of each month that has one, by the index
     const months = [];
     if (q.sort !== 'random' && q.offset === 0 && total) {
