@@ -298,8 +298,9 @@ export class Intros {
     this.#st = { looked, total };
     if (!todo.length) return { wait: this.#seasons.size ? soon : 60_000 };
     todo.sort((x, y) => (this.#watched.get(y.id) ?? 0) - (this.#watched.get(x.id) ?? 0) || y.s.added - x.s.added);
-    // a season that only waits for a file to be tried again is decided without it
-    const t = todo.find((x) => x.need.length) ?? todo[0];
+    // A season with nothing left to read is decided at once, without a file that waits to be tried again.
+    // A library takes hours to read, and its first season must not wait for the last.
+    const t = todo.find((x) => !x.need.length) ?? todo[0];
     return t.need.length ? { file: t.need[0], season: t.id } : { season: t.id };
   }
 

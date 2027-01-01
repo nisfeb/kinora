@@ -325,6 +325,16 @@ test('the seasons that are watched go first, then the newest', async () => {
   await r2.job.stop();
 });
 
+test('a season is decided when its last file is read, not when the whole library is', async () => {
+  const early = [];
+  const r = rig(4, { season: (iid) => (['e1', 'e2'].includes(iid) ? 'old' : 'new'), fail: () => { if (r.reads.length === 3) early.push(intro(r.db, 1)?.start, intro(r.db, 2)?.start); } });
+  r.job.watch('e1');
+  r.job.start();
+  await until(() => r.job.status().looked === 4);
+  assert.ok(early.length === 2 && early.every((n) => n > 0), JSON.stringify(early));
+  await r.job.stop();
+});
+
 test('stop ends the job at once', async () => {
   const r = rig(3, { busy: () => true });
   r.job.start();
