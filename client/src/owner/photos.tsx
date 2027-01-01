@@ -94,7 +94,7 @@ export function Photos() {
   useEffect(() => { if (was && scan && !scan.running) reload(); setWas(!!scan?.running) }, [scan?.running])
   const start = (id?: string) => {
     setScan({ running: true, lib: id ?? null, seen: 0, total: 0, errors: [] })
-    run(() => adm<Scan>('/photos/scan', 'POST', id ? { id } : {}).then(setScan)).then(ok => { if (!ok) adm<Info>('/photos').then(d => setScan(d.scan), () => {}) })
+    run(() => adm('/photos/scan', 'POST', id ? { id } : {})).then(() => adm<Info>('/photos')).then(d => setScan(d.scan), () => {})
   }
   const nameOf = (id?: string | null) => data?.libs.find(l => l.id === id)?.name
   const who = (l: PLib) => Object.entries(l.profiles).map(([p, v]) => `${people?.find(x => x.id === p)?.name ?? p} (${v === 'best' ? 'good photos' : 'all'})`).join(', ') || 'Only you'

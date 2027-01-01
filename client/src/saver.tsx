@@ -12,7 +12,7 @@ export function Saver() {
   const [dim, setDim] = useState(true)
   const [time, setTime] = useState('')
   const [cover, setCover] = useState(false) // backdrops fill the screen, photos are whole
-  const queue = useRef<string[]>([]), backdrops = useRef(false), shown = useRef(0)
+  const queue = useRef<[string, boolean][]>([]), shown = useRef(0) // an address, and whether it is a backdrop
 
   useEffect(() => {
     let live = true, timer = 0, busy = false
@@ -20,21 +20,16 @@ export function Saver() {
       if (busy) return
       busy = true
       try {
-        let urls: string[] = []
-        if (!backdrops.current) urls = (await api<{ items: Photo[] }>('/api/photos?saver=1&sort=random&limit=50')).items.map(p => p.view)
-        if (!urls.length) {
-          backdrops.current = true
-          urls = (await api<{ items: Card[] }>('/api/items?sort=random&limit=40')).items.flatMap(c => c.art.backdrop ? [img(c.art.backdrop, 1280)!] : [])
-          if (!urls.length) backdrops.current = false
-        }
-        queue.current.push(...urls)
+        const photos = (await api<{ items: Photo[] }>('/api/photos?saver=1&sort=random&limit=50')).items
+        if (photos.length) queue.current.push(...photos.map(p => [p.view, false] as [string, boolean]))
+        else queue.current.push(...(await api<{ items: Card[] }>('/api/items?sort=random&limit=40')).items.flatMap(c => c.art.backdrop ? [[img(c.art.backdrop, 1280)!, true] as [string, boolean]] : []))
       } catch { /* the queue is left as it is, and the next round asks again */ }
       busy = false
     }
     const next = async () => {
       if (queue.current.length < 5) await fill()
       if (!live) return
-      const u = queue.current.shift()
+      const [u, back] = queue.current.shift() ?? []
       if (!u) { setDim(true); setSrc(['', '']); timer = window.setTimeout(next, RETRY); return }
       // The picture is read before it is shown, and one that fails is passed over at once.
       const im = new Image()
@@ -44,7 +39,7 @@ export function Saver() {
       if (!ok) { timer = window.setTimeout(next, 1000); return }
       shown.current++
       const k = shown.current
-      setCover(backdrops.current); setDim(false)
+      setCover(!!back); setDim(false)
       setSrc(s => (k % 2 ? [u, s[1]] : [s[0], u]))
       setN(k); setTime(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))
       timer = window.setTimeout(next, EACH)

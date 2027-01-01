@@ -121,7 +121,7 @@ test('a link to one photo opens it cold, and a missing one closes', async ({ pag
   const id = await idOf(page, 'beach.jpg')
   await page.goto('/#/photos/family?at=' + id)
   await expect(page.locator('.pv-cap b')).toHaveText('beach.jpg')
-  await page.goto('about:blank') // a shared link opens cold. KNOWN: changing the address of an open viewer to a missing photo did not close in about 1 of 15 phone runs, cause not found
+  await page.goto('about:blank') // a shared link opens cold. KNOWN: in the same page this failed in about 1 of 15 phone runs. Likely the address effect of the viewer puts the first photo back (not reproduced)
   await page.goto('/#/photos/family?at=nope')
   await expect(page.getByRole('dialog', { name: 'Photo viewer' })).toHaveCount(0)
 })
@@ -204,4 +204,57 @@ test('the owner sets who sees a library and the screensaver', async ({ page }) =
   await page.getByRole('radiogroup', { name: /Screensaver/ }).getByRole('radio', { name: 'Good photos' }).check()
   await page.getByRole('button', { name: 'Save' }).click()
   await expect.poll(async () => (await get(page, '/api/admin/photos')).libs.find((l: any) => l.id === 'travel')).toMatchObject({ profiles: { kid: 'all' }, saver: 'best' })
+})
+
+test('the screen saver goes on for an hour with two pictures at most', async ({ page }) => {
+  await as(page, 'owner')
+  await page.clock.install()
+  await page.goto('/#/saver')
+  const on = page.locator('.saver-img.on')
+  await expect(on).toBeVisible()
+  const seen = new Set<string>()
+  for (let i = 0; i < 180; i++) {
+    const was = await page.locator('.saver-time').getAttribute('class')
+    seen.add((await on.getAttribute('src'))!)
+    await page.clock.runFor(20100)
+    await expect(page.locator('.saver-time')).not.toHaveClass(was!)
+    expect(await page.locator('img').count()).toBeLessThanOrEqual(2)
+  }
+  expect(seen.size).toBeGreaterThan(60)
+  await page.clock.runFor(5000)
+  await expect(page.locator('img')).toHaveCount(1) // the one that left is let go
+})
+
+test('the screen saver shows backdrops with no photos, and carries on when the gateway comes back', async ({ page }) => {
+  await as(page, 'owner')
+  let away = true
+  await page.route('**/api/photos?*', r => away ? r.abort() : r.fulfill({ json: { total: 0, items: [], years: [], months: [], at: null, ai: false } }))
+  await page.clock.install()
+  await page.goto('/#/saver')
+  await expect(page.locator('.dim')).toBeVisible()
+  away = false
+  await page.clock.runFor(61000)
+  await expect(page.locator('.saver.cover .saver-img.on')).toBeVisible()
+})
+
+test('the slideshow goes on by itself', async ({ page }) => {
+  await owner(page)
+  await page.clock.install()
+  await page.goto('/#/photos/family')
+  await page.locator('a.pcell').first().click()
+  await page.getByRole('button', { name: 'Start slideshow' }).click()
+  const at = () => new URL(page.url().replace('#/', '')).searchParams.get('at')
+  for (let i = 0; i < 3; i++) {
+    const was = at()
+    await expect.poll(async () => { await page.clock.runFor(4100); return at() }).not.toBe(was)
+  }
+})
+
+test('the owner page follows a scan that it starts', async ({ page }) => {
+  await owner(page)
+  await page.goto('/#/owner/photos')
+  await page.getByRole('button', { name: 'Scan all now' }).click()
+  const box = page.locator('[data-scan]')
+  await expect(box).toContainText('of 20')
+  await expect(box).toHaveAttribute('data-scan', 'idle')
 })

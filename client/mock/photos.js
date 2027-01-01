@@ -128,7 +128,7 @@ export function makePhotos(S, dir, opt) {
       S.emit('photos', { ...scan })
       if (!scan.running) S.emit('library')
     }, S.scanMs ?? 300)
-    return { ...scan }
+    return { ok: true }
   }
 
   // Returns undefined for a route that is not ours. A picture answers {file}.
