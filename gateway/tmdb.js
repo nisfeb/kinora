@@ -50,8 +50,17 @@ function faces(cast, crew) {
 }
 const ids = (r) => list(r?.results).map((x) => x.id).filter((i) => Number.isInteger(i)).slice(0, 20);
 
+// The best trailer: the official one first. Only a YouTube key of eleven characters is kept, since it goes into an address.
+const trailer = (d) => {
+  const t = list(d.videos?.results).filter((x) => x.site === 'YouTube' && x.type === 'Trailer' && typeof x.key === 'string' && /^[\w-]{11}$/.test(x.key));
+  return (t.find((x) => x.official === true) ?? t[0])?.key ?? null;
+};
+// "James Bond Collection" is shown as "James Bond". A name that is only the word is kept whole.
+const setName = (c) => clean(c?.name, 100).replace(/ Collection$/i, '') || clean(c?.name, 100);
+
+const V = 3; // the version of what is kept: a row of an older one is asked for again, by its id
 const shared = (d) => ({
-  v: 2, faces: faces(d.credits?.cast, d.credits?.crew), recs: ids(d.recommendations),
+  v: V, trailer: trailer(d), faces: faces(d.credits?.cast, d.credits?.crew), recs: ids(d.recommendations),
   id: d.id, summary: clean(d.overview, 4000), tagline: clean(d.tagline),
   genres: list(d.genres).map((g) => clean(g.name, 100)).filter(Boolean).slice(0, 20),
   poster: pic(d.poster_path), backdrop: pic(d.backdrop_path),
@@ -59,7 +68,7 @@ const shared = (d) => ({
 const film = (d) => ({
   ...shared(d), title: clean(d.title), year: yearOf(d.release_date), aired: day(d.release_date),
   studio: clean(list(d.production_companies)[0]?.name),
-  coll: Number.isInteger(d.belongs_to_collection?.id) ? d.belongs_to_collection.id : null, people: people(d.credits?.cast, d.credits?.crew),
+  coll: Number.isInteger(d.belongs_to_collection?.id) ? d.belongs_to_collection.id : null, collection: setName(d.belongs_to_collection), people: people(d.credits?.cast, d.credits?.crew),
 });
 const series = (d) => ({
   ...shared(d), title: clean(d.name), year: yearOf(d.first_air_date), aired: day(d.first_air_date),
@@ -270,7 +279,14 @@ export class Tmdb {
     const key = this.#name(kind, title, year);
     const r = this.#row(key);
     const there = r?.data?.p && this.#row(`by|${kind}|${r.data.p}`);
-    if (r && this.#now() - r.at < (r.data ? fresh(key) : MISS) && (!r.data || there?.data?.v === 2)) return [there?.data ?? null, false];
+    if (r && this.#now() - r.at < (r.data ? fresh(key) : MISS) && (!r.data || there?.data?.v >= 2)) {
+      // a kept row of an older version is asked for by its id only, one request, and the match stays
+      if (there?.data && there.data.v < V) {
+        const [d, isNew] = await this.#byid(kind, r.data.p, sig, false, bg);
+        return [d ?? there.data, isNew];
+      }
+      return [there?.data ?? null, false];
+    }
     const at = kind === 'movie' ? '/movie' : '/tv';
     let hit;
     // the year in a file name can be one off, so the second search goes without it
@@ -313,8 +329,8 @@ export class Tmdb {
   async #byid(kind, id, sig, force = false, bg = false) {
     const key = `by|${kind}|${id}`;
     const r = this.#row(key);
-    if (!force && r?.data?.v === 2 && this.#now() - r.at < fresh(key)) return [r.data, false];
-    const d = await this.#get(`${kind === 'movie' ? '/movie' : '/tv'}/${id}`, { append_to_response: 'credits,recommendations' }, sig, bg);
+    if (!force && r?.data?.v === V && this.#now() - r.at < fresh(key)) return [r.data, false];
+    const d = await this.#get(`${kind === 'movie' ? '/movie' : '/tv'}/${id}`, { append_to_response: 'credits,recommendations,videos' }, sig, bg);
     if (!d || d.adult === true || d.id !== id) return [null, false]; // an answer for another id is no answer
     const next = this.#put(key, { ...(kind === 'movie' ? film : series)(d), id });
     return [next, JSON.stringify(next) !== JSON.stringify(r?.data)];

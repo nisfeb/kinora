@@ -103,6 +103,9 @@ function upNext(list, watch) {
 
 const cores = new WeakMap();
 
+// Release order: the day when there is one, else the year. A string, so that a day and a year sort together.
+const when = (n) => n.it.aired || String(n.it.year ?? 0).padStart(4, '0');
+
 // Who is in which title. It takes a while with many titles, so it is built when a search or a person asks, in small turns, and once for each index.
 // A season has none, and a track's artist is no person.
 const peopleOf = (x) => x.pp ??= (async () => {
@@ -231,7 +234,7 @@ export function browse(ctx) {
       idx.known.set(n.ref, sig);
       const d = when ? t.byId(n.kind, id) : null;
       if (!d) { idx.meta.delete(n.ref); continue; }
-      idx.meta.set(n.ref, { id: d.id, coll: d.coll ?? null, recs: new Set(d.recs ?? []), faces: (d.faces ?? []).map((f) => ({ k: norm(f.name), id: f.id, path: f.photo, tag: null })) });
+      idx.meta.set(n.ref, { id: d.id, coll: d.coll ?? null, trailer: d.trailer ?? null, recs: new Set(d.recs ?? []), faces: (d.faces ?? []).map((f) => ({ k: norm(f.name), id: f.id, path: f.photo, tag: null })) });
     }
     for (const ref of idx.known.keys()) if (!seen.has(ref)) { idx.known.delete(ref); idx.meta.delete(ref); }
     done = { x, a, b, at: Date.now() };
@@ -367,6 +370,15 @@ export function browse(ctx) {
     return out;
   };
 
+  // A trailer plays from YouTube, which is told of the viewer, so a profile with an age limit, its own or a group's, gets none.
+  // What the agent cannot say is no.
+  let ages = { at: 0, p: null };
+  const mayTrailer = async (pid) => {
+    if (Date.now() - ages.at > 60_000) ages = { at: Date.now(), p: ctx.ship.scry('/access').then((a) => a?.profiles ?? null, () => null) };
+    const lim = (await ages.p)?.[pid];
+    return Boolean(lim) && lim.age == null;
+  };
+
   const items = async ({ who, query }) => {
     const q = qs(query);
     const dir = q.dir ?? null;
@@ -374,7 +386,7 @@ export function browse(ctx) {
     const sort = q.sort ?? 'title';
     const keys = {
       // an album sorts by year and a track by its number, which is right only inside the artist or the album
-      title: (n) => (n.kind === 'album' || n.kind === 'track' ? n.t.replace(/^(?:the|a|an) /, '') : n.it.sort || n.t), added: (n) => n.it.added, year: (n) => n.it.year ?? 0, duration: (n) => n.it.duration ?? 0,
+      title: (n) => (n.kind === 'album' || n.kind === 'track' ? n.t.replace(/^(?:the|a|an) /, '') : n.it.sort || n.t), added: (n) => n.it.added, year: when, duration: (n) => n.it.duration ?? 0,
       rating: (n) => ageOf(n.it.rating), // null when unknown, and those go last
     };
     if (!Object.hasOwn(keys, sort)) throw fail(400, 'bad-request', 'Unknown sort.');
@@ -433,7 +445,7 @@ export function browse(ctx) {
     const list = (n.kind === 'episode' ? x.eps.get(n.show) : n.kind === 'show' ? x.eps.get(ref) : n.kind === 'season' ? children.filter((k) => k.kind === 'episode') : null)?.filter((e) => vis.has(e.ref));
     if (list && n.kind === 'episode') next = list.slice(list.indexOf(n) + 1).find((e) => !e.season === !n.season) ?? null; // as in the player: no running on into the specials
     else if (list) next = upNext(list, s.st.watch) ?? list.find((e) => e.season) ?? list[0] ?? null; // all watched: from the start
-    let related = [], faces = null, versions = null;
+    let related = [], inSeries = new Set(), faces = null, series = null, trailer = null, versions = null;
     if (n.kind === 'movie' || n.kind === 'show') {
       const w = await web(x);
       const me = w.meta.get(ref);
@@ -449,9 +461,18 @@ export function browse(ctx) {
       // who is in both: counted from the people of this title, not by walking the names of all the others
       const together = new Map(), pp = await peopleOf(x);
       for (const k of new Set((n.it.people ?? []).map((p) => norm(p.name)))) for (const o of pp.get(k)?.ns ?? []) together.set(o, (together.get(o) ?? 0) + 1);
+      // the films of the first series of this one that the viewer may see, in release order. "More like this" leaves them out.
+      if (n.kind === 'movie') {
+        for (const name of n.it.collections ?? []) {
+          const all = [...x.byRef.values()].filter((o) => o !== n && !twins.includes(o) && o.kind === 'movie' && vis.has(o.ref) && o.it.collections?.includes(name))
+            .sort((a, b) => (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0) || cmpTitle(a, b));
+          if (all.length) { series = { name, items: once(w, s.st, all).slice(0, 60) }; inSeries = new Set(all); break; }
+        }
+      }
+      if (me?.trailer && await mayTrailer(who.pid)) trailer = me.trailer;
       const scored = [];
       for (const o of x.byRef.values()) {
-        if (twins.includes(o) || o === n || o.kind !== n.kind || !vis.has(o.ref)) continue;
+        if (twins.includes(o) || o === n || o.kind !== n.kind || !vis.has(o.ref) || inSeries.has(o)) continue;
         const both = (a, b) => (a ?? []).filter((v) => b?.includes(v)).length;
         const you = w.meta.get(o.ref);
         let sc = 0;
@@ -478,7 +499,7 @@ export function browse(ctx) {
       try { download = !!(await ctx.mirror.may(who.pid, ref, 'load')).ok; } catch { /* no answer is no */ }
     }
     return {
-      ...c(n), parents: parents.map(c), children: children.map(c), next: next && c(next), related: related.map(c), ...(faces && { faces }), ...(versions && { versions }), download,
+      ...c(n), parents: parents.map(c), children: children.map(c), next: next && c(next), related: related.map(c), ...(series && { series: { name: series.name, items: series.items.map(c) } }), ...(trailer && { trailer }), ...(faces && { faces }), ...(versions && { versions }), download,
     };
   };
 

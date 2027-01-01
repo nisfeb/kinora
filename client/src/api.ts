@@ -17,6 +17,8 @@ export type Detail = Card & {
   parents?: Card[]; children?: Card[]; next?: Card | null; related?: Card[]; download?: boolean
   versions?: { ref: string; height: number; duration: number; size: number; edition: string }[] // the copies of this film, when there are several
   faces?: Record<string, string> // a picture for each person that TMDB lists by that name
+  series?: { name: string; items: Card[] } // the films of its series that the viewer may see, in release order
+  trailer?: string // a YouTube key, only for a profile that may be sent there
 }
 export type Playlist = { id: string; name: string; at: number; items: Card[] }
 export type Lists = { later: Card[]; playlists: Playlist[] }

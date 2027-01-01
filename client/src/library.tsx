@@ -29,10 +29,13 @@ export function LibraryPage({ ref0, q, owner }: { ref0: string; q: URLSearchPara
   const music = lib?.kind === 'music'
   const kind = music && (q.get('kind') === 'album' || q.get('kind') === 'track') ? q.get('kind')! : ''
   const sorts = music ? SORTS.filter(s => s.value === 'title' || s.value === 'added' || (s.value === 'year' && kind === 'album')) : SORTS
-  const sort = sorts.some(s => s.value === q.get('sort')) ? q.get('sort')! : 'title', dir = q.get('dir') || (sort === 'added' || sort === 'year' || sort === 'rating' ? 'desc' : 'asc')
   const unwatched = q.get('unwatched') === '1'
   const f = Object.fromEntries(FILTERS.map(k => [k, q.get(k) || '']))
   const { genre, year, collection, label } = f
+  // A series runs from its first film to its last, unless the viewer chose another order.
+  const own = sorts.some(s => s.value === q.get('sort'))
+  const sort = own ? q.get('sort')! : collection && sorts.some(s => s.value === 'year') ? 'year' : 'title'
+  const dir = q.get('dir') || (!own && collection ? 'asc' : sort === 'added' || sort === 'year' || sort === 'rating' ? 'desc' : 'asc')
   // With no library, every title that this profile can see, local and from friends.
   const filter = (kind ? '&kind=' + kind : '') +
     FILTERS.map(k => f[k] ? `&${k}=` + encodeURIComponent(f[k]) : '').join('') + (unwatched ? '&unwatched=1' : '')

@@ -7,6 +7,7 @@ import { AddToFolder } from './folders'
 import { AddToPlaylist, refsOf } from './playlists'
 import { go, href } from './route'
 import { WatchTogether } from './together'
+import { Trailer } from './trailer'
 import { Art, CardView, hue, Icon, SkStrip, Strip, toast, Menu } from './ui'
 
 // A HEAD asks the same questions as the download, so a refusal is shown here and not as a failed file.
@@ -49,6 +50,7 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
   const [edit, setEdit] = useState<any>(null)
   const [fix, setFix] = useState<any>(null)
   const [findSubs, setFindSubs] = useState<any>(null)
+  const [trailer, setTrailer] = useState(false) // YouTube is asked only after the button was pressed
   const openMatch = () => import('./owner/match').then(m => setFix(() => m.ItemMatch), () => toast('Could not load the form. Try again.'))
   const openSubs = () => import('./owner/subs').then(m => setFindSubs(() => m.SubsPanel), () => toast('Could not load the panel. Try again.'))
   const openEdit = () => import('./owner/edit').then(m => setEdit(() => m.ItemEdit), () => toast('Could not load the editor. Try again.'))
@@ -122,6 +124,7 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
               </a>
             )}
             {target && resume && <a class="btn" href={href('play', target.ref) + '?at=0'}>From the start</a>}
+            {d.trailer && <button class="btn" onClick={() => setTrailer(true)}><Icon n="play" />Trailer</button>}
             {d.versions && <Menu icon="layers" label="Version" text={nameOf(d.versions.find(v => v.ref === d.ref)!)} value={d.ref} options={d.versions.map(v => ({ value: v.ref, label: nameOf(v) }))} onPick={r => go(href('i', r), true)} />}
             {!SHIP && (d.kind === 'movie' || d.kind === 'episode') && <WatchTogether d={d} owner={!!owner} />}
             <button class="btn" aria-pressed={later} onClick={() => toggle('later')}><Icon n={later ? 'laterOn' : 'later'} />{later ? 'On watchlist' : 'Watchlist'}</button>
@@ -148,6 +151,7 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
           </div>
         </div>
       </div>
+      {trailer && d.trailer && <Trailer id={d.trailer} title={d.title} onClose={() => setTrailer(false)} />}
       {findSubs && (() => { const S = findSubs; return <S d={d} onClose={() => setFindSubs(null)} /> })()}
       {fix && (() => { const M = fix; return <M d={d} onClose={() => setFix(null)} /> })()}
       {edit && (() => { const E = edit; return <E d={d} onClose={() => setEdit(null)} /> })()}
@@ -162,6 +166,7 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
             <div class="strip">{cast.map(p => <a key={p.name} class="person" href={href('p', p.name)} data-fk={'c' + p.name}><Face name={p.name} src={d.faces?.[p.name]} /><b>{p.name}</b><small>{p.role}</small></a>)}</div>
           </section>
         )}
+        {d.series && <Strip title={'More from ' + d.series.name}>{d.series.items.map(c => <CardView key={c.ref} c={c} />)}</Strip>}
         {d.related && d.related.length > 0 && <Strip title="More like this">{d.related.map(c => <CardView key={c.ref} c={c} />)}</Strip>}
         {d.faces && !SHIP && <TmdbCredit />}
         {!loaded && error && <p class="lede">{error.message} <button class="btn" onClick={reload}>Try again</button></p>}

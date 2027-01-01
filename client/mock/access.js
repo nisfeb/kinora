@@ -198,5 +198,5 @@ export function makeAccess(S, seed) {
   }
   // a profile or a share that is gone leaves every group, as in the agent
   const dropMember = id => groups.forEach(g => { g.pids = g.pids.filter(x => x !== id); g.ships = g.ships.filter(x => x !== id) })
-  return { call, dropMember, strict, visible: visibleOf, foldersFor, folders, groups }
+  return { call, dropMember, strict, age: pid => effOf(pid).age, visible: visibleOf, foldersFor, folders, groups }
 }
