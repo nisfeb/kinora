@@ -1,4 +1,4 @@
-import { expect, owner, test } from './fixture'
+import { expect, owner, test, tool } from './fixture'
 
 const H = { 'X-Kinora': '1' }
 const enc = encodeURIComponent
@@ -12,7 +12,7 @@ const on = async (page: any, extra: object = {}) => {
 // by touch on the phone project, by mouse on the desktop one
 const press = (page: any, l: any) => (test.info().project.name === 'phone' ? l.tap() : l.click())
 const panel = (page: any) => page.getByRole('dialog', { name: /^Subtitles for/ })
-const open = async (page: any) => { await page.goto('/#/i/' + enc(REF)); await press(page, page.getByRole('button', { name: 'Find subtitles online' })); await expect(panel(page)).toBeVisible() }
+const open = async (page: any) => { await page.goto('/#/i/' + enc(REF)); await press(page, page.locator('.actions').getByRole('button', { name: 'Edit', exact: true })); await press(page, page.getByRole('menuitem', { name: 'Find subtitles online' })); await expect(panel(page)).toBeVisible() }
 
 test.beforeEach(async ({ page }) => { await owner(page, 'owner') })
 
@@ -29,7 +29,7 @@ test('only the owner profile is let in, and the mock says nothing else', async (
   expect((await page.request.delete('/api/subs/' + enc(REF) + '?lang=en&file=11', { headers: H })).status()).toBe(403)
   await page.goto('/#/i/' + enc(REF))
   await expect(page.locator('.info h1')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Find subtitles online' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0)
   await page.goto(play(REF))
   await expect.poll(() => time(page)).toBeGreaterThan(0.3)
   await page.mouse.move(50, 50)
@@ -200,7 +200,7 @@ test('the player keeps the chosen track by its file when others come and go in a
 test('a search keeps the form on the page, and the keyboard stays in it', async ({ page }) => {
   await on(page)
   await page.goto('/#/i/' + enc(REF))
-  await page.getByRole('button', { name: 'Find subtitles online' }).click()
+  await tool(page, 'Find subtitles online')
   const lang = page.getByLabel('Language')
   await expect(lang).toBeFocused()
   await lang.fill('fr')

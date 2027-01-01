@@ -1,4 +1,4 @@
-import { expect, owner, test, toButton, tvMode } from './fixture'
+import { expect, owner, test, toTool, tvMode } from './fixture'
 
 const enc = encodeURIComponent
 const REF = '~fed:lantern'
@@ -23,7 +23,7 @@ test.beforeEach(async ({ page }) => {
 test('a remote alone: open the panel from the title page, download, remove, close, and the focus comes back', async ({ page, csp }) => {
   await page.goto('/#/i/' + enc(REF))
   await expect(page.locator('.info h1')).toBeVisible()
-  await toButton(page, 'Find subtitles online')
+  await toTool(page, 'Find subtitles online')
   await page.keyboard.press('Enter')
   const panel = page.getByRole('dialog', { name: /^Subtitles for/ })
   await expect(panel).toBeVisible()
@@ -38,7 +38,7 @@ test('a remote alone: open the panel from the title page, download, remove, clos
   await expect.poll(() => who(page)).toBe('Download Harbor.Lights.2001.720p.WEB-DL, for the hard of hearing')
   await page.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)
-  expect(await who(page)).toBe('Find subtitles online')
+  expect(await who(page)).toBe('Edit')
   await page.screenshot({ path: '/tmp/subs-shots/tv-item.png' })
 })
 
@@ -66,7 +66,7 @@ test('a remote alone: the player menu opens the panel, and Back closes it and no
 test('a remote alone: a search sent with Enter keeps the focus in the form, and the arrows go on to the results', async ({ page, csp }) => {
   await page.goto('/#/i/' + enc(REF))
   await expect(page.locator('.info h1')).toBeVisible()
-  await toButton(page, 'Find subtitles online')
+  await toTool(page, 'Find subtitles online')
   await page.keyboard.press('Enter')
   const lang = page.getByLabel('Language')
   await expect(lang).toBeFocused()

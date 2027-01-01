@@ -1,4 +1,4 @@
-import { expect, owner, test, tvMode, toButton } from './fixture'
+import { expect, owner, test, tvMode, toTool } from './fixture'
 
 // The Pictures panel with the arrow keys, Enter and Back alone, at television size.
 const name = (page: any) => page.evaluate(() => {
@@ -38,7 +38,7 @@ test('the panel opens, a TMDB picture is chosen and Back closes it, with the arr
   await expect(page.locator('.info h1')).toBeVisible()
   const found = await src(page)
   await page.getByRole('button', { name: 'Add to playlist' }).focus()
-  await toButton(page, 'Pictures')
+  await toTool(page, 'Pictures')
   await page.keyboard.press('Enter')
   const dlg = page.getByRole('dialog')
   await expect(dlg).toBeVisible()
@@ -47,7 +47,8 @@ test('the panel opens, a TMDB picture is chosen and Back closes it, with the arr
   // Back closes it and focus returns to the button that opened it
   await page.keyboard.press('Escape')
   await expect(dlg).toHaveCount(0)
-  expect((await name(page)).id).toBe('Pictures')
+  expect((await name(page)).id).toBe('Edit')
+  await toTool(page, 'Pictures')
   await page.keyboard.press('Enter')
   await expect(dlg).toBeVisible()
   await reach(page, /Use TMDB poster/)
@@ -61,7 +62,7 @@ test('left and right on the kind tabs change the tab and never trap the focus', 
   await page.goto('/#/i/' + encodeURIComponent(ref))
   await expect(page.locator('.info h1')).toBeVisible()
   await page.getByRole('button', { name: 'Add to playlist' }).focus()
-  await toButton(page, 'Pictures')
+  await toTool(page, 'Pictures')
   await page.keyboard.press('Enter')
   const dlg = page.getByRole('dialog')
   await expect(dlg).toBeVisible()

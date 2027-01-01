@@ -1,4 +1,4 @@
-import { test, expect, owner } from './fixture'
+import { test, expect, owner, tool } from './fixture'
 
 const H = { 'X-Kinora': '1' }
 const items = (r: any) => r.items.map((i: any) => i.id).sort()
@@ -68,7 +68,7 @@ for (const [w, h] of [[390, 844], [1366, 650], [1920, 1080]]) {
     await page.waitForTimeout(600)
     await page.screenshot({ path: `/tmp/tmdb-shots/person-plain-${w}.png` })
     await page.goto('/#/i/' + enc('~fed:marigold'))
-    await page.getByRole('button', { name: 'Fix TMDB match' }).click()
+    await tool(page, 'Fix TMDB match')
     await expect(page.getByRole('button', { name: /Harbor Lights \(2001\)/ })).toBeVisible()
     await page.screenshot({ path: `/tmp/tmdb-shots/match-${w}.png` })
   })

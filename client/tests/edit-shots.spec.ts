@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs'
-import { owner, test } from './fixture'
+import { owner, test, tool } from './fixture'
 
 // The edit form, tags, the who-sees-more panel and the bulk tags, at three sizes, for a person to look at.
 const dir = 'shots'
@@ -18,7 +18,7 @@ test('edit screens', async ({ page }, info) => {
     await page.setViewportSize({ width: w, height: h })
     const shot = async (name: string) => { await page.waitForTimeout(450); await page.screenshot({ path: `${dir}/edit-${w}x${h}-${name}.png` }) }
     await page.goto('/#/i/' + encodeURIComponent('~fed:marigold'))
-    await page.getByRole('button', { name: 'Edit details' }).click()
+    await tool(page, 'Edit details')
     const dlg = page.getByRole('dialog', { name: /^Edit / })
     await dlg.getByLabel('Title', { exact: true }).fill('Marigold Lane')
     await shot('form')

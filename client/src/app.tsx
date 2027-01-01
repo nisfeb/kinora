@@ -13,7 +13,7 @@ import { go, href, useRoute } from './route'
 import { Person } from './person'
 import { Search } from './search'
 import { Invites, useRooms } from './together'
-import { Avatar, Icon, Menu, toast, Toaster } from './ui'
+import { Avatar, Icon, Logo, Menu, toast, Toaster, Waiting } from './ui'
 
 const NEXT: Record<Layout, Layout> = { auto: 'tv', tv: 'normal', normal: 'auto' }
 const LAYOUT_NAME: Record<Layout, string> = { auto: 'automatic', tv: 'TV', normal: 'normal' }
@@ -24,7 +24,7 @@ function PlayerRoute({ ref0, q, owner }: { ref0: string; q: URLSearchParams; own
   // A film ends the music first, so that two streams are never open at once.
   useEffect(() => { Promise.all([import('./player'), stop()]).then(([m]) => setC(() => m.Player), () => setBad(true)) }, [bad])
   if (bad) return <Notice state="load" retry={() => setBad(false)} />
-  return C ? <C ref0={ref0} q={q} owner={owner} /> : <div class="playshell"><span class="spin big" /></div>
+  return C ? <C ref0={ref0} q={q} owner={owner} /> : <div class="playshell"><Waiting /></div>
 }
 
 // The owner's area is its own chunk, so the screens everyone uses stay small.
@@ -33,7 +33,7 @@ function OwnerRoute({ me }: { me: Me }) {
   const [bad, setBad] = useState(false)
   useEffect(() => { import('./owner').then(m => setC(() => m.Owner), () => setBad(true)) }, [bad])
   if (bad) return <Notice state="load" retry={() => setBad(false)} />
-  return C ? <C me={me} /> : <div class="splash"><span class="spin big" /></div>
+  return C ? <C me={me} /> : <div class="splash"><Waiting /></div>
 }
 
 function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => void; signOut: () => void }) {
@@ -73,7 +73,7 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
     <>
       <button type="button" class="btn primary skip" onClick={() => { const m = document.getElementById('main'); m?.focus(); m?.scrollIntoView() }}>Skip to content</button>
       <header class="top">
-        <a class="brandlink" href="#/" aria-label="Kinora home"><Brand /></a>
+        <a class="brandlink" href="#/" aria-label="Kinora home"><Logo /></a>
         <nav aria-label="Main">
           <a href="#/" aria-current={top === '' ? 'page' : undefined}>Home</a>
           {libs?.filter(l => !(SHIP && l.kind === 'music')).map(l => <a key={l.ref} href={href('lib', l.ref)} aria-current={top === 'lib' && r.path[1] === l.ref ? 'page' : undefined}>{l.name}{l.from && <small> {l.from}</small>}</a>)}

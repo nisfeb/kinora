@@ -1,4 +1,4 @@
-import { expect, owner, test, tvMode } from './fixture'
+import { expect, owner, test, tvMode, tool } from './fixture'
 
 // a 4x6 PNG, and text that is no picture
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAGCAIAAABrW6giAAAAEElEQVR4nGM4EcAARwyUcgATChpBPHqqaQAAAABJRU5ErkJggg==', 'base64')
@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => { await owner(page); await page.goto('/#/i/'
 
 test('the owner uploads a poster, sees it first, and goes back to the found one', async ({ page, csp }) => {
   const found = await src(page)
-  await page.getByRole('button', { name: 'Pictures' }).click()
+  await tool(page, 'Pictures')
   const dlg = page.getByRole('dialog')
   await expect(dlg.getByRole('button', { name: 'Use this picture' })).toBeDisabled()
   await dlg.locator('input[type=file]').setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: PNG })
@@ -21,14 +21,14 @@ test('the owner uploads a poster, sees it first, and goes back to the found one'
   await expect.poll(() => src(page)).not.toBe(found)
   const now = await src(page)
   expect((await page.request.get(now)).headers()['content-type']).toBe('image/png')
-  await page.getByRole('button', { name: 'Pictures' }).click()
+  await tool(page, 'Pictures')
   await page.getByRole('dialog').getByRole('button', { name: 'Go back to the found picture' }).click()
   await expect.poll(() => src(page)).toBe(found)
 })
 
 test('a file that is no picture is refused and the poster stays', async ({ page, csp }) => {
   const found = await src(page)
-  await page.getByRole('button', { name: 'Pictures' }).click()
+  await tool(page, 'Pictures')
   const dlg = page.getByRole('dialog')
   await dlg.locator('input[type=file]').setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') })
   await dlg.getByRole('button', { name: 'Use this picture' }).click()
@@ -44,13 +44,13 @@ test('only the owner may upload', async ({ page, request }) => {
 })
 
 test('without a TMDB key only the upload is offered, and with one the choices show', async ({ page }) => {
-  await page.getByRole('button', { name: 'Pictures' }).click()
+  await tool(page, 'Pictures')
   const dlg = page.getByRole('dialog')
   await expect(dlg.getByText('Pictures from TMDB are offered when a TMDB key is set')).toBeVisible()
   await page.keyboard.press('Escape')
   await page.request.post('/mock/config', { data: { tmdbKey: true } })
   const found = await src(page)
-  await page.getByRole('button', { name: 'Pictures' }).click()
+  await tool(page, 'Pictures')
   const pick = page.getByRole('dialog').getByRole('button', { name: /Use TMDB poster/ }).first()
   await expect(pick).toBeVisible()
   await pick.focus()
@@ -64,7 +64,7 @@ test('the kind tabs are radios without aria-pressed, and a late answer for the o
   // the poster list is slow and has a picture of its own, the backdrop list is quick and empty
   await page.route('**/art/poster/choices', async r => { await new Promise(f => setTimeout(f, 1500)); await r.fulfill(json([{ path: '/stale.jpg', w: 1, h: 2, lang: null }])) })
   await page.route('**/art/backdrop/choices', r => r.fulfill(json([])))
-  await page.getByRole('button', { name: 'Pictures' }).click()
+  await tool(page, 'Pictures')
   const dlg = page.getByRole('dialog')
   const tabs = dlg.getByRole('radio')
   await expect(tabs).toHaveCount(2)
@@ -77,7 +77,7 @@ test('the kind tabs are radios without aria-pressed, and a late answer for the o
 })
 
 test('the kind tabs have one tab stop and move with the left and right arrows', async ({ page }) => {
-  await page.getByRole('button', { name: 'Pictures' }).click()
+  await tool(page, 'Pictures')
   const dlg = page.getByRole('dialog')
   const [poster, backdrop] = [dlg.getByRole('radio', { name: 'Poster' }), dlg.getByRole('radio', { name: 'Backdrop' })]
   await expect(poster).toHaveAttribute('tabindex', '0')
@@ -97,7 +97,7 @@ for (const [w, h] of [[390, 844], [1366, 650], [1920, 1080]]) {
   test(`the panel at ${w}x${h}`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h })
     await page.request.post('/mock/config', { data: { tmdbKey: true } })
-    await page.getByRole('button', { name: 'Pictures' }).click()
+    await tool(page, 'Pictures')
     const dlg = page.getByRole('dialog')
     await dlg.locator('input[type=file]').setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: PNG })
     await expect(dlg.getByAltText('Preview of the new picture')).toBeVisible()
@@ -120,7 +120,7 @@ test('an episode has one picture of its own, and the new one shows at once', asy
   const open = async () => {
     await page.goto('/#/i/' + encodeURIComponent('~fed:harbors1e1'))
     await expect(page.locator('.info h1')).toBeVisible()
-    await page.getByRole('button', { name: 'Pictures' }).click()
+    await tool(page, 'Pictures')
     return page.getByRole('dialog')
   }
   const found = await thumb()

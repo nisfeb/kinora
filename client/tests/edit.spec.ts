@@ -1,9 +1,9 @@
-import { expect, owner, test } from './fixture'
+import { expect, owner, test, tool } from './fixture'
 
 const H = { 'X-Kinora': '1' }
 const open = async (page: any, id = 'marigold') => {
   await page.goto('/#/i/' + encodeURIComponent('~fed:' + id))
-  await page.getByRole('button', { name: 'Edit details' }).click()
+  await tool(page, 'Edit details')
   const dlg = page.getByRole('dialog', { name: /^Edit / })
   await expect(dlg.getByLabel('Title', { exact: true })).toBeVisible()
   return dlg

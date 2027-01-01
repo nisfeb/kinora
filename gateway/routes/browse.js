@@ -300,19 +300,33 @@ export function browse(ctx) {
     next.sort((a, b) => b[0] - a[0]);
     row('next', 'Next up', 'next', next.map((p) => p[1]));
 
+    // What was played, newest first. An episode counts for its show, and what goes on in a row above is not told twice.
+    const told = new Set([...cn, ...next.map((p) => p[1])].map((n) => n.show ?? n.ref)), played = new Map();
+    for (const [ref, w] of st.watch) {
+      const n = x.byRef.get(ref);
+      if (!n || n.kind === 'track' || !vis.has(ref) || !(w.done || w.pos > 0 || w.plays > 0)) continue;
+      const t = n.show && vis.has(n.show) ? x.byRef.get(n.show) : n;
+      if (!told.has(n.show ?? n.ref) && !(played.get(t.ref)?.at >= w.at)) played.set(t.ref, { n: t, at: w.at });
+    }
+    row('played', 'Recently played', 'played', [...played.values()].sort((a, b) => b.at - a.at).map((g) => g.n));
+
     const recent = new Map(), friends = new Map(), music = [];
     for (const n of x.byRef.values()) {
       if (!vis.has(n.ref)) continue;
       if (!n.from && (n.kind === 'movie' || n.kind === 'episode')) {
         const t = n.kind === 'episode' && n.show && vis.has(n.show) ? x.byRef.get(n.show) : n;
         const g = recent.get(t.ref);
-        if (!g || n.it.added > g.at) recent.set(t.ref, { n: t, at: n.it.added });
+        if (!g || n.it.added > g.at) recent.set(t.ref, { n: t, at: n.it.added, lib: n.it.lib });
       }
       if (n.from && (n.kind === 'movie' || n.kind === 'show' || n.kind === 'album')) push(friends, n.from, n);
       if (!n.from && n.kind === 'album') music.push(n);
     }
     const byAdded = (a, b) => b.it.added - a.it.added;
-    row('recent', 'Recently added', 'recent', [...recent.values()].sort((a, b) => b.at - a.at).map((g) => g.n));
+    // one row for each library, in the order of the tabs, so that a new season does not push the films away
+    const fresh = [...recent.values()].sort((a, b) => b.at - a.at);
+    for (const l of await ctx.mirror.libs()) {
+      if (l.ship === ctx.ship.name) row(`recent-${l.lid}`, `Recently added in ${l.name}`, 'recent', fresh.filter((g) => g.lib === l.lid).map((g) => g.n));
+    }
     row('recent-music', 'Recently added music', 'recent', music.sort((a, b) => b.it.added - a.it.added));
     row('later', 'Watch later', 'later', [...st.later].map((r) => x.byRef.get(r)).filter((n) => n && vis.has(n.ref)));
     for (const [ship, ns] of [...friends].sort()) row(`friend-${ship}`, `From ${ship}`, 'friend', ns.sort(byAdded));

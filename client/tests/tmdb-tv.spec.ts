@@ -1,4 +1,4 @@
-import { expect, owner, test, tvMode } from './fixture'
+import { expect, owner, test, tvMode, toTool } from './fixture'
 
 const enc = encodeURIComponent
 const visible = (page: any) => page.evaluate(() => {
@@ -51,7 +51,7 @@ test('arrow keys alone: fix the TMDB match of a title, and say none of these', a
   await page.goto('/#/i/' + enc('~fed:marigold'))
   await expect(page.locator('.info h1')).toBeVisible()
   await expect.poll(() => visible(page)).toBe(true)
-  await reach(page, /Fix TMDB match/, ['ArrowDown', 'ArrowRight', 'ArrowRight'])
+  await toTool(page, 'Fix TMDB match')
   await page.keyboard.press('Enter')
   const dlg = page.getByRole('dialog')
   await expect(dlg).toBeVisible()
@@ -62,7 +62,7 @@ test('arrow keys alone: fix the TMDB match of a title, and say none of these', a
   await expect(dlg).toHaveCount(0)
   expect((await (await page.request.get('/api/admin/items/marigold/match')).json()).current).toEqual({ id: 7, picked: true })
   await page.waitForTimeout(300)
-  await reach(page, /Fix TMDB match/, ['ArrowUp', 'ArrowRight', 'ArrowRight'])
+  await toTool(page, 'Fix TMDB match')
   await page.keyboard.press('Enter')
   await expect(dlg.getByRole('button', { name: 'None of these' })).toBeVisible()
   await reach(page, /Cancel/, ['ArrowDown'])
@@ -77,7 +77,7 @@ test('arrow keys alone: every button of the match dialog can be reached', async 
   await page.goto('/#/i/' + enc('~fed:marigold'))
   await expect(page.locator('.info h1')).toBeVisible()
   await expect.poll(() => visible(page)).toBe(true)
-  await reach(page, /Fix TMDB match/, ['ArrowDown', 'ArrowRight', 'ArrowRight'])
+  await toTool(page, 'Fix TMDB match')
   await page.keyboard.press('Enter')
   const dlg = page.getByRole('dialog')
   await expect(dlg.getByRole('button', { name: 'None of these' })).toBeVisible()

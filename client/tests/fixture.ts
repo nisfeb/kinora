@@ -61,3 +61,18 @@ export async function toButton(page: any, label: string) {
   }
   throw new Error('the arrows never reached ' + label)
 }
+
+// The tools of the owner are in the Edit menu of a title page.
+export async function tool(page: any, name: string) {
+  await page.locator('.actions').getByRole('button', { name: 'Edit', exact: true }).click()
+  await page.getByRole('menuitem', { name, exact: true }).click()
+}
+export async function toTool(page: any, name: string) {
+  await toButton(page, 'Edit')
+  await page.keyboard.press('Enter')
+  for (let i = 0; i < 5; i++) {
+    if ((await page.evaluate(() => document.activeElement!.textContent)) === name) return
+    await page.keyboard.press('ArrowDown')
+  }
+  throw new Error('the menu has no ' + name)
+}

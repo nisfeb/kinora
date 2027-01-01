@@ -79,7 +79,12 @@ function step(dir: string) {
 }
 const go = (el: HTMLElement) => {
   el.focus({ preventScroll: true })
-  el.scrollIntoView({ block: isTv() ? 'center' : 'nearest', inline: 'nearest', behavior: 'auto' })
+  if (!isTv()) return el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  // On a TV a row stands whole under the header, with its title. What is taller than the screen keeps the focus in the middle.
+  const box = el.closest('main .row, .hero, .info')
+  const whole = !!box && box.getBoundingClientRect().height < innerHeight * .85
+  if (whole) box.scrollIntoView({ block: 'start' })
+  el.scrollIntoView({ block: whole ? 'nearest' : 'center', inline: 'nearest' })
 }
 export const focusFirst = (root: ParentNode = document) => {
   const el = root.querySelector<HTMLElement>('[data-autofocus]') || [...root.querySelectorAll<HTMLElement>('main ' + FOCUSABLE.replace(/, /g, ', main '))].find(visible)

@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs'
-import { owner, test, tvMode } from './fixture'
+import { owner, test, tvMode, tool } from './fixture'
 
 // A picture of every owner screen and dialog, at three sizes, for a person to look at.
 const dir = 'shots'
@@ -87,6 +87,6 @@ test('owner screens', async ({ page, csp }, info) => {
   await shot('status')
 
   await page.goto('/#/i/' + '~fed:marigold')
-  await page.getByRole('button', { name: 'Edit details' }).click()
+  await tool(page, 'Edit details')
   await shot('item-edit')
 })

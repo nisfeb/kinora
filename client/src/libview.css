@@ -17,7 +17,10 @@ html:is([data-view="small"], [data-view="list"]) .grid { grid-template-columns: 
 html:is([data-view="small"], [data-view="list"]) .grid { gap: var(--ggap); padding-top: .2rem; }
 html:is([data-view="small"], [data-view="list"]) .grid .cap { height: var(--gcap); padding-top: .3rem; font-size: .82rem; line-height: 1.3; }
 html:is([data-view="small"], [data-view="list"]) .grid .cap small { font-size: .75rem; }
-/* On a TV the card with the focus shows the whole title and the year. They grow up over its own poster, so nothing moves. */
+/* On a TV the card with the focus shows the whole title and the year. They grow up over its own poster, so nothing moves.
+   The ring is round the whole card, or the caption would cut it. */
+html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .card:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
+html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .card:focus .frame { outline: none; transform: none; }
 html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .card { position: relative; padding-bottom: var(--gcap); }
 html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .cap { position: absolute; inset: auto 0 0; height: auto; min-height: var(--gcap); padding-bottom: .1rem; font-size: 1rem; }
 html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .card:not(:focus) .cap small { display: none; }

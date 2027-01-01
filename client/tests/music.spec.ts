@@ -1,4 +1,4 @@
-import { expect, musicTest as test, owner } from './fixture'
+import { expect, musicTest as test, owner, tool } from './fixture'
 
 const enc = encodeURIComponent
 const H = { 'X-Kinora': '1' }
@@ -458,7 +458,7 @@ test('the bar never covers the page or a message', async ({ page, csp }) => {
 
 test('the owner can give an album a rating', async ({ page }) => {
   await open(page, TIDES)
-  await page.getByRole('button', { name: 'Edit details' }).click()
+  await tool(page, 'Edit details')
   await page.getByRole('dialog').getByLabel('Age rating').fill('PG')
   // a Save before the answer to who sees more is asked about, so the answer is waited for
   await expect(page.getByRole('dialog').getByText(/No profile or friend sees more|will see \d+ more|will no longer see/).first()).toBeVisible()

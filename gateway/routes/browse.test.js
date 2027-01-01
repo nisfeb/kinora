@@ -179,10 +179,25 @@ test('home rows', async () => {
   const row = (id) => rows.find((r) => r.id === id);
   assert.deepEqual(row('continue').items.map((c) => c.id), ['e0000002', 'm0000002']);
   assert.equal(row('next'), undefined, 'the show is already in continue');
-  assert.deepEqual(row('recent').items.map((c) => c.id), ['m0000003', 's0000001', 'm0000001', 'm0000002']);
+  assert.match(row('recent-movies').title, /^Recently added in ./);
+  const at = (id) => row(id).items.map((c) => c.id);
+  assert.deepEqual([...at('recent-movies'), ...at('recent-tv')].sort(), ['m0000001', 'm0000002', 'm0000003', 's0000001']);
+  assert.deepEqual(at('recent-movies').filter((i) => i[0] === 'm'), ['m0000003', 'm0000001', 'm0000002']);
+  assert.deepEqual(at('played'), ['m0000001'], 'not what goes on in the row above');
   assert.deepEqual(row('later').items.map((c) => c.id), ['m0000001']);
   assert.deepEqual(row('friend-~pel').items.map((c) => c.id), ['f0000001']);
   assert.equal(row('continue').items[0].watch.pos, 30000);
+});
+
+test('recently played counts an episode for its show, and never names a show that is hidden', async () => {
+  const w = world();
+  const watch = { [F + 'e0000001']: { pos: 0, duration: 90000, done: true, plays: 1, at: 40 }, [F + 'e0000002']: { pos: 0, duration: 90000, done: true, plays: 1, at: 50 }, [F + 'm0000001']: { pos: 0, duration: 90000, done: true, plays: 1, at: 45 } };
+  const played = async (who, over) => (await call(setup({ ...w, watch: { owner: watch, kid: watch }, ...over }).routes, 'GET', '/api/home', { who })).body.rows.find((r) => r.id === 'played')?.items ?? [];
+  const all = await played(OWNER);
+  assert.ok(all.every((c) => c.kind !== 'episode'));
+  assert.ok(all.some((c) => c.id === 'm0000001'));
+  const kid = new Set([...w.visible.kid].filter((r) => r !== '~fed:s0000001'));
+  assert.ok(!JSON.stringify(await played(KID, { visible: { ...w.visible, kid } })).includes('Starlight'));
 });
 
 test('an episode card names its show and season, unless the show is hidden', async () => {
@@ -503,7 +518,7 @@ test('home has a row of new albums, a friend gets a row of albums, and a song in
   const row = (id) => rows.find((r) => r.id === id);
   assert.deepEqual(row('recent-music').items.map((c) => c.id), ['al000002', 'al000003', 'al000001']);
   assert.equal(row('recent-music').title, 'Recently added music');
-  assert.deepEqual(row('recent').items.map((c) => c.id), ['m0000001']);
+  assert.deepEqual(row('recent-movies').items.map((c) => c.id), ['m0000001']);
   assert.deepEqual(row('friend-~pel').items.map((c) => c.id), ['al000004']);
   assert.equal(row('continue'), undefined);
 });

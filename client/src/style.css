@@ -19,6 +19,7 @@
   --dock: 0px; --bar: 0px; --sel: 0px; --inv: 0px; /* the phone's tab bar, the music bar and the select bar, which sit at the foot of the page */
   color-scheme: dark;
 }
+html[data-tv] { scroll-padding-top: 4.6rem; }
 html { font-size: 16px; background: var(--bg); scroll-padding-bottom: calc(var(--bar) + var(--sel) + var(--dock) + var(--inv) + 1rem); }
 :root[data-bar] { --bar: 4.8rem; }
 html[data-tv] { font-size: clamp(20px, 1.25vw, 40px); --cw: clamp(10rem, 12vw, 16rem); }
@@ -43,6 +44,9 @@ button, input { font: inherit; color: inherit; }
 :focus { outline: none; }
 :focus-visible, html[data-tv] :focus { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: .4rem; }
 html[data-tv] .btn:focus { outline-offset: 2px; }
+/* The ring of a card is round its picture, which rises over the page. */
+.card:focus-visible, html[data-tv] .card:focus { outline: none; }
+.card:focus-visible .frame, html[data-tv] .card:focus .frame { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 /* buttons */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 2.75rem; padding: .55rem 1.15rem; border: 0; border-radius: var(--rb); background: rgba(255, 255, 255, .09); cursor: pointer; font-weight: 600; white-space: nowrap; }
@@ -61,8 +65,9 @@ html[data-tv] .btn:focus { outline-offset: 2px; }
 html[data-tv] .skip { display: none; }
 #main:focus, html [role$=dialog][data-trap]:focus { outline: none; }
 main { min-height: 70vh; padding-bottom: calc(3rem + var(--bar) + var(--sel) + var(--inv)); }
-.top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 1.5rem; padding: .8rem var(--pad); background: linear-gradient(var(--bg) 40%, rgba(13, 14, 20, 0)); backdrop-filter: blur(6px); }
-.brandlink { display: flex; }
+.top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 1.5rem; padding: .8rem var(--pad); background: linear-gradient(var(--bg) calc(100% - .5rem), rgba(13, 14, 20, 0)); }
+.brandlink { display: flex; color: var(--accent); }
+.brandlink .logo { width: 2.3rem; height: 2.3rem; }
 .brand { display: inline-flex; align-items: center; gap: .45em; font-size: 1.35rem; font-weight: 700; letter-spacing: -.01em; }
 .brand svg { width: 1.5em; height: 1.5em; flex: none; color: var(--accent); }
 .top nav { display: flex; gap: .3rem; flex: 1; overflow-x: auto; scrollbar-width: none; }
@@ -75,7 +80,7 @@ main { min-height: 70vh; padding-bottom: calc(3rem + var(--bar) + var(--sel) + v
 .who .menu { left: auto; right: 0; }
 .avatar { display: inline-grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: var(--c, var(--raise)); color: #fff; font: 700 1.1rem var(--sans); text-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
 @media (max-width: 700px) {
-  .top { gap: .8rem; backdrop-filter: none; } /* a filter would make the fixed nav relative to the header */
+  .top { gap: .8rem; }
   .top nav { position: fixed; inset: auto 0 0 0; z-index: 12; padding: .5rem .6rem calc(.5rem + env(safe-area-inset-bottom)); background: #10111a; border-top: 1px solid var(--line); justify-content: space-between; align-items: flex-start; }
   .top nav a:last-child { margin-left: 0; }
   .top nav a svg { display: none; }
@@ -144,6 +149,10 @@ main { min-height: 70vh; padding-bottom: calc(3rem + var(--bar) + var(--sel) + v
 .chip::before { content: none !important; }
 .actions { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: .4rem; }
 .sk-hero { margin-top: -4.2rem; }
+html[data-tv] .hero { height: 52vh; }
+html[data-tv] .item:not(.plain) .info { padding-top: 20vh; }
+html[data-tv] .hero .blurb { -webkit-line-clamp: 2; }
+html[data-tv] .hero h1, html[data-tv] .item h1 { font-size: 2.6rem; }
 
 /* item page */
 .item { position: relative; }
@@ -240,7 +249,8 @@ kbd { display: inline-block; padding: .05rem .5rem; border-radius: .4rem; backgr
 .splash .brand { font-size: 2.3rem; }
 .spin { display: inline-block; width: 1em; height: 1em; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .25); border-top-color: var(--accent); vertical-align: -.15em; }
 .spin.big { width: 3.4rem; height: 3.4rem; border-width: 3px; }
-.spin.center { position: absolute; left: 50%; top: 50%; margin: -1.7rem 0 0 -1.7rem; pointer-events: none; }
+.waiting { position: absolute; inset: 0; margin: auto; width: 7rem; height: 7rem; color: var(--accent); pointer-events: none; filter: drop-shadow(0 0 1.2rem rgba(0, 0, 0, .8)); }
+.waiting .logo { width: 100%; height: 100%; }
 .toast { position: fixed; z-index: 60; left: 50%; bottom: calc(5.5rem + var(--bar) + var(--sel)); transform: translateX(-50%); padding: .6rem 1.1rem; border-radius: var(--rb); background: var(--raise); border: 1px solid var(--line); box-shadow: 0 .5rem 1.5rem rgba(0, 0, 0, .5); }
 .toast:empty { display: none; }
 body:has(.scrim) .toast { top: 1rem; bottom: auto; } /* the buttons of a dialog are at its end */
@@ -273,7 +283,7 @@ html[data-tv] .controls { padding-bottom: 2.5rem; }
 .ttl small { color: #d4d4d8; line-height: 1.3; }
 .ttl b { line-height: 1.25; }
 .controls { position: absolute; left: 0; right: 0; bottom: 0; padding: 4rem var(--pad) 1.2rem; background: linear-gradient(transparent, rgba(0, 0, 0, .85)); }
-.playshell[data-hide] .controls, .playshell[data-hide] .topbar { opacity: 0; visibility: hidden; }
+.playshell[data-hide] .controls, .playshell[data-hide] .topbar, .playshell[data-wait] .controls { opacity: 0; visibility: hidden; }
 .seekrow { display: flex; align-items: center; gap: .9rem; }
 .time { font-variant-numeric: tabular-nums; font-size: .9rem; min-width: 3.2rem; text-align: center; }
 .buttons { display: flex; align-items: center; gap: .4rem; margin-top: .5rem; flex-wrap: wrap; }
@@ -336,6 +346,10 @@ html[data-tv] .slider.vol { width: 8rem; }
   .sk { background: linear-gradient(100deg, var(--surface) 30%, #262a3b 50%, var(--surface) 70%) 0 0 / 250% 100%; animation: shimmer 1.4s linear infinite; }
   @keyframes shimmer { to { background-position: -150% 0; } }
   .spin { animation: turn .8s linear infinite; }
+  .waiting { animation: glow 1.8s ease-in-out infinite; }
+  .waiting .beam { animation: beam 1.8s ease-in-out infinite; }
+  @keyframes glow { 50% { opacity: .55; } }
+  @keyframes beam { 50% { fill-opacity: .5; } }
   @keyframes turn { to { transform: rotate(360deg); } }
   .controls, .topbar { transition: opacity .25s, visibility 0s; }
   .playshell[data-hide] .controls, .playshell[data-hide] .topbar { transition: opacity .35s, visibility 0s .35s; }

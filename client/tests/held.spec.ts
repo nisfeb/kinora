@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs'
-import { expect, owner, test } from './fixture'
+import { expect, owner, test, tool } from './fixture'
 
 const H = { 'X-Kinora': '1' }
 const GONE = { from: null, twin: false, rating: null, labels: ['scary'] }
@@ -7,7 +7,7 @@ const LIVE = { from: 'lantern', twin: true, rating: null, labels: ['gore'] }
 const hold = (page: any, entries: unknown[]) => page.request.post('/mock/hold', { data: { iid: 'marigold', entries } })
 const open = async (page: any) => {
   await page.goto('/#/i/' + encodeURIComponent('~fed:marigold'))
-  await page.getByRole('button', { name: 'Edit details' }).click()
+  await tool(page, 'Edit details')
   const dlg = page.getByRole('dialog', { name: /^Edit / })
   await expect(dlg.getByLabel('Title', { exact: true })).toBeVisible()
   return dlg

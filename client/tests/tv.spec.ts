@@ -120,6 +120,8 @@ test('details that arrive late do not take the focus from someone who has moved 
   await page.keyboard.press('ArrowDown') // nothing has the focus yet, so the first arrow gives it to Play
   await expect(page.locator('.info .actions a.primary')).toBeFocused()
   await page.keyboard.press('ArrowRight')
+  await expect(page.locator('.info').getByRole('link', { name: 'From the start' })).toBeFocused()
+  await page.keyboard.press('ArrowRight')
   await expect(page.locator('.info').getByRole('button', { name: 'Watch together' })).toBeFocused()
   await page.keyboard.press('ArrowRight')
   await expect(later).toBeFocused()

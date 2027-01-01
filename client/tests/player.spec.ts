@@ -387,7 +387,7 @@ test('a text subtitle chosen while a burned-in one is on shows, and Off stays of
     await choose(menu, name)
     await sent
     await expect.poll(() => time(page), { timeout: 15000 }).toBeGreaterThan(0.5)
-    await expect(page.locator('.spin.center')).toHaveCount(0)
+    await expect(page.locator('.playshell .waiting')).toHaveCount(0)
   }
   const showing = () => page.evaluate(() => [...document.querySelectorAll('track')].filter(t => t.track.mode === 'showing').map(t => t.dataset.n))
   await reopen('Subtitles', /burned in/)

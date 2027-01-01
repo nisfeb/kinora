@@ -7,7 +7,7 @@ import { go, href } from './route'
 import { hlsConfig, loadHls } from './hls'
 import { NO_STEER, parseRoom, RoomNote, RoomStrip, useRoom } from './roomplay'
 import { skipAt } from './skip'
-import { Icon, Menu, Modal, Dialog, Slider, toast } from './ui'
+import { Icon, Menu, Modal, Dialog, Slider, toast, Waiting } from './ui'
 
 type Sub = { n: number; lang: string; title: string; forced: boolean; kind: 'text' | 'image'; file?: number } // `file` is set on a track from the internet
 type Play = {
@@ -38,6 +38,8 @@ const sameLanguage = (subs: Sub[], lang: string) => {
   if (!want) return undefined
   return (text.find(t => t.lang === lang) ?? text.find(t => lg(t.lang) === want) ?? text.find(t => lg(t.lang).split('-')[0] === want.split('-')[0]))?.n
 }
+// An Android TV draws a large grey play button over a video with no poster. This one cannot be seen.
+const NO_POSTER = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
 const FIND = -1 // the entry of the subtitle menu that is no track
 const label = (x: { lang: string; title: string; file?: number }, i: number) => x.file ? x.lang.toUpperCase() + ' \u00b7 file ' + x.file : [x.title, x.lang && x.lang.toUpperCase()].filter(Boolean).join(' / ') || 'Track ' + (i + 1)
 
@@ -452,8 +454,8 @@ export function Player({ ref0, q, owner }: { ref0: string; q: URLSearchParams; o
   const subName = (t: Sub, i: number) => label(t, i) + (t.forced ? ' (forced)' : '') + (t.kind === 'image' ? ' (burned in)' : '')
 
   return (
-    <div class="playshell" ref={shell} data-hide={!shown || undefined} onPointerMove={poke}>
-      <video ref={video} aria-label={card?.title} playsInline preload="auto"
+    <div class="playshell" ref={shell} data-hide={!shown || undefined} data-wait={phase === 'wait' && !s || undefined} onPointerMove={poke}>
+      <video ref={video} aria-label={card?.title} playsInline preload="auto" poster={NO_POSTER}
         onClick={e => (shown ? (e as unknown as PointerEvent).pointerType === 'touch' ? (clearTimeout(m.current.hide), setShown(false)) : toggle() : poke())}
         onPlay={() => { sync(); setCount(null) }} onSeeking={() => { sync(); setCount(null) }} onPause={() => { sync(); if (!video.current!.ended && m.current.sid) report('paused') }}
         onTimeUpdate={sync} onProgress={sync} onDurationChange={sync} onRateChange={() => { if (!rm.on) setRate(video.current!.playbackRate) }} onVolumeChange={() => { sync(); save(VOL, String(video.current!.volume)) }}
@@ -463,7 +465,7 @@ export function Player({ ref0, q, owner }: { ref0: string; q: URLSearchParams; o
         onSeeked={() => { m.current.held = false; sync(); clearTimeout(m.current.seekT); m.current.seekT = window.setTimeout(() => report(video.current?.paused ? 'paused' : 'playing'), 800) }}
         onEnded={() => { sync(); report('ended'); setShown(true); if (rm.on) { if (!steerOff) rm.act('pause') } else if (nxt) setCount(10) }}
         onError={() => { if (s?.mode === 'direct' && phase === 'ok') (video.current!.error?.code === 4 ? fail('This video cannot be played in this browser.') : broken()) }} />
-      {(phase === 'wait' || (phase === 'ok' && ui.busy)) && <span class="spin big center" role="status" aria-label="Loading" />}
+      {(phase === 'wait' || (phase === 'ok' && ui.busy)) && <Waiting />}
 
       <div class="topbar">
         <button class="btn round" onClick={leave} aria-label="Back"><Icon n="back" /></button>

@@ -17,7 +17,7 @@ export function Hero({ c }: { c: Card }) {
         <p class="meta">{[c.kind === 'episode' && epLine(c), c.year, c.rating, c.duration ? fmtRun(c.duration) : '', c.genres.slice(0, 2).join(', ')].filter(Boolean).join('  \u00b7  ')}</p>
         <p class="blurb">{c.tagline || c.summary}</p>
         <div class="actions">
-          {play && <a class="btn primary" href={href('play', c.ref)} data-autofocus data-fk={'hero'}><Icon n="play" />{w ? 'Resume' : 'Play'}</a>}
+          {play && <a class="btn primary" href={href('play', c.ref) + (w ? '?at=' + c.watch!.pos : '')} data-autofocus data-fk={'hero'}><Icon n="play" />{w ? 'Resume' : 'Play'}</a>}
           <a class="btn" href={href('i', c.ref)} data-autofocus={!play || undefined}>Details</a>
         </div>
       </div>
@@ -33,7 +33,9 @@ export function Home({ rooms, owner }: { rooms: RoomItem[]; owner?: boolean }) {
   const friends = useApi<{ ship: string; state: string }[]>(empty && owner ? '/api/admin/friends' : null).data
   const invited = friends?.filter(f => f.state === 'invited').map(f => f.ship)
   // The loading page draws a hero only if the last Home had one, so that the rows do not jump when the answer comes.
-  const hero = data?.rows.flatMap(r => r.items).find(c => c.art.backdrop && !isMusic(c))
+  // The picture at the top is a new title. What was begun has its own row just under it, with its picture.
+  const hero = [...data?.rows ?? []].sort((a, b) => +(b.kind === 'recent') - +(a.kind === 'recent')).flatMap(r => r.items).find(c => c.art.backdrop && !isMusic(c) && !c.watch)
+    ?? data?.rows.flatMap(r => r.items).find(c => c.art.backdrop && !isMusic(c))
   useEffect(() => { if (data) save('kinora.hero', hero ? '1' : '0') }, [data, !!hero])
   if (error && !data) return <section class="gate"><h1>Could not load</h1><p class="lede">{error.message}</p><button class="btn primary" onClick={reload}><Icon n="retry" />Try again</button></section>
   if (!data) return <>{load('kinora.hero') !== '0' && <div class="hero sk-hero sk" />}<SkStrip wide /><SkStrip /><SkStrip /></>

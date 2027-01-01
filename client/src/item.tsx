@@ -7,7 +7,7 @@ import { AddToFolder } from './folders'
 import { AddToPlaylist, refsOf } from './playlists'
 import { href } from './route'
 import { WatchTogether } from './together'
-import { Art, CardView, hue, Icon, SkStrip, Strip, toast } from './ui'
+import { Art, CardView, hue, Icon, SkStrip, Strip, toast, Menu } from './ui'
 
 // A HEAD asks the same questions as the download, so a refusal is shown here and not as a failed file.
 async function download(e: MouseEvent) {
@@ -117,6 +117,7 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
                 <Icon n="play" />{resume ? `Resume ${fmtTime(resume.pos)}` : d.kind === 'movie' || d.kind === 'episode' ? 'Play' : `Play ${target.kind === 'episode' && target.index != null ? 'episode ' + target.index : target.title}`}
               </a>
             )}
+            {target && resume && <a class="btn" href={href('play', target.ref) + '?at=0'}>From the start</a>}
             {!SHIP && (d.kind === 'movie' || d.kind === 'episode') && <WatchTogether d={d} owner={!!owner} />}
             <button class="btn" aria-pressed={later} onClick={() => toggle('later')}><Icon n={later ? 'laterOn' : 'later'} />{later ? 'On watchlist' : 'Watchlist'}</button>
             {d.download && !isTv() && (
@@ -125,11 +126,20 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
             {(!music || isTrack(d)) && <button class="btn" aria-pressed={done} onClick={() => toggle('done')}><Icon n="check" />{done ? 'Watched' : 'Mark watched'}</button>}
             <AddToPlaylist d={d} />
             <AddToFolder owner={!!owner} refs={d.kind === 'movie' || d.kind === 'show' || d.kind === 'artist' || d.kind === 'album' ? [d.ref] : []} />
-            {owner && !d.from && !SHIP && <button class="btn" onClick={openEdit}>Edit details</button>}
-            {owner && !d.from && !SHIP && (d.kind === 'movie' || d.kind === 'show') && <button class="btn" onClick={openMatch}>Fix TMDB match</button>}
-            {owner && !d.from && !SHIP && (d.kind === 'movie' || d.kind === 'episode') && <button class="btn" onClick={openSubs}>Find subtitles online</button>}
-            {owner && !d.from && !SHIP && <button class="btn" onClick={() => import('./owner/artwork').then(m => m.openArtwork(d), () => toast('Could not load the picture panel. Try again.'))}>Pictures</button>}
-            {target && resume && <a class="btn" href={href('play', target.ref) + '?at=0'}>From the start</a>}
+            {owner && !d.from && !SHIP && (
+              <Menu plain icon="gear" text="Edit" label="Edit" value={null} options={[
+                { value: 'edit', label: 'Edit details' },
+                ...(d.kind === 'movie' || d.kind === 'show' ? [{ value: 'match', label: 'Fix TMDB match' }] : []),
+                ...(d.kind === 'movie' || d.kind === 'episode' ? [{ value: 'subs', label: 'Find subtitles online' }] : []),
+                { value: 'art', label: 'Pictures' },
+              ] as { value: string | null; label: string }[]}
+                onPick={v => {
+                  if (v === 'edit') openEdit()
+                  else if (v === 'match') openMatch()
+                  else if (v === 'subs') openSubs()
+                  else import('./owner/artwork').then(m => m.openArtwork(d), () => toast('Could not load the picture panel. Try again.'))
+                }} />
+            )}
           </div>
         </div>
       </div>

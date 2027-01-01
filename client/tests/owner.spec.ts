@@ -1,5 +1,5 @@
 import { request as pw } from '@playwright/test'
-import { CODE, expect, owner, test } from './fixture'
+import { CODE, expect, owner, test, tool } from './fixture'
 
 const H = { 'X-Kinora': '1' }
 const go = (page: any, section: string) => page.goto('/#/owner/' + section)
@@ -367,7 +367,7 @@ test.describe('item edit', () => {
   test('the owner edits a film and sees it on the page', async ({ page, csp }) => {
     await page.goto('/#/i/' + encodeURIComponent('~fed:marigold'))
     await expect(page.locator('.info h1')).toHaveText('Marigold Road')
-    await page.getByRole('button', { name: 'Edit details' }).click()
+    await tool(page, 'Edit details')
     const dlg = page.getByRole('dialog')
     await dlg.getByLabel('Title', { exact: true }).fill('Marigold Road (restored)')
     await dlg.getByLabel('Age rating', { exact: true }).fill('PG-13')
@@ -391,7 +391,7 @@ test.describe('item edit', () => {
     page.on('request', r => { if (r.method() === 'PUT' && r.url().includes('/api/admin/items/')) sent.push(r.postDataJSON()) })
     await page.goto('/#/i/' + encodeURIComponent('~fed:marigold'))
     const save = async (label: string, text: string) => {
-      await page.getByRole('button', { name: 'Edit details' }).click()
+      await tool(page, 'Edit details')
       const dlg = page.getByRole('dialog', { name: /^Edit / })
       await dlg.getByLabel(label, { exact: true }).fill(text)
       await expect(dlg.getByText(/No profile or friend sees more|will see \d+ more|will no longer see|Cannot tell who/).first()).toBeVisible()
@@ -410,7 +410,7 @@ test.describe('item edit', () => {
 
   test('a failed save is said in words', async ({ page }) => {
     await page.goto('/#/i/' + encodeURIComponent('~fed:harbor'))
-    await page.getByRole('button', { name: 'Edit details' }).click()
+    await tool(page, 'Edit details')
     await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('No such item.')
     await expect(page.getByRole('dialog').getByRole('button', { name: 'Save' })).toHaveCount(0)
   })
@@ -418,12 +418,12 @@ test.describe('item edit', () => {
   test('a friend\u2019s film and a managed profile get no edit button', async ({ page }) => {
     await page.goto('/#/i/' + encodeURIComponent('~pel:reef'))
     await expect(page.locator('.info h1')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Edit details' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0)
     await page.request.post('/api/profile', { headers: H, data: { id: 'guest' } })
     await page.goto('/#/i/' + encodeURIComponent('~fed:marigold'))
     await page.reload()
     await expect(page.locator('.info h1')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Edit details' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0)
   })
 })
 

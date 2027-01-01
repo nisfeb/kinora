@@ -1,4 +1,4 @@
-import { expect, owner, test } from './fixture'
+import { expect, owner, test, tool } from './fixture'
 
 const enc = encodeURIComponent
 const H = { 'X-Kinora': '1' }
@@ -11,19 +11,19 @@ for (const [w, h] of [[390, 844], [1366, 650], [1920, 1080]]) {
     await page.request.put('/api/admin/settings', { headers: H, data: { subs: true } })
     const panel = page.getByRole('dialog', { name: /^Subtitles for/ })
     await page.goto('/#/i/' + enc('~fed:lantern'))
-    await page.getByRole('button', { name: 'Find subtitles online' }).click()
+    await tool(page, 'Find subtitles online')
     await expect(page.getByRole('list', { name: 'Subtitles found' })).toBeVisible()
     await page.getByRole('list', { name: 'Subtitles found' }).getByRole('button').nth(1).click()
     await expect(page.getByRole('list', { name: 'Subtitles kept' })).toBeVisible()
     await page.screenshot({ path: `/tmp/subs-shots/s-found-${w}.png` })
     await page.getByRole('button', { name: 'Close' }).click()
     await page.request.post('/mock/config', { data: { subsScenario: 'daily' } })
-    await page.getByRole('button', { name: 'Find subtitles online' }).click()
+    await tool(page, 'Find subtitles online')
     await expect(page.getByText(/used up/)).toBeVisible()
     await page.screenshot({ path: `/tmp/subs-shots/s-daily-${w}.png` })
     await page.getByRole('button', { name: 'Close' }).click()
     await page.request.post('/mock/config', { data: { subsKey: false } })
-    await page.getByRole('button', { name: 'Find subtitles online' }).click()
+    await tool(page, 'Find subtitles online')
     await expect(page.getByText(/No OpenSubtitles key/)).toBeVisible()
     await page.screenshot({ path: `/tmp/subs-shots/s-nokey-${w}.png` })
     await page.getByRole('button', { name: 'Close' }).click()

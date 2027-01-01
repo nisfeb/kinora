@@ -400,7 +400,8 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
         const rows = [
           { id: 'continue', title: 'Continue watching', kind: 'continue', items: started.map(C) },
           { id: 'next', title: 'Up next', kind: 'next', items: nexts.map(C) },
-          { id: 'recent', title: 'Recently added', kind: 'recent', items: all.filter(c => (c.kind === 'movie' || c.kind === 'show') && !c.from).sort((a, b) => b.added - a.added).slice(0, 10).map(C) },
+          { id: 'played', title: 'Recently played', kind: 'played', items: all.filter(c => c.kind === 'movie' && watch.get(c.ref)?.done).map(C) },
+          ...adminState.libs.filter(l => l.kind !== 'music').map(l => ({ id: 'recent-' + l.lid, title: 'Recently added in ' + l.name, kind: 'recent', items: all.filter(c => (c.kind === 'movie' || c.kind === 'show') && !c.from && c.lib === l.lid).sort((a, b) => b.added - a.added).slice(0, 10).map(C) })),
           ...(music ? [{ id: 'recent-music', title: 'Recently added music', kind: 'recent', items: all.filter(c => c.kind === 'album' && !c.from).sort((a, b) => b.added - a.added).slice(0, 10).map(C) }] : []),
           { id: 'friend-pel', title: 'From ~pel', kind: 'friend', items: all.filter(c => c.from === '~pel' && c.kind !== 'artist' && c.kind !== 'track').map(C) },
           { id: 'later', title: 'Watchlist', kind: 'later', items: all.filter(c => later.has(c.ref)).map(C) },
