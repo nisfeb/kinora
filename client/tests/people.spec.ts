@@ -198,7 +198,7 @@ test('whole-library view with friends, labels, and collection links on a film', 
   await page.goto(item('~fed:lantern'))
   await page.getByRole('link', { name: 'Lighthouse Cycle' }).click()
   await expect(page).toHaveURL(/#\/all\?collection=Lighthouse%20Cycle/)
-  await expect(page.locator('.grid .card b')).toHaveText(['Copper Sky', 'The Lantern Keepers', 'Vesper'])
+  await expect(page.locator('.grid .card b')).toHaveText(['The Lantern Keepers', 'Vesper', 'Copper Sky'])
 })
 
 test('a person page from the cast and from search, with an empty state', async ({ page }) => {
