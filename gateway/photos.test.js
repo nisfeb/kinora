@@ -303,6 +303,20 @@ test('a link swapped after the scan shows nothing from outside, and a file that 
   await p.stop(); p.close();
 });
 
+test('a picture that failed from the share is tried again by the timer, the others by the owner', T, async () => {
+  const w = await world();
+  const ids = w.p.db.prepare('SELECT id FROM photos WHERE lib = ? ORDER BY id').all(w.A).map((r) => r.id);
+  const fail = (id, e) => w.p.db.prepare('UPDATE photos SET w = NULL, h = NULL, error = ? WHERE id = ?').run(e, id);
+  fail(ids[0], 'vips failed:'); fail(ids[1], 'Input/output error'); fail(ids[2], 'VipsJpeg: Premature end of JPEG file');
+  const made = () => w.p.db.prepare('SELECT count(*) AS n FROM photos WHERE lib = ? AND w IS NOT NULL').get(w.A).n;
+  w.p.work.kick(w.A); await w.p.work.settled(); // what the timer does
+  assert.equal(made(), 3, 'a timeout and a read error are tried again, a broken file is not');
+  assert.match(w.p.db.prepare('SELECT error FROM photos WHERE id = ?').get(ids[2]).error, /Premature/);
+  w.p.scan(w.A); await w.p.work.settled(); // the owner
+  assert.equal(made(), 4);
+  await w.stop();
+});
+
 test('removing a library deletes its copies and not the pictures', T, async () => {
   const w = await world();
   await w.p.remove(w.B);

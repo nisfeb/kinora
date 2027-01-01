@@ -19,6 +19,9 @@ const ENV = { PATH: process.env.PATH, VIPS_WARNING: '0', VIPS_CONCURRENCY: '1' }
 // camera raw files is among them, and raw files are let through only when they begin as a camera file does.
 const SAFE = { ...ENV, VIPS_BLOCK_UNTRUSTED: '1' };
 
+// Errors of a picture that came from the share or the time, and are worth another try. The others are about what is in the file.
+const SOFT = /failed:$|timed out|timeout|input\/output|i\/o error|stale|transport|connection|network|temporarily|no such file/i;
+
 export const hash = (...s) => createHash('sha256').update(s.join('\0')).digest('hex');
 export const copy = (dir, tag, size) => join(dir, 'photos', tag.slice(0, 2), `${tag}-${size}.jpg`);
 const short = (e) => String(e?.message ?? e).split('\n').filter((l) => !/bad seek|openslide/.test(l)).pop()?.replace(/[^\x20-\x7e\u00a0-\uffff]/g, ' ').slice(0, 160) ?? 'failed';
@@ -69,7 +72,7 @@ export async function render(dir, file, tag, size, { ms = 120_000, signal, nice 
 
 export class Work {
   #db; #dir; #vec; #busy; #log; #emit; #o; #ac = new AbortController(); #run = null; #wake = null; #timer = null;
-  #want = new Set(); #later = new Set(); #dirty = new Set(); #told = 0; #flushed = 0; #vips = { at: 0, ok: false };
+  #want = new Set(); #hard = new Set(); #later = new Set(); #dirty = new Set(); #told = 0; #flushed = 0; #vips = { at: 0, ok: false };
   #guide = null; #resting = false; #waiters = []; #walking = false; #viewers = 0; #waiting = []; #making = new Map(); #trimmed = 0;
   scan = { running: false, lib: null, phase: 'files', seen: 0, total: 0, errors: [] };
 
@@ -93,8 +96,9 @@ export class Work {
     // a share that does not answer must not hold up the end of the gateway
     await Promise.race([this.#run, new Promise((r) => setTimeout(r, 5000).unref())]);
   }
-  // look at a library again (all when none is named)
-  kick(lib) { this.#want.add(lib ?? '*'); this.#resting = false; this.#wake?.(); }
+  // look at a library again (all when none is named). `hard` is the owner's: it tries every picture that failed again, and
+  // the timer tries again only those that failed from the share or the time.
+  kick(lib, hard = false) { this.#want.add(lib ?? '*'); if (hard) this.#hard.add(lib ?? '*'); this.#resting = false; this.#wake?.(); }
   // resolves when all that was asked is done, and nothing is left to make
   settled() { return this.#resting && !this.#want.size ? Promise.resolve() : new Promise((r) => this.#waiters.push(r)); }
   status() { return { ...this.scan, errors: [...this.scan.errors] }; }
@@ -127,7 +131,8 @@ export class Work {
           const w = this.#want.values().next().value;
           this.#want.delete(w);
           this.#later.clear();
-          for (const l of w === '*' ? this.#db.prepare('SELECT id FROM libs').all().map((r) => r.id) : [w]) await this.#walk(l);
+          const hard = this.#hard.delete(w);
+          for (const l of w === '*' ? this.#db.prepare('SELECT id FROM libs').all().map((r) => r.id) : [w]) await this.#walk(l, hard);
           continue;
         }
         const row = (await this.hasVips()) && this.#next('w IS NULL AND error IS NULL');
@@ -189,10 +194,12 @@ export class Work {
 
   #err(m) { if (this.scan.errors.length < 50) this.scan.errors.push(m); }
 
-  async #walk(id) {
+  async #walk(id, hard) {
     const db = this.#db, s = this.scan;
     const lib = db.prepare('SELECT id, name FROM libs WHERE id = ?').get(id);
     if (!lib) return;
+    const again = db.prepare('SELECT id, error FROM photos WHERE lib = ? AND error IS NOT NULL').all(id).filter((r) => hard || SOFT.test(r.error));
+    if (again.length) db.prepare('UPDATE photos SET error = NULL WHERE id IN (SELECT value FROM json_each(?))').run(JSON.stringify(again.map((r) => r.id)));
     this.#walking = true;
     Object.assign(s, { running: true, lib: id, phase: 'files', seen: 0, total: db.prepare('SELECT count(*) AS n FROM photos WHERE lib = ?').get(id).n, errors: [] });
     const roots = db.prepare('SELECT path FROM roots WHERE lib = ?').all(id).map((r) => r.path);

@@ -335,7 +335,7 @@ export class Photos extends EventEmitter {
         for (const [p, l] of pids) this.db.prepare('INSERT INTO allowed (lib, pid, level) VALUES (?, ?, ?)').run(id, p, l);
       }
     });
-    if (paths) this.work.kick(id);
+    if (paths) this.work.kick(id, true);
     this.emit('changed', { lib: id });
     return this.#out(this.db.prepare('SELECT * FROM libs WHERE id = ?').get(id));
   }
@@ -372,7 +372,7 @@ export class Photos extends EventEmitter {
 
   scan(id) {
     if (id !== undefined && !this.db.prepare('SELECT 1 FROM libs WHERE id = ?').get(id)) throw missing();
-    this.work.kick(id);
+    this.work.kick(id, true);
     return { ok: true };
   }
 }
