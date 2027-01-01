@@ -422,6 +422,15 @@ test('the best trailer is kept, only as a plain YouTube key, and a row of the ol
   await s.scan();
   assert.deepEqual(s.asked.filter((a) => a.includes('Alpha') || a.endsWith('/21')), ['/3/movie/21'], 'no new search');
   assert.equal(s.tmdb.title('movie', 'Alpha', 2001).trailer, 'ddd-ddd_ddd');
+  // TMDB down while a row is still of the older version: the row stays, and it is asked for again at the next scan
+  s.db.prepare('UPDATE tmdb SET data = ? WHERE key = ?').run(JSON.stringify({ ...old, v: 2 }), key);
+  s.status = () => 500;
+  assert.match((await s.scan()).errors.join(), /error 500/);
+  assert.equal(JSON.parse(s.db.prepare('SELECT data FROM tmdb WHERE key = ?').get(key).data).v, 2);
+  assert.equal(s.tmdb.title('movie', 'Alpha', 2001).id, 21, 'the old row still answers');
+  s.status = () => null;
+  await s.scan();
+  assert.equal(JSON.parse(s.db.prepare('SELECT data FROM tmdb WHERE key = ?').get(key).data).v, 3);
 });
 
 test('the key is not in the database, and no request carries more than the title, the year and ids', async (t) => {
