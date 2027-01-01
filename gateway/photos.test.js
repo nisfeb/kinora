@@ -70,6 +70,16 @@ test('months and the place of a picture agree with the order', T, async () => {
   await w.stop();
 });
 
+test('months of odd dates are counted in one pass and in order', T, async () => {
+  const w = await world();
+  const ids = w.p.db.prepare('SELECT id FROM photos WHERE lib = ? ORDER BY id').all(w.A).map((r) => r.id);
+  const at = [Date.UTC(1969, 5, 1), Date.UTC(1971, 0, 15), Date.UTC(2099, 11, 31, 23, 59, 59, 999), Date.UTC(2099, 11, 1)];
+  ids.forEach((id, i) => w.p.db.prepare('UPDATE photos SET taken = ? WHERE id = ?').run(at[i], id));
+  assert.deepEqual((await list(w.p, OWNER, { lib: w.A })).months, [['2099-12', 2], ['1971-01', 1], ['1969-06', 1]]);
+  assert.deepEqual((await list(w.p, OWNER, { lib: w.A, dir: 'asc' })).months, [['1969-06', 1], ['1971-01', 1], ['2099-12', 2]]);
+  await w.stop();
+});
+
 test('what a profile may not see is not counted, listed, found or made', T, async () => {
   const w = await world();
   const secret = (await list(w.p, OWNER, { lib: w.B })).items[0];

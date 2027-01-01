@@ -195,18 +195,11 @@ export class Photos extends EventEmitter {
       if (p) at = db.prepare(`SELECT count(*) AS n FROM photos WHERE ${where} AND (taken ${asc ? '<' : '>'} ? OR (taken = ? AND id < ?))`).get(...args, p.taken, p.taken, p.id).n;
     }
     await new Promise(setImmediate);
-    // photos per month, for the headings: a count of each month that has one, by the index
+    // photos per month, for the headings: one pass over the rows. Odd dates (1971, 2099) cost no more than others.
     const months = [];
     if (q.sort !== 'random' && q.offset === 0 && total) {
-      const r = db.prepare(`SELECT min(taken) AS a, max(taken) AS b FROM photos WHERE ${where}`).get(...args);
-      const count = db.prepare(`SELECT count(*) AS n FROM photos WHERE ${where} AND taken >= ? AND taken < ?`);
-      const [a, b] = [new Date(r.a), new Date(r.b)];
-      for (let m = a.getUTCFullYear() * 12 + a.getUTCMonth(); m <= b.getUTCFullYear() * 12 + b.getUTCMonth(); m++) {
-        const [y, i] = [Math.floor(m / 12), m % 12];
-        const n = count.get(...args, Date.UTC(y, i, 1), Date.UTC(y, i + 1, 1)).n;
-        if (n) months.push([`${y}-${String(i + 1).padStart(2, '0')}`, n]);
-      }
-      if (!asc) months.reverse();
+      const r = db.prepare(`SELECT strftime('%Y-%m', taken / 1000, 'unixepoch') AS m, count(*) AS n FROM photos WHERE ${where} GROUP BY m ORDER BY m ${asc ? 'ASC' : 'DESC'}`).all(...args);
+      for (const x of r) months.push([x.m, x.n]);
     }
     return { total, items: rows.map((p) => card(p, see.owner)), years, months, at, ai: false };
   }
