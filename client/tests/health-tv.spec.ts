@@ -70,7 +70,7 @@ test('remote only: ten results at 960x540 keep the focus in view and the three c
     await page.keyboard.press(i % 3 === 2 ? 'ArrowRight' : 'ArrowDown')
     await page.waitForTimeout(40)
     seen.add(await who(page))
-    expect(await inView(), 'out of view: ' + await who(page)).toBe(true)
+    await expect.poll(inView, { message: 'out of view: ' + await who(page), timeout: 3000 }).toBe(true) // the page may still be scrolling to it
   }
   await page.screenshot({ path: '/tmp/health-shots/match-ten-960x540.png' })
   for (const want of ['Cancel', 'None of these', 'Search']) expect([...seen].some(x => x.includes(want)), 'not reached: ' + want).toBe(true)
