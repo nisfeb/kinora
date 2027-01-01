@@ -71,6 +71,9 @@ test('films: a folder with several titles names only the copies of its own film'
   assert.deepEqual(many('Saga (1999)/Saga.mkv'), ['Saga', 1999]);
   assert.deepEqual(many('Saga (1999)/Saga - Restored.mkv'), ['Saga', 1999]);
   assert.deepEqual(many('Saga (1999)/Saga-cd2.mkv'), ['Saga', 1999]);
+  assert.deepEqual(many('Sagas/Saga+subs.avi'), many('Sagas/Saga.avi'));
+  assert.deepEqual(many('Sagas/Saga + Subs.avi'), ['Saga', null]);
+  assert.deepEqual(many('Sagas/Saga Subs.avi'), ['Saga Subs', null]);
   assert.deepEqual(many('Saga (1999)/Saga 2.mkv'), ['Saga 2', null]);
   assert.deepEqual(many('Saga (1999)/Saga The Return.mkv'), ['Saga The Return', null]);
   assert.deepEqual(many('Saga (1999)/Other Thing.mkv'), ['Other Thing', null]);

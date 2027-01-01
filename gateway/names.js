@@ -46,6 +46,7 @@ export const forget = () => kept.forEach((m) => m.clear());
 export const titleYear = keep((s, episode) => {
   const tags = (x) => x.replace(/\[[^\]]*\]/g, ' ');
   s = s.replace(/\{edition-[^}]*\}/gi, ' ').trim();
+  s = s.replace(/(?<=\S)[ ._]*\+[ ._]*subs?$/i, ''); // "Film+subs" is a copy of "Film"
   // a leading group is a title ("[REC]") when nothing but a year is left without it
   const lead = /^\[(?![\da-f]{8}\])[^\]]*\]/i.exec(s)?.[0]; // eight hex digits are a checksum
   const bare = tags(s);
