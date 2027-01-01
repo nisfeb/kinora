@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -102,6 +102,26 @@ test('the pick stays when the file changes', T, async () => {
   assert.equal(now.best, true);
 });
 
+test('the pick stays when the file is away for a scan, and goes with the library', T, async () => {
+  const { p, a, A } = await world();
+  const f = (await list(p, OWNER, { lib: A })).items.find((i) => i.name === 'PXL_20240615_101500');
+  p.pick(A, f.id, false);
+  // a folder below the root that turns empty, as a nested mount that dropped does
+  renameSync(join(a, 'Camera'), join(a, 'Camera.away'));
+  mkdirSync(join(a, 'Camera'));
+  p.scan(A); await p.work.settled();
+  assert.equal((await list(p, OWNER, { lib: A })).items.some((i) => i.id === f.id), false, 'the row is swept');
+  rmSync(join(a, 'Camera'), { recursive: true });
+  renameSync(join(a, 'Camera.away'), join(a, 'Camera'));
+  p.scan(A); await p.work.settled();
+  const now = (await list(p, OWNER, { lib: A })).items.find((i) => i.id === f.id);
+  assert.equal(now.pick, false, 'it has its pick again');
+  assert.equal(now.best, false, 'and the guess does not win over it');
+  assert.equal(p.db.prepare('SELECT count(*) AS n FROM picks').get().n, 1);
+  await p.remove(A);
+  assert.equal(p.db.prepare('SELECT count(*) AS n FROM picks').get().n, 0, 'only removing the library clears it');
+});
+
 test('the screensaver shows the good ones, all, or nothing, as each library says', T, async () => {
   const { p, A } = await world();
   assert.equal((await list(p, OWNER, { saver: true })).total, 2, 'best is the start');
@@ -139,6 +159,29 @@ test('the good ones are found by the AI from the lists, and again when the lists
   assert.equal(p.db.prepare('SELECT best FROM photos WHERE id = ?').get(x).best, 1);
   assert.equal(p.db.prepare('SELECT best FROM photos WHERE id = ?').get(y).best, 0, 'a pick is not moved by a guess');
   assert.equal(p.db.prepare("SELECT value FROM meta WHERE key = 'best'").get().value, HASH);
+});
+
+test('a picture that the AI cannot read is not best, whatever its name said before', T, async () => {
+  const data = tmp(), a = tmp();
+  put(a, 'Screenshot_1.jpg');
+  const run = async (ai) => {
+    const p = new Photos({ dir: data, profiles: () => ps, ai, work: { first: 0, poll: 20 } });
+    p.start(); live.push(p);
+    await p.work.settled();
+    return p;
+  };
+  const one = await run({ cmd: [process.execPath, STUB, 'ok'] }); // the guide is made, and the guesses are current
+  await one.save(null, { name: 'AI', paths: [a] });
+  await one.work.settled();
+  await one.stop();
+  put(a, 'IMG_20250101_120000_123.jpg');
+  const two = await run({}); // no AI: the camera name makes it good
+  const row = (p) => p.db.prepare("SELECT best, length(vec) AS n FROM photos WHERE name LIKE 'IMG_%'").get();
+  assert.equal(row(two).best, 1);
+  await two.stop();
+  const three = await run({ cmd: [process.execPath, STUB, 'error'] }); // the AI cannot read it
+  await three.work.settled();
+  assert.deepEqual({ ...row(three) }, { best: 0, n: 0 });
 });
 
 test('margin and guess', () => {

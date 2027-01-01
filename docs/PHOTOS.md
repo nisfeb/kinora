@@ -25,7 +25,7 @@ Photos are kept by the gateway alone. The ship is never told of them, so friends
 
 Kinds (bmp is not one, since libvips has no safe loader for it): jpg jpeg png webp gif tif tiff heic heif avif, and raw (dng cr2 cr3 nef arw orf rw2 raf) unless a JPEG or HEIC of the same name lies beside it. Hidden files and folders, links out of the root, `@eaDir`, `.Trash*`, `Thumbs.db` are skipped. Videos are not shown.
 
-Pictures are made with `vips thumbnail` and read with `vipsheader` (libvips, with its HEIF and RAW loaders). One process at a time for the scan and two for viewers, each with a time limit and a cap on file size and pixels. A file that fails is marked with its error and tried again when it changes. Without `vips` the owner page says what to install.
+Pictures are made with `vips thumbnail` and read with `vipsheader` (libvips, with its HEIF and RAW loaders). One process at a time for the scan and two for viewers, each with a time limit and a cap on file size and pixels. A file that fails is marked with its error and tried again when it changes, or when the owner starts a scan. The timed scan tries again only those that failed from a timeout or a read error, and not those whose content is broken. The real path of a file is read just before it is used and must lie under a folder of its library, so a link that was swapped after the scan shows nothing from outside. A big copy of a file that is gone is a 404. Without `vips` the owner page says what to install.
 
 A photo folder may not hold or lie in another photo folder. It may overlap a film library.
 
@@ -61,7 +61,7 @@ A search asks the text vector once, then compares it with the vectors of the lib
 | `GET /api/photos/albums?lib=` | `[{"album","name","count","cover","from","to"}]`, the newest first. `name` is the last part of the folder, or the library's name for the root. `from` and `to` are the first and last `taken` |
 | `GET /api/photos/:id/:tag/:size` | The JPEG. `size` is `thumb` or `view`. A wrong tag is missing |
 | `GET /api/admin/photos` | Owner. `{"vips":bool,"ai":"on"\|"off"\|"failed","libs":[{"id","name","paths","profiles":{"<pid>":"all"\|"best"},"saver":"best"\|"all"\|"off","count","best","failed"}],"scan":{"running","lib","phase":"files"\|"ai","seen","total","errors":[..]}}` |
-| `POST /api/admin/photos` `{"name","paths","profiles","saver"}` | Owner. Answers the library, and starts to read it. `saver` is `best` when not given, and `all` is for a folder that somebody has chosen by hand |
+| `POST /api/admin/photos` `{"name","paths","profiles","saver"}` | Owner. Answers the library, and starts to read it. `saver` is `best` when not given, and `all` is for a folder that somebody has chosen by hand. A folder that holds the data folder of kinora or lies in it is 409 `conflict`, as one that holds or lies in a folder of another library is |
 | `PUT /api/admin/photos/:id` | Owner. The same fields, each optional |
 | `DELETE /api/admin/photos/:id` | Owner. Forgets it and deletes the copies. The originals stay |
 | `PUT /api/admin/photos/:id/:photo` `{"pick":true\|false\|null}` | Owner. Best, not, or back to the guess. Answers the `Photo` |
@@ -69,7 +69,7 @@ A search asks the text vector once, then compares it with the vectors of the lib
 
 In a library entry `count` is the pictures that can be shown, `best` how many of those are good, and `failed` the number of pictures that could not be made (an integer). Folders that could not be read are named in `scan.errors`, each starting with the library name.
 
-Changes of libraries send the event `library`, so open pages read again. The scan sends `photos` with the `scan` object, to owners only.
+Changes of libraries send the event `library` with `{lib}`, so open pages read again. A profile that sees only the good photos of a library is told only when the good ones changed. A library is told at most once in 5 seconds, and once in 30 while a scan only adds pictures, because each event makes every open page drop its cache. What is held back is sent when the time is up. A choice of the owner (`pick`) is kept by the id of the photo, so it is there again when a photo comes back after a scan that did not find it. The scan sends `photos` with the `scan` object, to owners only.
 
 ## Screens
 

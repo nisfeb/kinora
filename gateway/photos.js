@@ -30,6 +30,9 @@ const steps = [`
   CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
   CREATE INDEX photos_todo ON photos (lib) WHERE w IS NULL AND error IS NULL;
   CREATE INDEX photos_novec ON photos (lib) WHERE w IS NOT NULL AND vec IS NULL;
+`, `
+  CREATE TABLE picks (lib TEXT NOT NULL REFERENCES libs (id) ON DELETE CASCADE, id TEXT NOT NULL, v INTEGER NOT NULL, PRIMARY KEY (lib, id));
+  INSERT INTO picks SELECT lib, id, pick FROM photos WHERE pick IS NOT NULL;
 `];
 
 // A search shows a picture when its vector is close enough to the words. Right hits of SigLIP 2 score 0.06
@@ -68,6 +71,7 @@ export class Photos extends EventEmitter {
   // ai: options of Vec. busy(): true while anything plays or a media scan runs. every: ms between looks at the folders.
   constructor({ dir, profiles, busy, log = () => {}, every = 0, ai = {}, work = {} }) {
     super();
+    this.dir = dir;
     this.db = openFile(dir, 'photos.db', steps);
     this.db.exec('PRAGMA foreign_keys = ON');
     this.#profiles = profiles;
@@ -95,7 +99,8 @@ export class Photos extends EventEmitter {
     const rows = this.db.prepare('SELECT lib, level FROM allowed WHERE pid = ?').all(who.pid);
     return { all: rows.filter((r) => r.level === 'all').map((r) => r.lib), best: rows.filter((r) => r.level === 'best').map((r) => r.lib), owner: false };
   }
-  may(who) { const a = this.access(who); return [...a.all, ...a.best]; }
+  // `best` false leaves out the libraries that the profile sees only the good ones of, for a change that is not of the good ones
+  may(who, best = true) { const a = this.access(who); return best ? [...a.all, ...a.best] : a.all; }
 
   // A profile that is gone must not leave its access to one that is made again with the same id
   forget(pid) { this.db.prepare('DELETE FROM allowed WHERE pid = ?').run(pid); }
@@ -190,18 +195,11 @@ export class Photos extends EventEmitter {
       if (p) at = db.prepare(`SELECT count(*) AS n FROM photos WHERE ${where} AND (taken ${asc ? '<' : '>'} ? OR (taken = ? AND id < ?))`).get(...args, p.taken, p.taken, p.id).n;
     }
     await new Promise(setImmediate);
-    // photos per month, for the headings: a count of each month that has one, by the index
+    // photos per month, for the headings: one pass over the rows. Odd dates (1971, 2099) cost no more than others.
     const months = [];
     if (q.sort !== 'random' && q.offset === 0 && total) {
-      const r = db.prepare(`SELECT min(taken) AS a, max(taken) AS b FROM photos WHERE ${where}`).get(...args);
-      const count = db.prepare(`SELECT count(*) AS n FROM photos WHERE ${where} AND taken >= ? AND taken < ?`);
-      const [a, b] = [new Date(r.a), new Date(r.b)];
-      for (let m = a.getUTCFullYear() * 12 + a.getUTCMonth(); m <= b.getUTCFullYear() * 12 + b.getUTCMonth(); m++) {
-        const [y, i] = [Math.floor(m / 12), m % 12];
-        const n = count.get(...args, Date.UTC(y, i, 1), Date.UTC(y, i + 1, 1)).n;
-        if (n) months.push([`${y}-${String(i + 1).padStart(2, '0')}`, n]);
-      }
-      if (!asc) months.reverse();
+      const r = db.prepare(`SELECT strftime('%Y-%m', taken / 1000, 'unixepoch') AS m, count(*) AS n FROM photos WHERE ${where} GROUP BY m ORDER BY m ${asc ? 'ASC' : 'DESC'}`).all(...args);
+      for (const x of r) months.push([x.m, x.n]);
     }
     return { total, items: rows.map((p) => card(p, see.owner)), years, months, at, ai: false };
   }
@@ -285,6 +283,9 @@ export class Photos extends EventEmitter {
       real.add(r);
     }
     const all = [...real];
+    // our own thumbnails are pictures too: a folder that holds the data folder or lies in it would read them, and grow at each scan
+    const data = await realpath(this.dir);
+    if (all.some((a) => holds(a, data) || holds(data, a))) throw fail(409, 'conflict', 'A photo folder may not hold or lie in the data folder of kinora.');
     const others = this.db.prepare('SELECT path FROM roots WHERE lib != ?').all(id ?? '').map((r) => r.path);
     if (all.some((a) => others.some((o) => holds(a, o) || holds(o, a)) || all.some((b) => a !== b && holds(a, b)))) {
       throw fail(409, 'conflict', 'A photo folder may not hold or lie in another photo folder.');
@@ -328,7 +329,7 @@ export class Photos extends EventEmitter {
         for (const [p, l] of pids) this.db.prepare('INSERT INTO allowed (lib, pid, level) VALUES (?, ?, ?)').run(id, p, l);
       }
     });
-    if (paths) this.work.kick(id);
+    if (paths) this.work.kick(id, true);
     this.emit('changed', { lib: id });
     return this.#out(this.db.prepare('SELECT * FROM libs WHERE id = ?').get(id));
   }
@@ -353,14 +354,19 @@ export class Photos extends EventEmitter {
     const row = this.db.prepare('SELECT * FROM photos WHERE id = ? AND lib = ? AND w IS NOT NULL').get(id, lib);
     if (!row) throw missing();
     const pick = v === null ? null : v ? 1 : 0, best = pick ?? this.work.guess(row);
-    this.db.prepare('UPDATE photos SET pick = ?, best = ? WHERE id = ?').run(pick, best, id);
-    this.emit('changed', { lib });
+    // the choice is kept by the id of the picture, which a sweep of its row does not touch: a file that is away for a scan gets it back
+    tx(this.db, () => {
+      this.db.prepare('UPDATE photos SET pick = ?, best = ? WHERE id = ?').run(pick, best, id);
+      if (pick === null) this.db.prepare('DELETE FROM picks WHERE lib = ? AND id = ?').run(lib, id);
+      else this.db.prepare('INSERT OR REPLACE INTO picks (lib, id, v) VALUES (?, ?, ?)').run(lib, id, pick);
+    });
+    this.emit('changed', { lib, best: row.best === 1 || best === 1 });
     return card({ ...row, pick, best }, true);
   }
 
   scan(id) {
     if (id !== undefined && !this.db.prepare('SELECT 1 FROM libs WHERE id = ?').get(id)) throw missing();
-    this.work.kick(id);
+    this.work.kick(id, true);
     return { ok: true };
   }
 }

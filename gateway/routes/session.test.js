@@ -11,7 +11,7 @@ async function app(t, config = {}) {
   Object.assign(r.ctx.config, config);
   const scanner = new (await import('node:events')).EventEmitter();
   r.ctx.scanner = scanner;
-  const photos = r.ctx.photos = Object.assign(new (await import('node:events')).EventEmitter(), { may: (w) => (w.owner ? ['aaa', 'bbb'] : ['aaa']) });
+  const photos = r.ctx.photos = Object.assign(new (await import('node:events')).EventEmitter(), { may: (w, best = true) => (w.owner ? ['aaa', 'bbb'] : best ? ['aaa'] : []) });
   const server = serve(r.ctx, session(r.ctx));
   await once(server, 'listening');
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -269,8 +269,9 @@ test('events: a photo library is told only to a profile that may see it, and the
   photos.emit('changed', { lib: 'aaa' });
   photos.emit('changed', { lib: 'bbb' });
   photos.emit('scan', { running: true });
-  await until(() => o.got.length >= 3);
+  photos.emit('changed', { lib: 'aaa', best: false }); // nothing that a profile with the good ones only can see
+  await until(() => o.got.length >= 4);
   await new Promise((r) => setTimeout(r, 50));
-  assert.deepEqual(o.got.map(([e, d]) => [e, d.lib ?? d.running]).sort(), [['library', 'aaa'], ['library', 'bbb'], ['photos', true]]);
+  assert.deepEqual(o.got.map(([e, d]) => [e, d.lib ?? d.running]).sort(), [['library', 'aaa'], ['library', 'aaa'], ['library', 'bbb'], ['photos', true]]);
   assert.deepEqual(k.got.map(([e, d]) => [e, d.lib]), [['library', 'aaa']], 'not the library it may not see, and not the scan');
 });

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -68,6 +68,45 @@ test('months and the place of a picture agree with the order', T, async () => {
   assert.deepEqual((await list(w.p, OWNER, { lib: w.A, sort: 'random' })).months, []);
   assert.deepEqual((await list(w.p, OWNER, { lib: w.A, year: 2023 })).months.map((m) => m[0]), ['2023-06', '2023-05']);
   await w.stop();
+});
+
+test('months of odd dates are counted in one pass and in order', T, async () => {
+  const w = await world();
+  const ids = w.p.db.prepare('SELECT id FROM photos WHERE lib = ? ORDER BY id').all(w.A).map((r) => r.id);
+  const at = [Date.UTC(1969, 5, 1), Date.UTC(1971, 0, 15), Date.UTC(2099, 11, 31, 23, 59, 59, 999), Date.UTC(2099, 11, 1)];
+  ids.forEach((id, i) => w.p.db.prepare('UPDATE photos SET taken = ? WHERE id = ?').run(at[i], id));
+  assert.deepEqual((await list(w.p, OWNER, { lib: w.A })).months, [['2099-12', 2], ['1971-01', 1], ['1969-06', 1]]);
+  assert.deepEqual((await list(w.p, OWNER, { lib: w.A, dir: 'asc' })).months, [['1969-06', 1], ['1971-01', 1], ['2099-12', 2]]);
+  await w.stop();
+});
+
+test('an upper-case extension is cut from the name', T, async () => {
+  const data = tmp(), d = tmp();
+  png(d, 'Holiday.PNG'); png(d, 'Other.Jpeg.png');
+  const p = new Photos({ dir: data, profiles: () => ps, work: { first: 0, poll: 50 } });
+  p.start(); live.push(p);
+  const id = (await p.save(null, { name: 'Caps', paths: [d] })).id;
+  await p.work.settled();
+  assert.deepEqual((await list(p, OWNER, { lib: id })).items.map((i) => i.name).sort(), ['Holiday', 'Other.Jpeg']);
+  await p.stop(); p.close();
+});
+
+test('a library removed during its walk leaves the progress right', T, async () => {
+  const data = tmp(), d = tmp();
+  png(d, 'a.png'); png(d, 'b.png');
+  let hold = false, calls = 0;
+  const p = new Photos({ dir: data, profiles: () => ps, busy: () => hold && ++calls > 1, work: { first: 0, poll: 20 } });
+  p.start(); live.push(p);
+  const id = (await p.save(null, { name: 'Gone', paths: [d] })).id;
+  await p.work.settled();
+  hold = true; calls = 0;
+  p.scan(id); // the walk starts, and waits for the busy
+  for (let t = Date.now(); calls < 3 && Date.now() - t < 5000;) await new Promise((r) => setTimeout(r, 20));
+  await p.remove(id);
+  hold = false;
+  await p.work.settled();
+  assert.equal(p.work.status().total, 0, 'the total is of what is there, and not of the walk that was cut');
+  await p.stop(); p.close();
 });
 
 test('what a profile may not see is not counted, listed, found or made', T, async () => {
@@ -252,6 +291,85 @@ test('two folders that hold one another are refused', T, async () => {
   await assert.rejects(w.p.save(null, { name: 'Up', paths: [join(w.a, '..')] }), { status: 409 });
   await assert.rejects(w.p.save(null, { name: 'Nope', paths: ['relative'] }), { status: 400 });
   await w.stop();
+});
+
+test('a folder that holds the data folder or lies in it is refused, and the walk skips the data folder', T, async () => {
+  const top = tmp(), data = join(top, 'data');
+  png(top, 'mine.png');
+  mkdirSync(join(data, 'inner'), { recursive: true });
+  const p = new Photos({ dir: data, profiles: () => ps, work: { first: 0, poll: 50 } });
+  p.start(); live.push(p);
+  for (const bad of [top, data, join(data, 'inner')]) {
+    assert.match(await shape(() => p.save(null, { name: 'Loop', paths: [bad] })), /^409 conflict/, bad);
+  }
+  // a folder that was set before the rule: its scan must not read what kinora made
+  p.db.prepare("INSERT INTO libs (id, name) VALUES ('old', 'Old')").run();
+  p.db.prepare("INSERT INTO roots (lib, path) VALUES ('old', ?)").run(top);
+  const ok = (await p.save(null, { name: 'Other', paths: [tmp()] })).id;
+  png(p.db.prepare('SELECT path FROM roots WHERE lib = ?').get(ok).path, 'first.png');
+  p.scan(ok); await p.work.settled();
+  p.scan('old'); await p.work.settled();
+  p.scan('old'); await p.work.settled();
+  const paths = p.db.prepare("SELECT path FROM photos WHERE lib = 'old'").all().map((r) => r.path);
+  assert.deepEqual(paths, [join(top, 'mine.png')], 'its own thumbnails are not pictures');
+  await p.stop(); p.close();
+});
+
+test('a link swapped after the scan shows nothing from outside, and a file that is gone is a 404', T, async () => {
+  const data = tmp(), root = tmp(), out = tmp();
+  png(root, 'real.png'); png(out, 'secret.png');
+  symlinkSync(join(root, 'real.png'), join(root, 'link.png'));
+  const p = new Photos({ dir: data, profiles: () => ps, work: { first: 0, poll: 50 } });
+  p.start(); live.push(p);
+  const id = (await p.save(null, { name: 'Links', paths: [root] })).id;
+  await p.work.settled();
+  const by = Object.fromEntries((await list(p, OWNER, { lib: id })).items.map((i) => [i.name, i]));
+  const tag = (i) => i.thumb.split('/')[4];
+  rmSync(join(root, 'link.png'));
+  symlinkSync(join(out, 'secret.png'), join(root, 'link.png'));
+  assert.match(await shape(() => p.file(OWNER, by.link.id, tag(by.link), 'view')), /^404 missing/, 'a big copy is not made from outside');
+  assert.ok(!existsSync(join(data, 'photos', tag(by.link).slice(0, 2), `${tag(by.link)}-1920.jpg`)));
+  rmSync(join(root, 'real.png'));
+  assert.match(await shape(() => p.file(OWNER, by.real.id, tag(by.real), 'view')), /^404 missing/, 'an original that is gone is a 404, not a 500');
+  // a row that waits to be made, whose link leads out
+  symlinkSync(join(out, 'secret.png'), join(root, 'late.png'));
+  p.db.prepare("INSERT INTO photos (id, lib, path, album, name, size, mtime, tag) VALUES ('aaaaaaaaaaaaaaaa', ?, ?, '', 'late', 1, 1, 'bbbbbbbbbbbb')").run(id, join(root, 'late.png'));
+  p.work.kick('none'); await p.work.settled();
+  const late = p.db.prepare("SELECT w, error FROM photos WHERE id = 'aaaaaaaaaaaaaaaa'").get();
+  assert.equal(late.w, null);
+  assert.match(late.error, /not in a folder/);
+  assert.ok(!existsSync(join(data, 'photos', 'bb')), 'no copy');
+  await p.stop(); p.close();
+});
+
+test('a picture that failed from the share is tried again by the timer, the others by the owner', T, async () => {
+  const w = await world();
+  const ids = w.p.db.prepare('SELECT id FROM photos WHERE lib = ? ORDER BY id').all(w.A).map((r) => r.id);
+  const fail = (id, e) => w.p.db.prepare('UPDATE photos SET w = NULL, h = NULL, error = ? WHERE id = ?').run(e, id);
+  fail(ids[0], 'vips failed:'); fail(ids[1], 'Input/output error'); fail(ids[2], 'VipsJpeg: Premature end of JPEG file');
+  const made = () => w.p.db.prepare('SELECT count(*) AS n FROM photos WHERE lib = ? AND w IS NOT NULL').get(w.A).n;
+  w.p.work.kick(w.A); await w.p.work.settled(); // what the timer does
+  assert.equal(made(), 3, 'a timeout and a read error are tried again, a broken file is not');
+  assert.match(w.p.db.prepare('SELECT error FROM photos WHERE id = ?').get(ids[2]).error, /Premature/);
+  w.p.scan(w.A); await w.p.work.settled(); // the owner
+  assert.equal(made(), 4);
+  await w.stop();
+});
+
+test('pictures that are gone are passed once, and a library whose folder is gone waits for the scan', { ...T, timeout: 60_000 }, async () => {
+  const data = tmp(), x = tmp(), y = tmp(), logs = [];
+  const p = new Photos({ dir: data, profiles: () => ps, work: { first: 0, poll: 50 }, log: (m) => logs.push(m) });
+  p.start(); live.push(p);
+  const X = (await p.save(null, { name: 'X', paths: [x] })).id, Y = (await p.save(null, { name: 'Y', paths: [y] })).id;
+  await p.work.settled();
+  rmSync(y, { recursive: true });
+  const ghosts = (tag, lib, root, n) => p.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+    INSERT INTO photos (id, lib, path, album, name, size, mtime, tag) SELECT printf('%s%015x', ?, i), ?, ? || '/' || i || '.png', '', 'g', 1, 1, printf('%012x', i) FROM n`).run(n, tag, lib, root);
+  ghosts('a', X, x, 20_000); ghosts('b', Y, y, 20_000);
+  p.work.kick('none'); await p.work.settled();
+  assert.equal(p.db.prepare('SELECT count(*) AS n FROM photos WHERE w IS NULL AND error IS NULL').get().n, 40_000, 'nothing is marked: they are still there to be had');
+  assert.equal(logs.filter((m) => /is gone/.test(m)).length, 1, 'the folder of Y is found gone once, and Y is left');
+  await p.stop(); p.close();
 });
 
 test('removing a library deletes its copies and not the pictures', T, async () => {

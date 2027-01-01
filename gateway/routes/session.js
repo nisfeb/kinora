@@ -92,7 +92,7 @@ export default function session(ctx) {
       [mirror, 'shares', 'shares', owner], [scanner, 'scan', 'scan', owner],
       [rooms, 'room', 'room', room], [rooms, 'room-over', 'room-over', any],
       // photo libraries: who hears of a change is decided by the libraries that the profile may see
-      [photos, 'changed', 'library', async (w, e) => photos.may(w).includes(e.lib) && { lib: e.lib }], [photos, 'scan', 'photos', owner],
+      [photos, 'changed', 'library', async (w, e) => photos.may(w, e.best !== false).includes(e.lib) && { lib: e.lib }], [photos, 'scan', 'photos', owner],
     ].filter(([src]) => src);
     const write = (event, data) => !done && res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     // `allowed` may answer later, and with what to send. An answer that cannot be had tells nothing.
