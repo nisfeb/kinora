@@ -11,6 +11,7 @@ async function app(t, config = {}) {
   Object.assign(r.ctx.config, config);
   const scanner = new (await import('node:events')).EventEmitter();
   r.ctx.scanner = scanner;
+  const photos = r.ctx.photos = Object.assign(new (await import('node:events')).EventEmitter(), { may: (w) => (w.owner ? ['aaa', 'bbb'] : ['aaa']) });
   const server = serve(r.ctx, session(r.ctx));
   await once(server, 'listening');
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -23,7 +24,7 @@ async function app(t, config = {}) {
     const text = await res.text();
     return { status: res.status, headers: res.headers, json: text ? JSON.parse(text) : null, cookie: res.headers.getSetCookie()[0]?.split(';')[0] };
   };
-  return { ...r, scanner, base, call };
+  return { ...r, scanner, photos, base, call };
 }
 
 test('login, me, logout', async (t) => {
@@ -250,4 +251,26 @@ test('closed event streams give back their slot and their listeners', async (t) 
     await res.body.cancel().catch(() => {});
     await until(() => count().every((n, j) => n === start[j]));
   }
+});
+
+test('events: a photo library is told only to a profile that may see it, and the scan to owners', async (t) => {
+  const { call, fake, auth, ship, mirror, photos, base } = await app(t);
+  await ship.poke({ profile: { pid: 'kid', profile: profile('Kid') } });
+  await until(() => mirror.profiles().kid);
+  const owner = (await call('/api/login', { method: 'POST', body: { code: fake.code, name: 'o' } })).cookie;
+  const { code, poll } = (await call('/api/pair', { method: 'POST', body: { name: 'k' } })).json;
+  auth.approve(code, { profiles: ['kid'] });
+  const kidCookie = (await call(`/api/pair/${poll}`)).cookie;
+  await call('/api/profile', { method: 'POST', cookie: kidCookie, body: { id: 'kid' } });
+  const o = await listen(base, owner);
+  const k = await listen(base, kidCookie);
+  t.after(() => { o.close(); k.close(); });
+  await new Promise((r) => setTimeout(r, 50));
+  photos.emit('changed', { lib: 'aaa' });
+  photos.emit('changed', { lib: 'bbb' });
+  photos.emit('scan', { running: true });
+  await until(() => o.got.length >= 3);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(o.got.map(([e, d]) => [e, d.lib ?? d.running]).sort(), [['library', 'aaa'], ['library', 'bbb'], ['photos', true]]);
+  assert.deepEqual(k.got.map(([e, d]) => [e, d.lib]), [['library', 'aaa']], 'not the library it may not see, and not the scan');
 });
