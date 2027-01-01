@@ -93,7 +93,7 @@ export function LimitsForm({ value: v, onChange, libs, share }: { value: Limits;
         help={v.age === null ? 'Needs an age limit. With no age limit, titles with no rating are shown.' : 'On: titles without a rating are shown. Off: they are hidden because an age limit is set.'} />
       <Labels label="Allowed labels" help="Leave empty to allow every title. If you list labels, a title must have at least one of them to be shown. Separate with commas." value={v.allow} onChange={allow => set({ allow })} />
       <Labels label="Blocked labels" help="A title with any of these labels is hidden, whatever its other labels. Separate with commas." value={v.block} onChange={block => set({ block })} />
-      <Switch label="Allow downloads" on={v.downloads} onChange={downloads => set({ downloads })} help="Lets them save a copy of a title to their own device." />
+      <Switch label="Allow downloads" on={v.downloads} onChange={downloads => set({ downloads })} help={share ? 'Lets them save a copy of a title to their own device or library. What they saved stays with them when the share ends.' : 'Lets them save a copy of a title to their own device.'} />
         </>
       )}
       {share && (

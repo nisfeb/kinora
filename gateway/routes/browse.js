@@ -500,12 +500,17 @@ export function browse(ctx) {
       }
     }
     // the agent decides, and only a yes or no is told
-    let download = false;
+    let download = false, save = false;
     if (n.kind === 'movie' || n.kind === 'episode' || n.kind === 'track') {
       try { download = !!(await ctx.mirror.may(who.pid, ref, 'load')).ok; } catch { /* no answer is no */ }
     }
+    // for the owner, a friend's film or show can go into our own library
+    if (who.owner && n.from) {
+      if (n.kind === 'movie' || n.kind === 'episode') save = download;
+      else if (n.kind === 'show' || n.kind === 'season') save = !!(await ctx.mirror.may(who.pid, ref, 'load').catch(() => null))?.ok;
+    }
     return {
-      ...c(n), parents: parents.map(c), children: children.map(c), next: next && c(next), related: related.map(c), ...(series && { series: { name: series.name, items: series.items.map(c) } }), ...(trailer && { trailer }), ...(faces && { faces }), ...(versions && { versions }), download,
+      ...c(n), parents: parents.map(c), children: children.map(c), next: next && c(next), related: related.map(c), ...(series && { series: { name: series.name, items: series.items.map(c) } }), ...(trailer && { trailer }), ...(faces && { faces }), ...(versions && { versions }), download, ...(save && { save }),
     };
   };
 

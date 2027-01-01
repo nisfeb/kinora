@@ -10,6 +10,7 @@ Kinora is a media server for Urbit. You keep films, shows and music on your own 
 - Offers to skip the intro, the recap and the credits, when the file has chapters with such names. For shows without them the gateway finds the title sequence itself, in the background and on this machine only, by comparing the sound of the episodes of a season (switch it off in the settings).
 - Has profiles for a household, with PINs and limits on age rating, libraries and labels.
 - Shares libraries with other ships. Each share has its own limits: rating, picture height, number of streams, downloads and an end date.
+- Saves a film or show that a friend shares into your own library, where the friend allows downloads.
 - Plays music by artist and album, with a queue that keeps playing while you look around.
 - Lets you watch a film together with friends on other ships, with one pause button for everybody.
 - Downloads a film as one MP4 file, where the owner allows it.
@@ -166,6 +167,7 @@ These steps are for everybody, whether you share films or only watch a friend's.
    | `port`, `host` | Where Kinora answers. `0.0.0.0` is every network this machine is on, `127.0.0.1` is this machine only |
    | `hosts` | Names you reach Kinora by, if they are public ones such as `films.example.com` |
    | `data` | Where Kinora keeps its database, artwork and prepared video |
+   | `saveDir` | Where titles that you save from friends go. Leave it out for `saved` inside `data`. With the systemd unit, add another folder to `ReadWritePaths` too |
    | `scanMinutes` | Minutes between scans. 0 means only when you ask |
    | `trustProxy` | `true` only if Kinora is behind a proxy that sets `X-Forwarded-For` |
    | `tmdbKey` | Your own key for The Movie Database (TMDB). Leave it empty to send nothing to anybody. With a key, switch the lookup on in the settings |
@@ -234,6 +236,8 @@ You can change or end a share at any time. When you end it, what is playing stop
 
 The limits that you set on your own profiles also hold for your friend's films.
 
+If the share allows downloads, the page of a friend's film, episode, season or show has a button "Save to my library" for you as the owner. Kinora then copies it, one title at a time, and it becomes a title of your own. The Sharing page shows how far it is, and it goes on by itself after a restart or when your friend's ship was away. The files go in `saved` inside the data folder, and saving stops when the disk has less than 5 GB left. A saved title follows the limits of the library that it is in, and it is part of what you share from that library.
+
 ## Watch together
 
 Open a film and press "Watch together". With friends on other ships this needs the blob Vere on all of them. Choose the friends to invite, and whether everybody may pause and seek or only you. Your friend sees an invitation in Kinora and presses "Join". Everybody then sees the same moment of the film. When somebody's picture stops, the film waits up to 15 seconds for them.
@@ -262,7 +266,7 @@ Do the steps that fit your way each time. The gateway brings its database up to 
 
 ## Remove it
 
-Stop the gateway. If you use the systemd unit, run `systemctl --user disable --now kinora` and delete `~/.config/systemd/user/kinora.service`. Run `|uninstall %kinora` in the dojo, and delete the data folder. Kinora never writes to your media folders.
+Stop the gateway. If you use the systemd unit, run `systemctl --user disable --now kinora` and delete `~/.config/systemd/user/kinora.service`. Run `|uninstall %kinora` in the dojo, and delete the data folder. Titles that you saved from friends are in `saved` inside the data folder, so move them first if you want to keep them. Kinora never writes to your media folders.
 
 ## When something is wrong
 

@@ -169,6 +169,22 @@ test('a full friend: a reload while the first start is still opening gets the sl
   assert.equal(open, 1);
 });
 
+test('a full friend: a save gives its place to who wants to watch', async () => {
+  const t = await build(mkv);
+  let open = 1;
+  const { play } = await t.ctx.local.open(IID, { caps }), asked = [];
+  t.ctx.remote = { open: async () => {
+    if (open >= 1) throw Object.assign(new Error('x'), { status: 403, error: 'streams' });
+    open++;
+    return { handle: { gone: null }, mode: 'remux', path: null, play, audio: null, sub: null, release: async () => { open--; } };
+  } };
+  t.ctx.saves = { yield: async (ship) => { asked.push(ship); open--; return true; } };
+  assert.ok((await begin(t, DEV, { ref: '~pel:zzzzzzzz1234' })).id);
+  t.ctx.saves = { yield: async () => false };
+  await bad(begin(t, { ...DEV, device: { id: 'd2' } }, { ref: '~pel:zzzzzzzz1234' }), 403, 'streams');
+  assert.deepEqual(asked, ['~pel']);
+});
+
 test('refusals: the owner learns why, others see missing', async () => {
   const t = await build(mkv);
   t.state.may = { ok: false, reason: 'rating' };

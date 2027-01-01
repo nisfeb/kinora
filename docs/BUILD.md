@@ -41,6 +41,7 @@ Node 26, ES modules, standard library only, no build step. Tests are `node --tes
 | `routes/browse.js`, `routes/admin.js` | browsing and owner tools |
 | `routes/play.js` | playing |
 | `scan.js` | `class Scanner extends EventEmitter`: `new Scanner({db, dataDir, push})`, `scan(lid)`, `status()`, `stop()`. `push({set, del})` sends to the agent. |
+| `saves.js` | `class Saves`: a friend's films and episodes into our own libraries. `add({ref, pid, lid})`, `list()`, `remove(id)`, `clear()`, `again(id)`, `yield(ship)` |
 | `names.js`, `nfo.js`, `art.js` | `parseName(relPath, kind)`, `parseNfo(text)`, `Art` (`file(tag)`, `scaled(tag, width)`) |
 | `media/probe.js` | `probe(path)` gives `Info` |
 | `media/keyframes.js` | `keyframes(path, info)` gives sorted milliseconds. Reads the MKV cues or the MP4 sample tables, and only falls back to reading every packet. |

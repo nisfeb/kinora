@@ -10,6 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { narrowed, fail, local, wants } from '../media/open.js';
 import { PlayError, playlist } from '../media/play.js';
 import { interval } from '../media/thumbs.js';
+import { FILE_CAPS, safe } from '../saves.js';
 
 const REF = /^(~[a-z-]{3,60}):([a-z0-9]{8,32})$/;
 const ID = /^[0-9a-f]{32}$/;
@@ -22,8 +23,6 @@ export const tune = { idleMs: 150_000, sweepMs: 15_000, watchMs: 5000, mayMs: 30
 const MAX_SESSIONS = 100;
 const PER_DEVICE = 3; // one more ends the device's oldest
 const DOWNLOADS = 2; // at the same time on a device, apart from the plays. One more is refused: it would end a file that is half saved.
-// what a normal player takes in an MP4 file, so that nothing is changed without a reason
-const FILE_CAPS = { h264: 6.2, hevc: true, av1: true, vp9: true, aac: true, opus: true, flac: true, ac3: true };
 const STATES = new Set(['playing', 'paused', 'ended']);
 const SEE = new Set(['library', 'rating', 'unrated', 'label', 'expired']);
 const TYPES = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska' };
@@ -249,8 +248,8 @@ export default function play(ctx) {
         // It may still be opening, after a quick reload.
         if (e.error === 'streams') await before?.catch(() => {});
         const old = e.error === 'streams' && [...sessions.values()].find((s) => s.device === dev(who) && !s.ac && s.ref.startsWith(`${m[1]}:`));
-        if (!old) throw e;
-        await oust(old);
+        if (old) await oust(old);
+        else if (e.error !== 'streams' || !(await ctx.saves?.yield(m[1]))) throw e; // a save gives its place to who wants to watch
         return far();
       }));
 
@@ -334,9 +333,7 @@ export default function play(ctx) {
   // Letters, digits and a few marks. A title is text from a friend's ship.
   function fileName(ref) {
     const i = ctx.mirror.item(ref);
-    const base = [Array.from(i?.title ?? '').slice(0, 100).join(''), i?.year ? `(${i.year})` : ''].filter(Boolean).join(' ');
-    const clean = base.normalize('NFC').replace(/[\p{C}\\/:*?"<>|]/gu, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+|\.+$/g, '').trim();
-    return clean || (i?.kind === 'track' ? 'track' : 'film');
+    return [safe(i?.title), i?.year ? `(${i.year})` : ''].filter(Boolean).join(' ') || (i?.kind === 'track' ? 'track' : 'film');
   }
 
   const head = (res, name, ext) => {

@@ -39,6 +39,23 @@ function Episode({ c }: { c: Card }) {
   )
 }
 
+// A friend's film or show into a library of our own. The gateway does the work, so the page can be closed.
+function SaveTo({ d }: { d: Detail }) {
+  const libs = useApi<{ lid: string; name: string; kind: string }[]>('/api/admin/libraries').data?.filter(l => l.kind === (d.kind === 'movie' ? 'movie' : 'show'))
+  const [busy, setBusy] = useState(false)
+  const save = async (lid?: string | null) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const r = await api<{ queued: number; library: string }>('/api/admin/saves', { method: 'POST', body: { ref: d.ref, ...(lid && { lid }) } })
+      toast(r.queued ? `Saving ${r.queued > 1 ? r.queued + ' episodes ' : ''}to ${r.library}. The Sharing page shows how far it is.` : 'You have all of it, or it is being saved already.')
+    } catch (e) { toast((e as Error).message) } finally { setBusy(false) }
+  }
+  return (libs?.length ?? 0) > 1
+    ? <Menu plain icon="folder" text="Save to my library" label="Save to my library" value={null} options={libs!.map(l => ({ value: l.lid as string | null, label: l.name }))} onPick={save} />
+    : <button class="btn" aria-busy={busy} onClick={() => save()}><Icon n="folder" />Save to my library</button>
+}
+
 // "4K, 2 h 32 min, 5.6 GB", with what the file name says of the cut first
 const nameOf = (v: NonNullable<Detail['versions']>[number]) => [v.edition && v.edition[0].toUpperCase() + v.edition.slice(1), v.height >= 2000 ? '4K' : v.height ? v.height + 'p' : '', fmtRun(v.duration), v.size ? (v.size / 1e9).toFixed(1) + ' GB' : ''].filter(Boolean).join(', ')
 
@@ -132,6 +149,7 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
             {d.download && !isTv() && (
               <a class="btn" href={'/api/download/' + d.ref} download onClick={download}>Download</a>
             )}
+            {owner && d.save && !SHIP && <SaveTo d={d} />}
             {(!music || isTrack(d)) && <button class="btn" aria-pressed={done} onClick={() => toggle('done')}><Icon n="check" />{done ? 'Watched' : 'Mark watched'}</button>}
             <AddToPlaylist d={d} />
             <AddToFolder owner={!!owner} refs={d.kind === 'movie' || d.kind === 'show' || d.kind === 'artist' || d.kind === 'album' ? [d.ref] : []} />

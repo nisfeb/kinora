@@ -13,6 +13,7 @@ import { remote } from './remote.js';
 import { Rooms } from './rooms.js';
 import { Intros } from './intros.js';
 import { Photos } from './photos.js';
+import { Saves } from './saves.js';
 import { Scanner } from './scan.js';
 import { Ship } from './ship.js';
 import { Tmdb } from './tmdb.js';
@@ -41,6 +42,7 @@ export function parseConfig(c) {
     data: resolve(c.data.replace(/^~(?=\/|$)/, homedir())),
     tmdbKey: typeof c.tmdbKey === 'string' ? c.tmdbKey : '',
     ...Object.fromEntries(['openSubtitlesKey', 'openSubtitlesUser', 'openSubtitlesPassword'].map((k) => [k, typeof c[k] === 'string' ? c[k] : ''])),
+    saveDir: typeof c.saveDir === 'string' && c.saveDir ? resolve(c.saveDir.replace(/^~(?=\/|$)/, homedir())) : '', // where titles of friends are saved, inside data when empty
     trustProxy: c.trustProxy === true,
     scanMinutes,
   };
@@ -94,6 +96,8 @@ export async function start(raw, { log = defaultLog } = {}) {
   mirror.on('profiles', () => photos.prune());
   photos.start();
 
+  const saves = ctx.saves = new Saves(ctx);
+
   // folders are scanned on a timer too, since watching a network share is unreliable
   const timer = config.scanMinutes > 0 && setInterval(() => {
     if (ship.up && !scanner.status().running) scanner.scan();
@@ -109,11 +113,13 @@ export async function start(raw, { log = defaultLog } = {}) {
 
   const server = serve(ctx, routes);
   ship.start();
+  saves.start();
   const stop = async () => {
     clearInterval(timer);
     server.closeAllConnections();
     await new Promise((r) => server.close(r));
     ctx.plays?.close();
+    await saves.stop();
     ctx.host.close();
     ctx.wire.close();
     await scanner.stop();

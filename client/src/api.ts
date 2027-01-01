@@ -14,7 +14,7 @@ export type Card = {
   show?: string | null; season?: number | null // episodes only
 }
 export type Detail = Card & {
-  parents?: Card[]; children?: Card[]; next?: Card | null; related?: Card[]; download?: boolean
+  parents?: Card[]; children?: Card[]; next?: Card | null; related?: Card[]; download?: boolean; save?: boolean
   versions?: { ref: string; height: number; duration: number; size: number; edition: string }[] // the copies of this film, when there are several
   faces?: Record<string, string> // a picture for each person that TMDB lists by that name
   series?: { name: string; items: Card[] } // the films of its series that the viewer may see, in release order

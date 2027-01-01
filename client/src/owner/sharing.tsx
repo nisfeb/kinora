@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { ApiError, Card, forget, SHIP as ALONE, useApi } from '../api'
 import { useRestore } from '../focus'
 import { Art } from '../ui'
@@ -11,6 +11,59 @@ type Share = { ship: string; limits: Limits; accepted: boolean; comet: boolean; 
 type Friend = { ship: string; state: 'invited' | 'live' | 'gone'; libraries: number; items: number; downloads: boolean; height: number | null; since: number }
 
 const SHIP = /^~[a-z]+(--?[a-z]+)*$/ // a comet has a double hyphen
+
+type Save = { id: string; ref: string; title: string; lid: string; state: 'queued' | 'active' | 'waiting' | 'failed' | 'done'; why?: string; part: number; bytes: number }
+const WHY: Record<string, string> = {
+  offline: 'Their ship cannot be reached.', silent: 'Their ship does not answer.', broken: 'The connection was lost.', closed: 'The connection was lost.', changed: 'The share has changed.',
+  streams: 'They allow no more streams at the moment.', busy: 'Their server is busy.', yield: 'Someone here is watching from that ship.', space: 'The disk is almost full.',
+  downloads: 'The share no longer allows downloads.', missing: 'It is no longer shared with you.', revoked: 'The share has ended.', stopped: 'They stopped it.',
+  exists: 'A file with that name is there already.', 'no-library': 'The library is gone.', damaged: 'What arrived is not the whole film.',
+}
+const SHOWN = 50
+
+// What is being saved from friends into our own libraries.
+function Saving({ libs }: { libs: Lib[] | undefined }) {
+  const { data, error, reload } = useApi<{ folder: string; saves: Save[] }>('/api/admin/saves')
+  const { busy, run } = useAct()
+  const list = data?.saves ?? [], open = list.filter(s => s.state !== 'done' && s.state !== 'failed')
+  useEffect(() => {
+    if (!open.length) return
+    const t = setTimeout(reload, 3000)
+    return () => clearTimeout(t)
+  }, [data, error]) // also after a lost answer
+  if (!list.length) return null
+  const act = (path: string, method: string, done: string) => run(async () => { await adm('/saves' + path, method); reload() }, done)
+  const say = (s: Save) => {
+    const pct = Math.floor(s.part * 100) + '%', why = WHY[s.why ?? ''] ?? (s.why ? 'Something went wrong.' : '')
+    return s.state === 'active' ? 'Saving, ' + pct : s.state === 'queued' ? 'Waits for its turn' : s.state === 'done' ? 'Saved'
+      : s.state === 'failed' ? 'Not saved. ' + why : `Paused at ${pct}. ${why} It goes on by itself.`
+  }
+  return (
+    <section aria-labelledby="h-saves">
+      <Head title="Saved to your library" id="h-saves">{list.length > 1 && <button class="btn" disabled={busy} onClick={() => act('', 'DELETE', 'The list is empty')}>{open.length ? 'Stop all' : 'Clear list'}</button>}</Head>
+      <p class="muted lede">The files go in {data!.folder}. A saved title is yours. It follows the limits of the library it is in, also for your profiles and the ships you share with.</p>
+      <ul class="cards">
+        {list.slice(0, SHOWN).map(s => {
+          const over = s.state === 'done' || s.state === 'failed'
+          return (
+            <li key={s.id} class="oc">
+              <div class="oc-main">
+                <h3>{s.title}</h3>
+                <p class={s.state === 'failed' ? 'err' : 'muted'}>{s.ref.split(':')[0]} to {libs?.find(l => l.lid === s.lid)?.name ?? s.lid} · {say(s)}</p>
+                {s.state === 'active' && <progress value={s.part} max={1} aria-label={'Saving ' + s.title} />}
+              </div>
+              <div class="row-btns">
+                {(s.state === 'failed' || s.state === 'waiting') && <button class="btn" data-fk={'va' + s.id} disabled={busy} aria-label={'Try again: ' + s.title} onClick={() => act(`/${s.id}/again`, 'POST', 'Trying again')}>Try again</button>}
+                <button class="btn" data-fk={'vd' + s.id} disabled={busy} aria-label={(over ? 'Take off the list: ' : 'Stop saving ') + s.title} onClick={() => act('/' + s.id, 'DELETE', over ? 'Taken off the list' : 'Stopped')}>{over ? 'Take off the list' : 'Stop'}</button>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      {list.length > SHOWN && <p class="muted">And {list.length - SHOWN} more.</p>}
+    </section>
+  )
+}
 
 function Preview({ ship, onClose }: { ship: string; onClose: () => void }) {
   const { data, error } = useApi<{ total: number; items: Card[] }>('/api/admin/shares/' + enc(ship) + '/preview')
@@ -141,6 +194,7 @@ export function Sharing({ ship }: { ship: string }) {
           ))}
         </ul>
       </section>
+      {!ALONE && <Saving libs={libs} />}
       {form && <ShareForm key={form === 'new' ? 'new' : form.ship} onExisting={ship => { given.reload(); fresh('/shares', (x: Share) => x.ship === ship, null as unknown as Share).then(x => x && setForm(x)) }} s={form === 'new' ? null : form} taken={(given.data ?? []).map(x => x.ship)} ship={ship} libs={libs} note={form && form !== 'new' ? groupNote(groups, 'ships', form.ship) : ''} onClose={() => setForm(null)} onPreview={setLook} done={() => { setForm(null); given.reload() }} />}
       {look && <Preview ship={look} onClose={() => setLook(null)} />}
       {del && 'limits' in del && <Confirm title={'Revoke the share with ' + del.ship + '?'} yes="Revoke share" busy={busy} onNo={() => setDel(null)}

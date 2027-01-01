@@ -145,7 +145,7 @@ What this can and cannot promise:
 
 ## 6. Library and metadata
 
-Folders are scanned on demand and on a timer (every 15 minutes while the ship is up, set by `scanMinutes`), since file watching is unreliable on network shares. The media folder is only ever read. Names follow the usual Plex layout (`Film (2001)/Film (2001).mkv`, `Show/Season 01/Show - S01E02.mkv`).
+Folders are scanned on demand and on a timer (every 15 minutes while the ship is up, set by `scanMinutes`), since file watching is unreliable on network shares. The media folder is only ever read. Titles that the owner saves from a friend go in a folder of Kinora's own (`saves.js`), which is added to the library like any other. The gateway pulls them as a download, part by part, goes on where it was after a stop, and writes the rating and labels in an NFO file so that the limits of a profile still hold. Somebody who wants to watch from that friend goes first. Names follow the usual Plex layout (`Film (2001)/Film (2001).mkv`, `Show/Season 01/Show - S01E02.mkv`).
 
 Metadata comes from NFO files, embedded tags, file names and local artwork. A frame from the video is the last resort for a poster. TMDB is optional and needs a key that the owner puts in the config file. **With no key, no titles leave the machine.** An owner's edits always win over fetched data. Age ratings are never taken from TMDB, since a wrong match could show a child the wrong film. A title must match exactly, and the year by at most one. What was fetched is asked for again after three months, because TMDB's terms forbid keeping it for more than six, and it is thrown away when the lookup is switched off.
 

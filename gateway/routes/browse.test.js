@@ -163,6 +163,18 @@ test('detail says whether a download is allowed, and a show never is', async () 
   assert.equal((await get('~fed:m0000001')).download, false);
 });
 
+test('only the owner can save, only what is a friend\'s, and only with a yes', async () => {
+  const { routes, ctx } = setup();
+  const save = async (r, who) => (await call(routes, 'GET', '/api/items/' + r, { who })).body.save;
+  const boss = { pid: 'owner', owner: true };
+  ctx.mirror.may = async () => ({ ok: true });
+  assert.equal(await save('~pel:f0000001', boss), true);
+  assert.equal(await save('~fed:m0000001', boss), undefined);
+  assert.equal(await save('~pel:f0000001', { ...boss, owner: false }), undefined);
+  ctx.mirror.may = async () => ({ ok: false, reason: 'downloads' });
+  assert.equal(await save('~pel:f0000001', boss), undefined);
+});
+
 test('home rows', async () => {
   const { routes } = setup({
     watch: {
