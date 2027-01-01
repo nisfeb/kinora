@@ -28,6 +28,8 @@ const limits = (v, base) => { try { return realLimits(v, base) } catch (e) { thr
 const slug = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24)
 const colour = c => { if (typeof c !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(c)) throw bad('color is #rrggbb.'); return c.toLowerCase() }
 
+const MATCHES = [{ id: 7, title: 'Harbor Lights', year: 2001, summary: 'A keeper waits.' }, { id: 8, title: 'Harbor Lights', year: 1950, summary: 'An older film.' }, { id: 9, title: 'Lantern Street', year: 1999, summary: 'Rain on a quiet street.' }]
+
 // An invented disk, so the folder picker has something to show.
 const TREE = {
   '/': ['home', 'media', 'mnt'],
@@ -255,6 +257,9 @@ export function makeAdmin(S) {
       S.emit('library')
       return { ok: true }
     }
+    if (is('GET', /^\/reports$/)) return { count: (S.reports ??= new Map()).size }
+    if (is('DELETE', /^\/reports\/([^/]+)$/)) { (S.reports ??= new Map()).delete(m[1]); return { ok: true } }
+    if (is('GET', /^\/health$/)) return healthShape(S)
     if (is('GET', /^\/folders$/)) {
       const given = q.get('path') || '/'
       if (given.includes('\0') || !given.startsWith('/')) throw bad('Give an absolute path.')
@@ -270,8 +275,11 @@ export function makeAdmin(S) {
       const pick = (S.matches ??= new Map())
       if (method === 'GET') {
         const w = String(q.get('query') ?? '').toLowerCase().trim()
-        const all = [{ id: 7, title: 'Harbor Lights', year: 2001, summary: 'A keeper waits.' }, { id: 8, title: 'Harbor Lights', year: 1950, summary: 'An older film.' }, { id: 9, title: 'Lantern Street', year: 1999, summary: '' }]
-        return { on: true, current: pick.get(it.id) ?? null, results: w ? all.filter(h => h.title.toLowerCase().includes(w)) : all }
+        const all = MATCHES.map(h => ({ ...h, poster: `/${'p'.repeat(9)}${h.id}.jpg` }))
+        const out = w ? all.filter(h => h.title.toLowerCase().includes(w)) : all
+        const sp = (S.shownPosters ??= new Set())
+        for (const h of out) sp.add(it.id + h.poster)
+        return { on: true, current: pick.get(it.id) ?? null, results: out }
       }
       const b = obj(body)
       if (b.auto === true) pick.delete(it.id)
@@ -279,6 +287,13 @@ export function makeAdmin(S) {
       else if ([7, 8, 9].includes(b.id)) pick.set(it.id, { id: b.id, picked: true })
       else if (Number.isInteger(b.id) && b.id > 0) throw err(404, 'no-match', 'TMDB has no such entry.')
       else throw bad('id must be a TMDB id, or null for none of these.')
+      ;(S.reports ??= new Map()).delete(it.id) // any choice closes the report
+      const hit = MATCHES.find(h => h.id === b.id)
+      if (hit) setTimeout(() => { // the scan fills in the new title, text and poster a moment later
+        S.retitled.set(it.id, { title: hit.title, year: hit.year, summary: hit.summary })
+        S.mine.set(it.id, { ...S.mine.get(it.id), poster: 'p' + hit.id })
+        S.emit('library')
+      }, 600)
       return { ok: true }
     }
     if (is('GET', /^\/items\/([^/]+)$/)) {
@@ -466,5 +481,27 @@ export function makeAdmin(S) {
     }
     if (is('GET', /^\/status$/)) return status()
     throw only(method, p)
+  }
+}
+
+// Sample answers for the health page, in the shape of gateway/routes/health.js. Reports are the real ones, and the rest is fixed.
+function healthShape(S) {
+  const rp = S.reports ??= new Map()
+  const one = i => ({ ref: i.ref, id: i.id, kind: i.kind, title: i.title, year: i.year ?? null, lib: 'movies', library: 'Films' })
+  const cut = all => ({ count: all.length, items: all })
+  const film = n => [...S.items.values()].filter(i => !i.from && i.kind === 'movie')[n]
+  const show = n => [...S.items.values()].filter(i => !i.from && i.kind === 'show')[n]
+  const reported = [...rp].map(([id, r]) => [S.items.get(id), r]).filter(([i]) => i).map(([i, r]) => ({ ...one(i), ...r }))
+  const f = (path, ms, height, size) => ({ path, ms, height, width: Math.round(height * 16 / 9), size })
+  return {
+    tmdb: true,
+    reported: cut(reported),
+    nomatch: cut([film(10), film(11)].filter(Boolean).map(one)),
+    copies: cut([{ ...one(film(1)), files: [f('/media/films/Salt and Starlight (2022).mkv', 6_300_000, 1080, 6e9), f('/media/films/Salt and Starlight 720p.mp4', 6_900_000, 720, 2e9)], differ: true }]),
+    damaged: {
+      files: cut([{ path: '/media/films/Broken.mkv', error: 'moov atom not found', size: 1e6, library: 'Films' }]),
+      short: cut([{ ...one(film(4)), path: '/media/films/Copper Sky.mkv', ms: 2_400_000, runtime: 6_600_000 }]),
+    },
+    missing: { ...cut([{ ...one(show(0)), kind: 'show', library: 'Shows', total: 6, lines: ['Season 1: 5, 7 to 10', 'Season 3: not there at all'] }]), misfit: cut([show(2)].filter(Boolean).map(one)) },
   }
 }
