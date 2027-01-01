@@ -876,3 +876,53 @@ test('a search says a name as a visible title spells it, and builds who is in wh
   assert.deepEqual(r.people.map((p) => p.name), ['Zed Secret']);
   assert.ok((await core(ctx).ix()).pp);
 });
+
+// ---- series and trailers
+function seriesWorld() {
+  const d = (id, title, year, over = {}) => item(id, { title, year, genres: ['Drama'], collections: ['Harbor'], ...over });
+  const items = [
+    d('m0000001', 'Harbor Lights', 2001), d('m0000002', 'Harbor Dawn', 1999), d('m0000003', 'Harbor Secret', 2005),
+    d('m0000004', 'Harbor Late', 2010, { aired: '2010-09-01' }), d('m0000005', 'Harbor Early', 2010, { aired: '2010-02-01' }),
+    d('m0000006', 'Other Drama', 2003, { collections: [] }), d('m0000007', 'Alone Drama', 2004, { collections: ['Only Me'] }),
+  ];
+  const all = new Set(items.map((i) => F + i.id));
+  const ctx = makeCtx({ items, visible: { owner: all, kid: new Set([...all].filter((r) => !r.endsWith('m0000003'))) }, profiles: { owner: { owner: true }, kid: { owner: false } } });
+  return { ctx, routes: browse(ctx) };
+}
+const names = (l) => l.map((i) => i.title);
+
+test('a film page lists the series that this viewer may see in release order, and "more like this" does not repeat it', async () => {
+  const { routes } = seriesWorld();
+  const get = (u, who) => call(routes, 'GET', u, { who }).then((r) => r.body);
+  const owner = await get('/api/items/~fed:m0000001', OWNER);
+  assert.deepEqual([owner.series.name, names(owner.series.items)], ['Harbor', ['Harbor Dawn', 'Harbor Secret', 'Harbor Early', 'Harbor Late']]);
+  assert.deepEqual(names(owner.related), ['Other Drama', 'Alone Drama']);
+  const kid = await get('/api/items/~fed:m0000001', KID);
+  assert.deepEqual(names(kid.series.items), ['Harbor Dawn', 'Harbor Early', 'Harbor Late']);
+  assert.ok(!JSON.stringify(kid).includes('Secret'), 'a hidden film leaves no trace, not even a count');
+  assert.ok(!names(kid.related).some((n) => n.startsWith('Harbor')));
+  // a film that is the only one of its series that the viewer sees has no row
+  assert.equal((await get('/api/items/~fed:m0000007', KID)).series, undefined);
+  assert.equal((await get('/api/items/~fed:m0000006', KID)).series, undefined);
+});
+
+test('a collection lists its films by release day, not by title', async () => {
+  const { routes } = seriesWorld();
+  const list = (await call(routes, 'GET', '/api/items?collection=Harbor&sort=year&dir=asc', { who: OWNER })).body.items;
+  assert.deepEqual(names(list), ['Harbor Dawn', 'Harbor Lights', 'Harbor Secret', 'Harbor Early', 'Harbor Late']);
+});
+
+test('a trailer goes only to a profile with no age limit, its own or a group\'s, and never when the agent cannot say', async () => {
+  const { ctx, routes } = webWorld();
+  ctx.db.prepare('UPDATE tmdb SET data = ? WHERE key = ?').run(JSON.stringify(row(7, { trailer: 'dQw4w9WgXcQ' })), 'by|movie|7');
+  const scry = ctx.ship.scry;
+  const access = (profiles) => { ctx.ship.scry = async (p) => (p === '/access' ? { profiles } : scry(p)); };
+  const at = async (pid, owner = false) => (await call(routes, 'GET', '/api/items/~fed:m0000001', { who: { pid, owner } })).body.trailer;
+  access({ owner: { age: null }, kid: { age: 10 } });
+  assert.equal(await at('owner', true), 'dQw4w9WgXcQ');
+  assert.equal(await at('kid'), undefined, 'an age limit, whether it is the profile\'s own or a group\'s, says no');
+  const fresh = webWorld();
+  fresh.ctx.db.prepare('UPDATE tmdb SET data = ? WHERE key = ?').run(JSON.stringify(row(7, { trailer: 'dQw4w9WgXcQ' })), 'by|movie|7');
+  // the agent cannot be asked: no trailer, also for the owner
+  assert.equal((await call(fresh.routes, 'GET', '/api/items/~fed:m0000001', { who: OWNER })).body.trailer, undefined);
+});

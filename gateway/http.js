@@ -24,6 +24,8 @@ const CSP = [
   "img-src 'self' data: blob:", "media-src 'self' blob:", "worker-src 'self' blob:",
   "connect-src 'self'", "font-src 'self'", "object-src 'none'", "base-uri 'none'",
   "form-action 'self'", "frame-ancestors 'none'",
+  // the one place a page may frame: a trailer, which the viewer asks for (client/src/trailer.tsx)
+  'frame-src https://www.youtube-nocookie.com',
 ].join('; ');
 
 const TYPES = {

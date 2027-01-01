@@ -192,6 +192,7 @@ test('static files: CSP, SPA fallback, caching, conditional, containment', async
   assert.match(csp, /worker-src 'self' blob:/);
   assert.match(csp, /script-src 'self'(;|$)/);
   assert.match(csp, /frame-ancestors 'none'/);
+  assert.match(csp, /frame-src https:\/\/www\.youtube-nocookie\.com(;|$)/, 'only the trailer host may be framed');
   assert.equal(idx.headers['cache-control'], 'no-cache');
   assert.equal((await call('/watch/~fed:k3m9x2ab')).body.toString(), idx.body.toString());
   assert.equal((await call('/missing.js')).status, 404);
