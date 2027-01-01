@@ -2,6 +2,7 @@ package com.nisfeb.kinora;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,6 +14,7 @@ import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -38,7 +40,7 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     // Is this the first page, with nothing open over it? Then Back leaves the app.
     private static final String AT_HOME = "location.hash.length<3&&!document.querySelector('[data-trap],[role=menu]')";
-    private static final String PLAYING = "[...document.querySelectorAll('video,audio')].some(v=>!v.paused)";
+    private static final String PLAYING = "!!document.querySelector('[data-awake]')||[...document.querySelectorAll('video,audio')].some(v=>!v.paused)";
     private static final String PAUSE = "document.querySelectorAll('video,audio').forEach(v=>v.pause())";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -153,12 +155,7 @@ public class MainActivity extends Activity {
         drop();
         web = new WebView(this);
         web.setBackgroundColor(0xff0d0e14);
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setMediaPlaybackRequiresUserGesture(false);
-        s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
+        settle(web);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 if (Address.same(origin, r.getUrl().toString())) return false;
@@ -185,6 +182,20 @@ public class MainActivity extends Activity {
         ui.post(awake);
     }
 
+    /** What every page of Kinora gets, here and in the screen saver. */
+    static void settle(WebView web) {
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        web.setWebChromeClient(new WebChromeClient() {
+            // Else Android draws its own grey play button on a film that has no picture yet.
+            @Override public Bitmap getDefaultVideoPoster() { return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888); }
+        });
+    }
+
     private void drop() {
         ui.removeCallbacks(awake);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -195,7 +206,7 @@ public class MainActivity extends Activity {
         old.destroy();
     }
 
-    // The screen saver stays away while a film or music plays, and only then: it would end the music.
+    // The screen saver stays away while a film, music or a slideshow plays, and only then: it would end the music.
     private final Runnable awake = new Runnable() {
         @Override public void run() {
             if (web == null) return;
