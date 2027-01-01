@@ -65,7 +65,7 @@ test('arrow keys alone: fix the TMDB match of a title, and say none of these', a
   await toTool(page, 'Fix TMDB match')
   await page.keyboard.press('Enter')
   await expect(dlg.getByRole('button', { name: 'None of these' })).toBeVisible()
-  await reach(page, /Cancel/, ['ArrowDown'])
+  await reach(page, /Cancel/, ['ArrowDown', 'ArrowLeft']) // the results come first, and Cancel is left of None of these
   await page.keyboard.press('ArrowRight')
   expect(await who(page)).toMatch(/None of these/)
   await page.keyboard.press('Enter')
