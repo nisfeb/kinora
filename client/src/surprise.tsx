@@ -20,7 +20,7 @@ export function SurpriseButton({ scope, extra = '', genre = '', shows = false }:
 }
 
 // ponytail: createPortal needs preact/compat, which changes the input events of the whole app
-function AtRoot({ children }: { children: ComponentChild }) {
+export function AtRoot({ children }: { children: ComponentChild }) {
   const box = useRef<HTMLDivElement>()
   useLayoutEffect(() => { const b = box.current = document.body.appendChild(document.createElement('div')); return () => { render(null, b); b.remove() } }, [])
   useLayoutEffect(() => render(children, box.current!))

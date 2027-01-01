@@ -481,3 +481,11 @@ html[data-tv] .dialog:has(> .surprise) { padding: 1rem 1.4rem; gap: .5rem; }
 /* the tools of a library must stay on one line beside the title, so there the button is its icon */
 .libtop .surprisebtn span { display: none; }
 html .library .bar-tools .btn.surprisebtn { padding-left: .2rem; padding-right: .2rem; }
+
+/* the screensaver when it has nothing to show */
+.dim { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; overflow: hidden; background: #000; }
+.dim .logo { width: 8rem; height: 8rem; color: #34343d; }
+@media (prefers-reduced-motion: no-preference) {
+  .dim .logo { animation: dimmove 90s ease-in-out infinite alternate; }
+  @keyframes dimmove { from { transform: translate(-30vw, -25vh); } to { transform: translate(30vw, 25vh); } }
+}
