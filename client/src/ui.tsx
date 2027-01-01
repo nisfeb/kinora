@@ -104,6 +104,8 @@ export const Logo = () => (
   </svg>
 )
 // Shown in the middle of a page or of the picture while it waits.
+// A plain dim logo that drifts about, for a screen that nobody controls: the screensaver, when it has nothing to show.
+export const Dim = () => <div class="dim" role="img" aria-label="Kinora"><Logo /></div>
 export const Waiting = () => <span class="waiting" role="status" aria-label="Loading"><Logo /></span>
 
 export const Strip = ({ title, children }: { title: string; children: ComponentChildren }) => (

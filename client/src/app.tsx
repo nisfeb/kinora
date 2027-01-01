@@ -4,6 +4,7 @@ import { applyLayout, getLayout, installKeys, Layout, remember, setLayout, tvAge
 import { Brand, Notice, Picker, SignIn, SignOutAsk } from './gate'
 import { FoldersPage, useFolders } from './folders'
 import { Home } from './home'
+import type { PhotoLib } from './photolist'
 import { stop } from './music'
 import { Bar } from './musicui'
 import { ItemPage } from './item'
@@ -36,9 +37,19 @@ function OwnerRoute({ me }: { me: Me }) {
   return C ? <C me={me} /> : <div class="splash"><Waiting /></div>
 }
 
+// The photo libraries are their own chunk, as the owner's area is, and a ship with no gateway never asks for it.
+function PhotosRoute({ id, q, owner }: { id: string; q: URLSearchParams; owner: boolean }) {
+  const [C, setC] = useState<any>(null)
+  const [bad, setBad] = useState(false)
+  useEffect(() => { import('./photos').then(m => setC(() => m.PhotoPage), () => setBad(true)) }, [bad])
+  if (bad) return <Notice state="load" retry={() => setBad(false)} />
+  return C ? <C id={id} q={q} owner={owner} /> : <div class="splash"><Waiting /></div>
+}
+
 function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => void; signOut: () => void }) {
   const r = useRoute()
   const libs = useApi<Library[]>('/api/libraries').data
+  const photoLibs = useApi<PhotoLib[]>(SHIP ? null : '/api/photos/libraries').data
   const folders = useFolders().data // an error, or a ship with no gateway, is no folders
   const { rooms, reload: reloadRooms } = useRooms()
   const [layout, setL] = useState(getLayout())
@@ -84,6 +95,7 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
         <nav aria-label="Main">
           <a href="#/" aria-current={top === '' ? 'page' : undefined}>Home</a>
           {libs?.filter(l => !(SHIP && l.kind === 'music')).map(l => <a key={l.ref} href={href('lib', l.ref)} aria-current={top === 'lib' && r.path[1] === l.ref ? 'page' : undefined}>{l.name}{l.from && <small> {l.from}</small>}</a>)}
+          {photoLibs?.map(l => <a key={'p' + l.id} href={href('photos', l.id)} aria-current={top === 'photos' && r.path[1] === l.id ? 'page' : undefined}>{l.name}</a>)}
           {folders && (folders.length > 0 || isOwner) && !SHIP && <a href={href('folders')} aria-current={top === 'folders' ? 'page' : undefined}>Folders</a>}
           <a href="#/search" aria-current={top === 'search' ? 'page' : undefined} aria-label="Search"><Icon n="search" /><span class="lbl">Search</span></a>
         </nav>
@@ -111,6 +123,7 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
         {top === '' ? <Home rooms={rooms} owner={isOwner} /> :
           top === 'lib' ? <LibraryPage key={r.path[1]} ref0={r.path[1]} q={r.q} owner={isOwner} /> :
           top === 'all' ? <LibraryPage key="all" ref0="" q={r.q} owner={isOwner} /> :
+          top === 'photos' && !SHIP ? <PhotosRoute key={r.path[1] ?? ''} id={r.path[1] ?? ''} q={r.q} owner={isOwner} /> :
           top === 'later' ? <LaterPage /> :
           top === 'history' ? <HistoryPage /> :
           top === 'playlists' ? <PlaylistsPage /> :

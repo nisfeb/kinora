@@ -148,6 +148,7 @@ export const remember = (hash: string) => {
   const k = (document.activeElement as HTMLElement | null)?.dataset?.fk
   if (k) memory.set(routeKey(hash), k)
 }
+export const recall = (hash: string) => memory.get(routeKey(hash))
 export function useRestore(ready: boolean) {
   const route = routeKey(location.hash)
   useEffect(() => {

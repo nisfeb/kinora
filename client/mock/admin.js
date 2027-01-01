@@ -98,6 +98,7 @@ export function makeAdmin(S) {
     }
     return [...out]
   }
+  S.dirOf = dirOf
   const libRow = lid => libs.find(l => l.lid === lid)
 
   function startScan(b) {

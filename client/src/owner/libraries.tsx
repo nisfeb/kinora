@@ -25,7 +25,7 @@ function useScan() {
   return [s, setS] as const
 }
 
-function FolderPicker({ onPick, onClose }: { onPick: (p: string) => void; onClose: () => void }) {
+export function FolderPicker({ onPick, onClose }: { onPick: (p: string) => void; onClose: () => void }) {
   const [path, setPath] = useState('/')
   const { data, error, loading } = useApi<Folders>('/api/admin/folders?path=' + enc(path))
   // A folder that cannot be read leaves the last list, so that there is a way out.
