@@ -32,9 +32,10 @@ const steps = [`
   CREATE INDEX photos_novec ON photos (lib) WHERE w IS NOT NULL AND vec IS NULL;
 `];
 
-// A search shows a picture when its vector is close enough to the words. Right hits of SigLIP 2 score 0.11 to 0.16,
-// unrelated pictures 0.02 (median), and a thing that is in no picture ("a spaceship") 0.07 at best. The knob is CUT.
-const CUT = 0.09;
+// A search shows a picture when its vector is close enough to the words. Right hits of SigLIP 2 score 0.06
+// ("car") to 0.16, unrelated pictures 0.02 (median), and a thing that is in no picture mostly under 0.06. The best
+// comes first, so one wrong picture at the end costs less than a right one that is not found. The knob is CUT.
+const CUT = 0.06;
 const SLICE = 1000; // rows of a search between two turns of the event loop
 const MONTHS = ['january jan', 'february feb', 'march mar', 'april apr', 'may', 'june jun', 'july jul', 'august aug', 'september sep sept', 'october oct', 'november nov', 'december dec'];
 const ID = /^[a-z0-9-]{1,32}$/;
