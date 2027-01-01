@@ -63,6 +63,14 @@ SOFTWARE.
 
 Everything in `scripts/hoon-test-kit/`. Its licence is in that folder.
 
+## Photo libraries
+
+Kinora calls these programs. It does not include them.
+
+- libvips (LGPL 2.1 or later), run as `vips` and `vipsheader` to make thumbnails. It is installed by the owner.
+- SigLIP 2 base patch16 224, by Google, as ONNX files from `onnx-community/siglip2-base-patch16-224-ONNX` at revision `dedd1e35000301332db9d8d769b3c0f9d5af72ad` (Apache License 2.0). `scripts/photo-ai.sh` fetches it, and only when the owner runs that script.
+- onnxruntime 1.32.0 (MIT), tokenizers 1.0.1 (Apache License 2.0), numpy 2.6.0 (BSD 3-Clause) and Pillow 13.0.0 (MIT-CMU), installed from PyPI by the same script into `<data>/ai/venv`.
+
 ## Fonts
 
 Space Grotesk and IBM Plex Mono, in `site/fonts/` and `client/src/fonts/`, are under the SIL Open Font License 1.1. The licence texts are in `site/fonts/` and `client/public/fonts/`, so they travel with the website and with both builds of the client.
