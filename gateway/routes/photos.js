@@ -21,7 +21,7 @@ export default function photos(ctx) {
     if (!['taken', 'random'].includes(sort) || !['asc', 'desc'].includes(dir)) throw fail(400, 'bad-request', 'sort is taken or random, dir is asc or desc.');
     return p.list(who, {
       lib: lib(q.lib), album: q.album, year: q.year === undefined ? undefined : int(q.year, 0, 1000, 3000),
-      q: (q.q ?? '').trim().slice(0, 200), sort, dir, saver: q.saver === '1', at: q.at === undefined ? undefined : PID.test(q.at) ? q.at : '',
+      q: (q.q ?? '').trim().slice(0, 200), sort, dir, saver: q.saver === '1', best: q.best === undefined ? undefined : q.best === '1' ? 1 : q.best === '0' ? 0 : (() => { throw fail(400, 'bad-request', 'best is 1 or 0.'); })(), at: q.at === undefined ? undefined : PID.test(q.at) ? q.at : '',
       offset: int(q.offset, 0, 0, 1e7), limit: int(q.limit, 100, 1, 200),
     });
   };
@@ -49,6 +49,7 @@ export default function photos(ctx) {
     a('POST', '', ({ body }) => p.save(null, obj(body))),
     a('POST', '/scan', ({ body }) => p.scan(lib(obj(body).id))),
     a('PUT', '/:id', ({ params, body }) => p.save(id(params), obj(body))),
+    a('PUT', '/:id/:photo', ({ params, body }) => (PID.test(params.photo) ? p.pick(id(params), params.photo, obj(body).pick) : (() => { throw missing(); })())),
     a('DELETE', '/:id', ({ params }) => p.remove(id(params))),
   ];
 }

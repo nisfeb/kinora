@@ -16,14 +16,18 @@ const bad = (m) => fail(400, 'bad-request', m);
 const missing = () => fail(404, 'missing', 'That is not here.');
 
 const steps = [`
-  CREATE TABLE libs (id TEXT PRIMARY KEY, name TEXT NOT NULL, saver INTEGER NOT NULL DEFAULT 1, at INTEGER);
+  CREATE TABLE libs (id TEXT PRIMARY KEY, name TEXT NOT NULL, saver TEXT NOT NULL DEFAULT 'best', at INTEGER);
   CREATE TABLE roots (lib TEXT NOT NULL REFERENCES libs (id) ON DELETE CASCADE, path TEXT NOT NULL, PRIMARY KEY (lib, path));
-  CREATE TABLE allowed (lib TEXT NOT NULL REFERENCES libs (id) ON DELETE CASCADE, pid TEXT NOT NULL, PRIMARY KEY (lib, pid));
+  CREATE TABLE allowed (lib TEXT NOT NULL REFERENCES libs (id) ON DELETE CASCADE, pid TEXT NOT NULL, level TEXT NOT NULL DEFAULT 'all', PRIMARY KEY (lib, pid));
   CREATE TABLE photos (id TEXT PRIMARY KEY, lib TEXT NOT NULL REFERENCES libs (id) ON DELETE CASCADE, path TEXT NOT NULL UNIQUE,
                        album TEXT NOT NULL, name TEXT NOT NULL, size INTEGER, mtime INTEGER, taken INTEGER, w INTEGER, h INTEGER,
-                       tag TEXT NOT NULL, error TEXT, vec BLOB);
+                       tag TEXT NOT NULL, error TEXT, vec BLOB, cam INTEGER NOT NULL DEFAULT 0, best INTEGER NOT NULL DEFAULT 0, pick INTEGER);
   CREATE INDEX photos_taken ON photos (lib, taken) WHERE w IS NOT NULL;
   CREATE INDEX photos_album ON photos (lib, album, taken) WHERE w IS NOT NULL;
+  CREATE INDEX photos_best ON photos (lib, taken) WHERE w IS NOT NULL AND best = 1;
+  CREATE INDEX photos_best_album ON photos (lib, album, taken) WHERE w IS NOT NULL AND best = 1;
+  CREATE TABLE guide (hash TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, vec BLOB NOT NULL);
+  CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
   CREATE INDEX photos_todo ON photos (lib) WHERE w IS NULL AND error IS NULL;
   CREATE INDEX photos_novec ON photos (lib) WHERE w IS NOT NULL AND vec IS NULL;
 `];
@@ -34,16 +38,27 @@ const CUT = 0.09;
 const SLICE = 1000; // rows of a search between two turns of the event loop
 const MONTHS = ['january jan', 'february feb', 'march mar', 'april apr', 'may', 'june jun', 'july jul', 'august aug', 'september sep sept', 'october oct', 'november nov', 'december dec'];
 const ID = /^[a-z0-9-]{1,32}$/;
+const LEVELS = ['all', 'best'];
 
 const tx = (db, f) => {
   db.exec('BEGIN');
   try { const r = f(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
 };
 const json = (l) => JSON.stringify(l);
-const IN = 'lib IN (SELECT value FROM json_each(?))';
 const holds = (a, b) => a === b || b.startsWith(a.endsWith(sep) ? a : a + sep);
 export const url = (p, size) => `/api/photos/${p.id}/${p.tag}/${size}`;
-const card = (p) => ({ id: p.id, lib: p.lib, album: p.album, name: p.name, taken: p.taken, w: p.w, h: p.h, thumb: url(p, 'thumb'), view: url(p, 'view') });
+const card = (p, owner) => ({
+  id: p.id, lib: p.lib, album: p.album, name: p.name, taken: p.taken, w: p.w, h: p.h, thumb: url(p, 'thumb'), view: url(p, 'view'),
+  ...(owner && { best: p.best === 1, pick: p.pick === null ? null : p.pick === 1 }),
+});
+// The one guard. `see` is {all: [lib ids seen whole], best: [lib ids of which only the best ones are seen]}, and this is
+// its WHERE. Every query of a viewer holds it, so what is hidden is not counted, ranked, found or made.
+const guard = ({ all, best }, args) => {
+  const parts = [];
+  if (all.length) { parts.push('lib IN (SELECT value FROM json_each(?))'); args.push(json(all)); }
+  if (best.length) { parts.push('(best = 1 AND lib IN (SELECT value FROM json_each(?)))'); args.push(json(best)); }
+  return parts.length ? `(${parts.join(' OR ')})` : '0';
+};
 
 export class Photos extends EventEmitter {
   #profiles; #pruned = 0;
@@ -68,17 +83,18 @@ export class Photos extends EventEmitter {
 
   // ---- the guard
 
-  // Which libraries this profile may see: all for an owner, the ones that the owner let it into for the rest, none for
-  // one the ship does not know. Asked again for each request, so that a change holds at once.
+  // Which libraries this profile may see, and how much: everything for an owner, what the owner let it into (all or only
+  // the best) for the rest, nothing for one the ship does not know. Asked again for each request, so that a change holds at once.
   access(who) {
     const ps = this.#profiles();
     this.#prune(ps);
     const me = Object.hasOwn(ps, who.pid) ? ps[who.pid] : null;
-    if (!me) return { ids: [], owner: false };
-    const ids = (me.owner ? this.db.prepare('SELECT id FROM libs').all() : this.db.prepare('SELECT lib AS id FROM allowed WHERE pid = ?').all(who.pid)).map((r) => r.id);
-    return { ids, owner: me.owner === true };
+    if (!me) return { all: [], best: [], owner: false };
+    if (me.owner) return { all: this.db.prepare('SELECT id FROM libs').all().map((r) => r.id), best: [], owner: true };
+    const rows = this.db.prepare('SELECT lib, level FROM allowed WHERE pid = ?').all(who.pid);
+    return { all: rows.filter((r) => r.level === 'all').map((r) => r.lib), best: rows.filter((r) => r.level === 'best').map((r) => r.lib), owner: false };
   }
-  may(who) { return this.access(who).ids; }
+  may(who) { const a = this.access(who); return [...a.all, ...a.best]; }
 
   // A profile that is gone must not leave its access to one that is made again with the same id
   forget(pid) { this.db.prepare('DELETE FROM allowed WHERE pid = ?').run(pid); }
@@ -89,37 +105,44 @@ export class Photos extends EventEmitter {
   }
   prune() { try { this.#pruned = 0; this.#prune(this.#profiles()); } catch { /* the ship is away: nothing is known */ } }
 
-  // the libraries to look in: the one asked for, if it may be seen, else all that may be. `saver` keeps those for the screensaver.
+  // what to look in: the library asked for, if it may be seen, else all that may be. `saver` keeps those for the
+  // screensaver, and a library that lets it show the best ones alone is then seen as best.
   #scope(who, lib, saver) {
-    let ids = this.may(who);
+    let { all, best, owner } = this.access(who);
     if (lib !== undefined) {
-      if (!ids.includes(lib)) throw missing();
-      ids = [lib];
+      if (!all.includes(lib) && !best.includes(lib)) throw missing();
+      [all, best] = [all.filter((i) => i === lib), best.filter((i) => i === lib)];
     }
-    if (saver) ids = ids.filter((i) => this.db.prepare('SELECT saver FROM libs WHERE id = ?').get(i)?.saver);
-    return ids;
+    if (saver) {
+      const s = Object.fromEntries(this.db.prepare('SELECT id, saver FROM libs').all().map((r) => [r.id, r.saver]));
+      best = [...best, ...all.filter((i) => s[i] === 'best')].filter((i) => s[i] !== 'off');
+      all = all.filter((i) => s[i] === 'all');
+    }
+    return { all, best, owner };
   }
 
   // ---- what viewers read
 
   libraries(who) {
-    const { ids, owner } = this.access(who);
+    const { all, best, owner } = this.access(who);
     const out = [];
-    for (const l of this.db.prepare('SELECT id, name FROM libs WHERE id IN (SELECT value FROM json_each(?))').all(json(ids))) {
-      const count = this.db.prepare('SELECT count(*) AS n FROM photos WHERE lib = ? AND w IS NOT NULL').get(l.id).n;
+    for (const l of this.db.prepare('SELECT id, name FROM libs WHERE id IN (SELECT value FROM json_each(?))').all(json([...all, ...best]))) {
+      const only = best.includes(l.id) ? ' AND best = 1' : '';
+      const count = this.db.prepare(`SELECT count(*) AS n FROM photos WHERE lib = ? AND w IS NOT NULL${only}`).get(l.id).n;
       if (!count && !owner) continue;
-      const c = this.db.prepare('SELECT id, tag FROM photos WHERE lib = ? AND w IS NOT NULL ORDER BY taken DESC, id LIMIT 1').get(l.id);
+      const c = this.db.prepare(`SELECT id, tag FROM photos WHERE lib = ? AND w IS NOT NULL${only} ORDER BY taken DESC, id LIMIT 1`).get(l.id);
       out.push({ id: l.id, name: l.name, count, cover: c ? url(c, 'thumb') : null });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   }
 
   albums(who, lib) {
-    const ids = this.#scope(who, lib);
-    const name = this.db.prepare('SELECT name FROM libs WHERE id = ?').get(ids[0]).name;
+    const see = this.#scope(who, lib);
+    const only = see.best.length ? ' AND best = 1' : '';
+    const name = this.db.prepare('SELECT name FROM libs WHERE id = ?').get(lib).name;
     return this.db.prepare(`SELECT album, count(*) AS count, min(taken) AS "from", max(taken) AS "to",
-        (SELECT id || ' ' || tag FROM photos p WHERE p.lib = ?1 AND p.album = g.album AND p.w IS NOT NULL ORDER BY p.taken DESC, p.id LIMIT 1) AS c
-      FROM photos g WHERE lib = ?1 AND w IS NOT NULL GROUP BY album ORDER BY max(taken) DESC, album`).all(ids[0])
+        (SELECT id || ' ' || tag FROM photos p WHERE p.lib = ?1 AND p.album = g.album AND p.w IS NOT NULL${only.replace('best', 'p.best')} ORDER BY p.taken DESC, p.id LIMIT 1) AS c
+      FROM photos g WHERE lib = ?1 AND w IS NOT NULL${only} GROUP BY album ORDER BY max(taken) DESC, album`).all(lib)
       .map((r) => {
         const [id, tag] = r.c.split(' ');
         return { album: r.album, name: r.album ? r.album.slice(r.album.lastIndexOf('/') + 1) : name, count: r.count, cover: url({ id, tag }, 'thumb'), from: r.from, to: r.to };
@@ -128,9 +151,11 @@ export class Photos extends EventEmitter {
 
   // q: {lib, album, year, q, sort, dir, saver, at, offset, limit}, all checked by the route
   async list(who, q) {
-    const ids = this.#scope(who, q.lib, q.saver);
-    let where = `${IN} AND w IS NOT NULL`;
-    const args = [json(ids)];
+    const see = this.#scope(who, q.lib, q.saver);
+    if (q.best === 0 && !see.owner) throw fail(403, 'forbidden', 'Only the owner sees the others.');
+    const args = [];
+    let where = `${guard(see, args)} AND w IS NOT NULL`;
+    if (q.best !== undefined) where += ` AND best = ${q.best}`;
     if (q.album !== undefined) { where += ' AND album = ?'; args.push(q.album); }
     const db = this.db;
     // the years that the library and the album have, before the year or a search narrows them
@@ -145,9 +170,9 @@ export class Photos extends EventEmitter {
     if (q.year !== undefined) { where += ' AND taken >= ? AND taken < ?'; args.push(Date.UTC(q.year, 0, 1), Date.UTC(q.year + 1, 0, 1)); }
     if (q.q) {
       const r = await this.#search(who, q, where, args);
-      return { ...r, items: r.items.map(card), years, months: [] };
+      return { ...r, items: r.items.map((p) => card(p, see.owner)), years, months: [] };
     }
-    const cols = 'id, lib, album, name, taken, w, h, tag';
+    const cols = 'id, lib, album, name, taken, w, h, tag, best, pick';
     const total = db.prepare(`SELECT count(*) AS n FROM photos WHERE ${where}`).get(...args).n;
     const asc = q.dir === 'asc';
     const rows = q.sort === 'random'
@@ -173,7 +198,7 @@ export class Photos extends EventEmitter {
       }
       if (!asc) months.reverse();
     }
-    return { total, items: rows.map(card), years, months, at, ai: false };
+    return { total, items: rows.map((p) => card(p, see.owner)), years, months, at, ai: false };
   }
 
   // The best first. The words of the search must be in the name, the album or the date (those come first), or the
@@ -186,7 +211,7 @@ export class Photos extends EventEmitter {
       qv = await Promise.race([this.vec.ask({ text: q.q.slice(0, 200) }), new Promise((r) => setTimeout(r, 10_000).unref())]).catch(() => null);
       if (qv) qv = new Int8Array(qv.buffer, qv.byteOffset, DIM);
     }
-    const sql = this.db.prepare(`SELECT rowid AS r, id, lib, album, name, taken, w, h, tag, vec FROM photos WHERE ${where} AND rowid > ? ORDER BY rowid LIMIT ${SLICE}`);
+    const sql = this.db.prepare(`SELECT rowid AS r, id, lib, album, name, taken, w, h, tag, best, pick, vec FROM photos WHERE ${where} AND rowid > ? ORDER BY rowid LIMIT ${SLICE}`);
     const hits = [];
     let at = 0, looked = false;
     for (;;) {
@@ -211,15 +236,16 @@ export class Photos extends EventEmitter {
       await new Promise(setImmediate);
     }
     // an allowed change during the slices holds: what may not be seen now is dropped
-    const now = new Set(this.#scope(who, q.lib, q.saver));
-    const best = hits.filter((h) => now.has(h.p.lib)).sort((a, b) => b.s - a.s || (a.p.id < b.p.id ? -1 : 1)).slice(0, 200).map((h) => h.p);
+    const now = this.#scope(who, q.lib, q.saver), all = new Set(now.all), only = new Set(now.best);
+    const best = hits.filter((h) => all.has(h.p.lib) || (only.has(h.p.lib) && h.p.best === 1)).sort((a, b) => b.s - a.s || (a.p.id < b.p.id ? -1 : 1)).slice(0, 200).map((h) => h.p);
     const i = q.at === undefined ? -1 : best.findIndex((p) => p.id === q.at);
     return { total: best.length, items: best.slice(q.offset, q.offset + q.limit), at: i < 0 ? null : i, ai: qv !== null && looked };
   }
 
   // The file of a picture that this profile may see, made now if it is not there. Access comes first, in the WHERE.
   async file(who, id, tag, size) {
-    const row = this.db.prepare(`SELECT id, lib, tag, path FROM photos WHERE id = ? AND tag = ? AND w IS NOT NULL AND ${IN}`).get(id, tag, json(this.may(who)));
+    const args = [id, tag];
+    const row = this.db.prepare(`SELECT id, lib, tag, path FROM photos WHERE id = ? AND tag = ? AND w IS NOT NULL AND ${guard(this.#scope(who), args)}`).get(...args);
     if (!row) throw missing();
     return this.work.image(row, size === 'thumb' ? 480 : 1920);
   }
@@ -229,10 +255,10 @@ export class Photos extends EventEmitter {
   #out(l) {
     const n = (w) => this.db.prepare(`SELECT count(*) AS n FROM photos WHERE lib = ? AND ${w}`).get(l.id).n;
     return {
-      id: l.id, name: l.name, saver: l.saver === 1,
+      id: l.id, name: l.name, saver: l.saver,
       paths: this.db.prepare('SELECT path FROM roots WHERE lib = ? ORDER BY path').all(l.id).map((r) => r.path),
-      profiles: this.db.prepare('SELECT pid FROM allowed WHERE lib = ? ORDER BY pid').all(l.id).map((r) => r.pid),
-      count: n('w IS NOT NULL'), failed: n('error IS NOT NULL'),
+      profiles: Object.fromEntries(this.db.prepare('SELECT pid, level FROM allowed WHERE lib = ? ORDER BY pid').all(l.id).map((r) => [r.pid, r.level])),
+      count: n('w IS NOT NULL'), best: n('w IS NOT NULL AND best = 1'), failed: n('error IS NOT NULL'),
     };
   }
 
@@ -273,15 +299,16 @@ export class Photos extends EventEmitter {
     const paths = 'paths' in b || !old ? await this.#roots(b.paths, id) : null;
     let pids = null;
     if ('profiles' in b) {
-      if (!Array.isArray(b.profiles) || b.profiles.length > 50 || b.profiles.some((p) => typeof p !== 'string' || !ID.test(p))) throw bad('profiles must be a list of profile ids.');
+      const v = b.profiles;
+      if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).length > 50 || Object.entries(v).some(([p, l]) => !ID.test(p) || !LEVELS.includes(l))) throw bad('profiles must map profile ids to all or best.');
       const ps = this.#profiles();
-      if (b.profiles.some((p) => !Object.hasOwn(ps, p))) throw bad('Pick profiles that exist.');
-      pids = [...new Set(b.profiles)];
+      if (Object.keys(v).some((p) => !Object.hasOwn(ps, p))) throw bad('Pick profiles that exist.');
+      pids = Object.entries(v);
     }
-    let saver = old ? old.saver : 1;
+    let saver = old ? old.saver : 'best';
     if ('saver' in b) {
-      if (typeof b.saver !== 'boolean') throw bad('saver must be true or false.');
-      saver = b.saver ? 1 : 0;
+      if (!['best', 'all', 'off'].includes(b.saver)) throw bad('saver must be best, all or off.');
+      saver = b.saver;
     }
     id ??= randomBytes(6).toString('hex');
     tx(this.db, () => {
@@ -293,7 +320,7 @@ export class Photos extends EventEmitter {
       }
       if (pids) {
         this.db.prepare('DELETE FROM allowed WHERE lib = ?').run(id);
-        for (const p of pids) this.db.prepare('INSERT INTO allowed (lib, pid) VALUES (?, ?)').run(id, p);
+        for (const [p, l] of pids) this.db.prepare('INSERT INTO allowed (lib, pid, level) VALUES (?, ?, ?)').run(id, p, l);
       }
     });
     if (paths) this.work.kick(id);
@@ -313,6 +340,17 @@ export class Photos extends EventEmitter {
     }
     this.db.prepare('DELETE FROM libs WHERE id = ?').run(id);
     return { ok: true };
+  }
+
+  // The owner's choice for one picture: true, false, or null for back to the guess. Answers the picture.
+  pick(lib, id, v) {
+    if (![true, false, null].includes(v)) throw bad('pick must be true, false or null.');
+    const row = this.db.prepare('SELECT * FROM photos WHERE id = ? AND lib = ? AND w IS NOT NULL').get(id, lib);
+    if (!row) throw missing();
+    const pick = v === null ? null : v ? 1 : 0, best = pick ?? this.work.guess(row);
+    this.db.prepare('UPDATE photos SET pick = ?, best = ? WHERE id = ?').run(pick, best, id);
+    this.emit('changed', { lib });
+    return card({ ...row, pick, best }, true);
   }
 
   scan(id) {

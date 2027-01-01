@@ -31,7 +31,7 @@ async function world(over = {}) {
   const profiles = over.profiles ?? { ...ps };
   const p = new Photos({ dir: data, profiles: () => profiles, work: { first: 0, poll: 50, ...over.work }, ai: over.ai });
   p.start(); live.push(p);
-  const A = (await p.save(null, { name: 'Family', paths: [a], profiles: ['kid'] })).id;
+  const A = (await p.save(null, { name: 'Family', paths: [a], profiles: { kid: 'all' } })).id;
   const B = (await p.save(null, { name: 'Private', paths: [b] })).id;
   await p.work.settled();
   return { p, data, a, b, A, B, profiles, stop: async () => { await p.stop(); p.close(); } };
@@ -105,18 +105,18 @@ test('what a profile may not see is not counted, listed, found or made', T, asyn
   assert.equal((await list(w.p, STRANGER)).total, 0);
   assert.equal((await list(w.p, { pid: '__proto__', owner: true })).total, 0);
   // a change of allowed holds at once
-  await w.p.save(w.A, { profiles: [] });
+  await w.p.save(w.A, { profiles: {} });
   assert.deepEqual(await w.p.libraries(KID), []);
   assert.equal((await list(w.p, KID)).total, 0);
   assert.match(await shape(() => w.p.file(KID, mine.id, mine.thumb.split('/')[4], 'thumb')), /^404/);
-  await w.p.save(w.B, { profiles: ['kid'] });
+  await w.p.save(w.B, { profiles: { kid: 'all' } });
   assert.equal((await list(w.p, KID)).total, 2, 'only B now');
   await w.stop();
 });
 
 test('a library with no pictures is hidden from viewers and shown to the owner', T, async () => {
   const w = await world();
-  const e = (await w.p.save(null, { name: 'Empty', paths: [tmp()], profiles: ['kid'] })).id;
+  const e = (await w.p.save(null, { name: 'Empty', paths: [tmp()], profiles: { kid: 'all' } })).id;
   assert.ok(!(await w.p.libraries(KID)).some((l) => l.id === e));
   assert.ok((await w.p.libraries(OWNER)).some((l) => l.id === e));
   await w.stop();
@@ -129,20 +129,20 @@ test('a profile that is removed and made again does not get its access back', T,
   assert.deepEqual(w.p.may(KID), []);
   w.profiles.kid = { owner: false };
   assert.deepEqual(w.p.may(KID), [], 'made again with the same id');
-  assert.deepEqual((await w.p.status()).libs.find((l) => l.id === w.A).profiles, []);
+  assert.deepEqual((await w.p.status()).libs.find((l) => l.id === w.A).profiles, {});
   // and forget() on its own, for the admin route
-  await w.p.save(w.A, { profiles: ['kid'] });
+  await w.p.save(w.A, { profiles: { kid: 'all' } });
   w.p.forget('kid');
   assert.deepEqual(w.p.may(KID), []);
   // the ship that does not answer is not a reason to forget anyone
-  await w.p.save(w.A, { profiles: ['kid'] });
+  await w.p.save(w.A, { profiles: { kid: 'all' } });
   const away = { ...w.p }; void away;
   await w.stop();
 });
 
 test('profiles that the ship does not know are refused', T, async () => {
   const w = await world();
-  await assert.rejects(w.p.save(w.A, { profiles: ['ghost'] }), { status: 400 });
+  await assert.rejects(w.p.save(w.A, { profiles: { ghost: 'all' } }), { status: 400 });
   await w.stop();
 });
 

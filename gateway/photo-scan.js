@@ -6,6 +6,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readdir, realpath, rename, rm, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, extname, join, sep } from 'node:path';
 import { exec } from './media/probe.js';
+import { B, G, HASH, guess } from './photo-good.js';
 
 const KINDS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.tif', '.tiff', '.heic', '.heif', '.avif']);
 const RAW = new Set(['.dng', '.cr2', '.cr3', '.nef', '.arw', '.orf', '.rw2', '.raf']);
@@ -69,7 +70,7 @@ export async function render(dir, file, tag, size, { ms = 120_000, signal, nice 
 export class Work {
   #db; #dir; #vec; #busy; #log; #emit; #o; #ac = new AbortController(); #run = null; #wake = null; #timer = null;
   #want = new Set(); #later = new Set(); #dirty = new Set(); #told = 0; #flushed = 0; #vips = { at: 0, ok: false };
-  #resting = false; #waiters = []; #walking = false; #viewers = 0; #waiting = []; #making = new Map(); #trimmed = 0;
+  #guide = null; #resting = false; #waiters = []; #walking = false; #viewers = 0; #waiting = []; #making = new Map(); #trimmed = 0;
   scan = { running: false, lib: null, phase: 'files', seen: 0, total: 0, errors: [] };
 
   // busy() is true while anything plays or a media scan runs. emit(name, data) tells of 'scan' and 'changed' (a lib id).
@@ -132,7 +133,7 @@ export class Work {
         const row = (await this.hasVips()) && this.#next('w IS NULL AND error IS NULL');
         if (row) { this.#note('files', row.lib); await this.#one(row); continue; }
         const ai = this.#vec.state() !== 'off' && this.#next('w IS NOT NULL AND vec IS NULL');
-        if (ai && this.#vec.state() === 'on') { this.#note('ai', ai.lib); await this.#embed(ai); continue; }
+        if (ai && this.#vec.state() === 'on') { this.#note('ai', ai.lib); if (await this.#learn()) await this.#embed(ai); else await this.#sleep(this.#o.poll); continue; }
         if (this.#want.size) continue; // asked for while the above was awaited
         this.#idle();
         this.#resting = true;
@@ -150,7 +151,7 @@ export class Work {
 
   #next(where) {
     const skip = JSON.stringify([...this.#later]);
-    return this.#db.prepare(`SELECT id, lib, path, album, name, tag, size, mtime FROM photos WHERE ${where} AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`).get(skip);
+    return this.#db.prepare(`SELECT id, lib, path, album, name, tag, size, mtime, w, h, cam FROM photos WHERE ${where} AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`).get(skip);
   }
 
   // ---- progress
@@ -319,7 +320,11 @@ export class Work {
       const turn = w !== h && (tw >= th) !== (w >= h);
       const exif = await exec('vipsheader', ['-f', 'exif-ifd2-DateTimeOriginal', row.path], { timeout: 30_000, env: raw ? ENV : SAFE, signal: sig }).then(exifDate, () => null);
       const taken = exif ?? nameDate(row.name) ?? Math.min(Math.max(row.mtime, 0), Date.UTC(2100, 0, 1));
-      const n = db.prepare('UPDATE photos SET w = ?, h = ?, taken = ?, error = NULL WHERE id = ? AND tag = ?').run(turn ? h : w, turn ? w : h, taken, row.id, row.tag);
+      // a camera leaves an exposure time in the EXIF. Only the guess without the AI looks at it.
+      const ai = this.#vec.present();
+      const cam = ai ? 0 : await exec('vipsheader', ['-f', 'exif-ifd2-ExposureTime', row.path], { timeout: 30_000, env: raw ? ENV : SAFE, signal: sig }).then(() => 1, () => 0);
+      const p = { ...row, w: turn ? h : w, h: turn ? w : h, cam, vec: null };
+      const n = db.prepare('UPDATE photos SET w = ?, h = ?, taken = ?, cam = ?, best = COALESCE(pick, ?), error = NULL WHERE id = ? AND tag = ?').run(p.w, p.h, taken, cam, guess(p, null, ai), row.id, row.tag);
       if (!n.changes) await this.#forget([row.tag]); // removed or changed while it was made
       this.scan.seen++;
       this.#dirty.add(row.lib);
@@ -338,7 +343,9 @@ export class Work {
     try {
       const file = copy(this.#dir, row.tag, 480);
       if (!(await stat(file).catch(() => null))) await render(this.#dir, row.path, row.tag, 480, { signal: this.#ac.signal, nice: true, raw: RAW.has(extname(row.path).toLowerCase()) });
-      db.prepare('UPDATE photos SET vec = ? WHERE id = ? AND tag = ?').run(await this.#vec.ask({ image: file }), row.id, row.tag);
+      const vec = await this.#vec.ask({ image: file });
+      db.prepare('UPDATE photos SET vec = ?, best = COALESCE(pick, ?) WHERE id = ? AND tag = ?').run(vec, guess({ ...row, vec }, this.#guide, true), row.id, row.tag);
+      this.#dirty.add(row.lib);
       this.scan.seen++;
     } catch (e) {
       if (this.#ac.signal.aborted) return;
@@ -348,6 +355,54 @@ export class Work {
       else { this.#later.add(row.id); await this.#sleep(this.#o.poll); }
     }
     this.#tell();
+  }
+
+  // ---- good pictures
+
+  // The vectors of the descriptions of good and bad pictures, kept in the database under the hash of the lists.
+  // Null while the AI has not made them.
+  guide() {
+    if (this.#guide) return this.#guide;
+    const rows = this.#db.prepare('SELECT kind, vec FROM guide WHERE hash = ? ORDER BY kind, n').all(HASH);
+    if (rows.length !== G.length + B.length) return null;
+    const of = (k) => rows.filter((r) => r.kind === k).map((r) => new Int8Array(r.vec.buffer, r.vec.byteOffset, r.vec.length));
+    return (this.#guide = { g: of('g'), b: of('b') });
+  }
+  // the guess of a row, as it is now, for the owner's "back to the guess"
+  guess(row) { return guess(row, this.guide(), this.#vec.present()); }
+
+  // Makes the guide when it is not there, and works every guess out again when the lists are not those of the last
+  // guesses. The stored vectors are used, not the pictures. False when the AI did not answer.
+  async #learn() {
+    const db = this.#db;
+    if (!this.guide()) {
+      try {
+        const rows = [];
+        for (const [kind, l] of [['g', G], ['b', B]]) for (const [n, t] of l.entries()) rows.push([kind, n, await this.#vec.ask({ text: t })]);
+        db.exec('BEGIN');
+        db.prepare('DELETE FROM guide').run();
+        for (const [kind, n, v] of rows) db.prepare('INSERT INTO guide (hash, kind, n, vec) VALUES (?, ?, ?, ?)').run(HASH, kind, n, v);
+        db.exec('COMMIT');
+      } catch (e) {
+        try { db.exec('ROLLBACK'); } catch { /* no transaction */ }
+        if (!this.#ac.signal.aborted) this.#log('the guide of good photos could not be made', e);
+        return false;
+      }
+    }
+    if (db.prepare("SELECT 1 FROM meta WHERE key = 'best' AND value = ?").get(HASH)) return true;
+    const sel = db.prepare('SELECT rowid AS r, id, album, name, path, w, h, cam, vec FROM photos WHERE w IS NOT NULL AND rowid > ? ORDER BY rowid LIMIT 500');
+    const set = db.prepare('UPDATE photos SET best = COALESCE(pick, ?) WHERE id = ?');
+    for (let at = 0;;) {
+      const rows = sel.all(at);
+      if (!rows.length) break;
+      at = rows.at(-1).r;
+      for (const p of rows) set.run(guess(p, this.#guide, true), p.id);
+      await new Promise(setImmediate);
+      if (this.#ac.signal.aborted) return false;
+    }
+    db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('best', ?)").run(HASH);
+    for (const l of db.prepare('SELECT id FROM libs').all()) this.#dirty.add(l.id);
+    return true;
   }
 
   // ---- pictures for viewers
