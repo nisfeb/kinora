@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -273,6 +273,33 @@ test('a folder that holds the data folder or lies in it is refused, and the walk
   p.scan('old'); await p.work.settled();
   const paths = p.db.prepare("SELECT path FROM photos WHERE lib = 'old'").all().map((r) => r.path);
   assert.deepEqual(paths, [join(top, 'mine.png')], 'its own thumbnails are not pictures');
+  await p.stop(); p.close();
+});
+
+test('a link swapped after the scan shows nothing from outside, and a file that is gone is a 404', T, async () => {
+  const data = tmp(), root = tmp(), out = tmp();
+  png(root, 'real.png'); png(out, 'secret.png');
+  symlinkSync(join(root, 'real.png'), join(root, 'link.png'));
+  const p = new Photos({ dir: data, profiles: () => ps, work: { first: 0, poll: 50 } });
+  p.start(); live.push(p);
+  const id = (await p.save(null, { name: 'Links', paths: [root] })).id;
+  await p.work.settled();
+  const by = Object.fromEntries((await list(p, OWNER, { lib: id })).items.map((i) => [i.name, i]));
+  const tag = (i) => i.thumb.split('/')[4];
+  rmSync(join(root, 'link.png'));
+  symlinkSync(join(out, 'secret.png'), join(root, 'link.png'));
+  assert.match(await shape(() => p.file(OWNER, by.link.id, tag(by.link), 'view')), /^404 missing/, 'a big copy is not made from outside');
+  assert.ok(!existsSync(join(data, 'photos', tag(by.link).slice(0, 2), `${tag(by.link)}-1920.jpg`)));
+  rmSync(join(root, 'real.png'));
+  assert.match(await shape(() => p.file(OWNER, by.real.id, tag(by.real), 'view')), /^404 missing/, 'an original that is gone is a 404, not a 500');
+  // a row that waits to be made, whose link leads out
+  symlinkSync(join(out, 'secret.png'), join(root, 'late.png'));
+  p.db.prepare("INSERT INTO photos (id, lib, path, album, name, size, mtime, tag) VALUES ('aaaaaaaaaaaaaaaa', ?, ?, '', 'late', 1, 1, 'bbbbbbbbbbbb')").run(id, join(root, 'late.png'));
+  p.work.kick('none'); await p.work.settled();
+  const late = p.db.prepare("SELECT w, error FROM photos WHERE id = 'aaaaaaaaaaaaaaaa'").get();
+  assert.equal(late.w, null);
+  assert.match(late.error, /not in a folder/);
+  assert.ok(!existsSync(join(data, 'photos', 'bb')), 'no copy');
   await p.stop(); p.close();
 });
 

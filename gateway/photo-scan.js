@@ -306,25 +306,35 @@ export class Work {
 
   // ---- making pictures
 
+  // The real path of a picture, asked just before it is read: a link may have been swapped after the scan. It must lie
+  // under a folder of the library, or the picture is not here. What is read is this path, and not the link.
+  async #real(row) {
+    const r = await realpath(row.path).catch(() => null);
+    if (r === null) throw Object.assign(new Error('the file is gone'), { status: 404, error: 'missing' });
+    if (!this.#db.prepare('SELECT path FROM roots WHERE lib = ?').all(row.lib).some((d) => under(r, d.path))) throw Object.assign(new Error('the file is not in a folder of the library'), { status: 404, error: 'missing' });
+    return r;
+  }
+
   async #one(row) {
     const db = this.#db, sig = this.#ac.signal;
     const fail = (msg) => db.prepare('UPDATE photos SET error = ? WHERE id = ? AND tag = ?').run(msg, row.id, row.tag);
     try {
+      const file = await this.#real(row);
       const ext = extname(row.path).toLowerCase(), raw = RAW.has(ext);
-      if (row.path.endsWith(']')) return fail('the name ends in a bracket, which libvips would read as options'); // cannot be with a listed extension
+      if (file.endsWith(']')) return fail('the name ends in a bracket, which libvips would read as options'); // cannot be with a listed extension
       if (row.size > this.#o.bytes) return fail('the file is too large');
-      if (raw && !(await isRaw(row.path))) return fail('not a camera file');
-      const [w, h] = await dims(row.path, { raw, signal: sig });
+      if (raw && !(await isRaw(file))) return fail('not a camera file');
+      const [w, h] = await dims(file, { raw, signal: sig });
       if (!(w > 0 && h > 0) || w * h > this.#o.pixels) return fail('the picture is too large');
-      await render(this.#dir, row.path, row.tag, 480, { signal: sig, nice: true, raw, ms: this.#o.ms });
+      await render(this.#dir, file, row.tag, 480, { signal: sig, nice: true, raw, ms: this.#o.ms });
       const [tw, th] = await dims(copy(this.#dir, row.tag, 480), { signal: sig });
       // the copy is upright, and the stored size may not be (a JPEG with an orientation): the long side is where the copy's is
       const turn = w !== h && (tw >= th) !== (w >= h);
-      const exif = await exec('vipsheader', ['-f', 'exif-ifd2-DateTimeOriginal', row.path], { timeout: 30_000, env: raw ? ENV : SAFE, signal: sig }).then(exifDate, () => null);
+      const exif = await exec('vipsheader', ['-f', 'exif-ifd2-DateTimeOriginal', file], { timeout: 30_000, env: raw ? ENV : SAFE, signal: sig }).then(exifDate, () => null);
       const taken = exif ?? nameDate(row.name) ?? Math.min(Math.max(row.mtime, 0), Date.UTC(2100, 0, 1));
       // a camera leaves an exposure time in the EXIF. Only the guess without the AI looks at it.
       const ai = this.#vec.present();
-      const cam = ai ? 0 : await exec('vipsheader', ['-f', 'exif-ifd2-ExposureTime', row.path], { timeout: 30_000, env: raw ? ENV : SAFE, signal: sig }).then(() => 1, () => 0);
+      const cam = ai ? 0 : await exec('vipsheader', ['-f', 'exif-ifd2-ExposureTime', file], { timeout: 30_000, env: raw ? ENV : SAFE, signal: sig }).then(() => 1, () => 0);
       const p = { ...row, w: turn ? h : w, h: turn ? w : h, cam, vec: null };
       const n = db.prepare('UPDATE photos SET w = ?, h = ?, taken = ?, cam = ?, best = COALESCE(pick, ?), error = NULL WHERE id = ? AND tag = ?').run(p.w, p.h, taken, cam, guess(p, null, ai), row.id, row.tag);
       if (!n.changes) await this.#forget([row.tag]); // removed or changed while it was made
@@ -344,7 +354,7 @@ export class Work {
     const db = this.#db;
     try {
       const file = copy(this.#dir, row.tag, 480);
-      if (!(await stat(file).catch(() => null))) await render(this.#dir, row.path, row.tag, 480, { signal: this.#ac.signal, nice: true, raw: RAW.has(extname(row.path).toLowerCase()) });
+      if (!(await stat(file).catch(() => null))) await render(this.#dir, await this.#real(row), row.tag, 480, { signal: this.#ac.signal, nice: true, raw: RAW.has(extname(row.path).toLowerCase()) });
       const vec = await this.#vec.ask({ image: file });
       db.prepare('UPDATE photos SET vec = ?, best = COALESCE(pick, ?) WHERE id = ? AND tag = ?').run(vec, guess({ ...row, vec }, this.#guide, true), row.id, row.tag);
       this.#dirty.add(row.lib);
@@ -422,9 +432,10 @@ export class Work {
     const key = `${row.tag}-${size}`;
     if (!this.#making.has(key)) {
       this.#making.set(key, (async () => {
+        const real = await this.#real(row); // a 404 before any process is started
         await this.#slot();
         try {
-          await render(this.#dir, row.path, row.tag, size, { ms: 60_000, raw: RAW.has(extname(row.path).toLowerCase()) && (await isRaw(row.path)) });
+          await render(this.#dir, real, row.tag, size, { ms: 60_000, raw: RAW.has(extname(row.path).toLowerCase()) && (await isRaw(real)) });
         } finally { this.#leave(); }
         if (size > 480) this.#trim();
       })().finally(() => this.#making.delete(key)));
