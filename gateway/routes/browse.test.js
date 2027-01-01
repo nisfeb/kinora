@@ -876,3 +876,32 @@ test('a search says a name as a visible title spells it, and builds who is in wh
   assert.deepEqual(r.people.map((p) => p.name), ['Zed Secret']);
   assert.ok((await core(ctx).ix()).pp);
 });
+
+test('a random draw never names a title that the profile may not see, and keeps the other sorts in order', async () => {
+  const mins = (m) => m * 60000;
+  const items = [
+    item('m0000001', { title: 'Short One', genres: ['Comedy'], duration: mins(80) }),
+    item('m0000002', { title: 'Secret Short', genres: ['Comedy'], duration: mins(70) }),
+    item('m0000003', { title: 'Long One', genres: ['Comedy'], duration: mins(150) }),
+    item('m0000004', { title: 'Middle One', genres: ['Drama'], duration: mins(100) }),
+  ];
+  const all = new Set(items.map((i) => F + i.id));
+  const kid = new Set([...all].filter((r) => !r.endsWith('m0000002')));
+  const { routes } = setup({ items, visible: { owner: all, kid } });
+  const draw = async (who, u) => (await call(routes, 'GET', '/api/items?sort=random&limit=4&' + u, { who })).body;
+  for (let i = 0; i < 30; i++) {
+    const b = await draw(KID, 'maxDuration=120&genre=Comedy');
+    assert.deepEqual(b.items.map((c) => c.id), ['m0000001']);
+    assert.ok(!(await draw(KID, '')).items.some((c) => c.id === 'm0000002'));
+  }
+  assert.deepEqual((await draw(OWNER, 'maxDuration=90')).items.map((c) => c.id).sort(), ['m0000001', 'm0000002']);
+  assert.equal((await draw(KID, 'maxDuration=10')).total, 0);
+  assert.equal((await call(routes, 'GET', '/api/items?sort=random&maxDuration=x', { who: KID })).status, 400);
+  // the order is really random: four titles in more than one order
+  const orders = new Set();
+  for (let i = 0; i < 40; i++) orders.add((await draw(OWNER, '')).items.map((c) => c.id).join());
+  assert.ok(orders.size > 1);
+  // the other sorts still page
+  const page = async (o) => (await call(routes, 'GET', '/api/items?sort=title&limit=2&offset=' + o, { who: OWNER })).body.items.map((c) => c.id);
+  assert.deepEqual([...await page(0), ...await page(2)].sort(), ['m0000001', 'm0000002', 'm0000003', 'm0000004']);
+});
