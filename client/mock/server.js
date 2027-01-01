@@ -233,7 +233,8 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
   // A profile that a test makes is held to its limits and groups. The three at the start only have the age rule.
   const age = p => access.visible(p)
 
-  const card = c => {
+  const card = c0 => {
+    const c = adminState.retitled.has(c0.id) ? { ...c0, ...adminState.retitled.get(c0.id) } : c0 // a new match changes this mock only, not the catalog that tests share
     const w = watch.get(c.ref) || null
     const out = {
       ref: c.ref, ship: c.ship, from: c.from, id: c.id, kind: c.kind, title: c.title, year: c.year, rating: c.rating, index: c.index,
@@ -248,7 +249,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
     return out
   }
   const adminState = {
-    pics: new Map(), mine: new Map(), ship: '~fed', items, profiles, pins, devices, pairs, sessions, meta, emit, card,
+    pics: new Map(), mine: new Map(), retitled: new Map(), ship: '~fed', items, profiles, pins, devices, pairs, sessions, meta, emit, card,
     get tmdbKey() { return config.tmdbKey }, get subsKey() { return config.subsKey }, get agent() { return config.agent }, get ffmpeg() { return config.ffmpeg }, get wire() { return config.wire }, get artProblems() { return config.artProblems },
   }
   adminState.legacy = pid => (pid === 'kid' ? childSafe : () => true)
@@ -348,6 +349,11 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
         if (!dev.owner || !profiles.find(x => x.id === pid)?.owner) return fail(res, 403, 'forbidden', 'Only the owner can do that.')
         const pv = /^\/api\/admin\/items\/([^/]+)\/art\/\w+\/choices\/preview$/.exec(p)
         if (pv && method === 'GET') return send(res, 200, svgArt('poster', pv[1] + q.get('path')), 'image/svg+xml')
+        const mp = /^\/api\/admin\/items\/([^/]+)\/match\/poster$/.exec(p)
+        if (mp && method === 'GET') { // only a poster that the last answer of the match search gave
+          if (!/^\/[A-Za-z0-9_-]{1,80}\.jpg$/.test(q.get('path') ?? '') || !(adminState.shownPosters ??= new Set()).has(mp[1] + q.get('path'))) return fail(res, 400, 'bad-request', 'That is not one of the pictures.')
+          return send(res, 200, svgArt('poster', mp[1] + q.get('path')), 'image/svg+xml', { 'Cache-Control': 'private, max-age=3600' })
+        }
         try { return send(res, 200, admin(method, p.slice('/api/admin'.length), q, method === 'GET' || method === 'DELETE' ? undefined : body, dev)) }
         catch (e) { if (!e.status) throw e; return fail(res, e.status, e.error, e.message) }
       }
@@ -513,6 +519,19 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
         const pic = adminState.pics.get(p.split('/').pop())
         if (pic) return send(res, 200, pic.bytes, pic.type, { 'Cache-Control': 'private, max-age=31536000, immutable' })
         return send(res, 200, svgArt(am[2] === 'poster' ? (isM(c) ? 'square' : 'poster') : 'backdrop', am[1]), 'image/svg+xml', { 'Cache-Control': 'private, max-age=3600' })
+      }
+      if (p === '/api/report' && method === 'POST') {
+        // as gateway/routes/health.js: a title of this ship that the profile may see, one report each, a limit each on the device and the list
+        const rp = (adminState.reports ??= new Map()), hits = (adminState.reportHits ??= new Map())
+        const t = Date.now(), recent = (hits.get(dev.id) ?? []).filter(x => t - x < 60000)
+        if (recent.length >= 6) return fail(res, 429, 'slow', 'Too many reports in a minute. Try again soon.')
+        hits.set(dev.id, [...recent, t])
+        const c = typeof body?.ref === 'string' && byRef(body.ref)
+        if (!c || c.from || (c.kind !== 'movie' && c.kind !== 'show') || !ok(c)) return fail(res, 404, 'missing', 'That item is not here.')
+        if (rp.has(c.id)) return send(res, 200, { ok: true })
+        if (rp.size >= 200) return fail(res, 409, 'full', 'Many reports are waiting already. The owner will look at them.')
+        rp.set(c.id, { who: profiles.find(x => x.id === pid)?.name ?? '', at: t })
+        return send(res, 200, { ok: true })
       }
       if (p === '/api/watched' && method === 'POST') {
         if (!Array.isArray(body.refs) || !body.refs.length || body.refs.length > 200 || typeof body.done !== 'boolean') return fail(res, 400, 'bad-request', 'Send refs and done.')

@@ -36,6 +36,8 @@ const steps = [`
 `, `
   CREATE TABLE intros (file INTEGER PRIMARY KEY, size INTEGER, mtime INTEGER, state TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0,
                        at INTEGER, fp BLOB, sig TEXT, start INTEGER, end INTEGER);
+`, `
+  CREATE TABLE reports (iid TEXT PRIMARY KEY, who TEXT, at INTEGER);
 `];
 
 export function openDb(dir) {

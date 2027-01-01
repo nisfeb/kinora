@@ -430,7 +430,7 @@ test('the best trailer is kept, only as a plain YouTube key, and a row of the ol
   assert.equal(s.tmdb.title('movie', 'Alpha', 2001).id, 21, 'the old row still answers');
   s.status = () => null;
   await s.scan();
-  assert.equal(JSON.parse(s.db.prepare('SELECT data FROM tmdb WHERE key = ?').get(key).data).v, 3);
+  assert.equal(JSON.parse(s.db.prepare('SELECT data FROM tmdb WHERE key = ?').get(key).data).v, 4);
 });
 
 test('the key is not in the database, and no request carries more than the title, the year and ids', async (t) => {

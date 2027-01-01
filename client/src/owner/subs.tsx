@@ -51,7 +51,7 @@ export function SubsPanel({ d, version, onClose, onChange }: { d: { ref: string;
       <div class="stack">
         <h2>Subtitles for {d.title}</h2>
         {got && got.key && got.on && (
-          <form class="row-btns" style={{ justifyContent: "flex-start", alignItems: "flex-end" }} onSubmit={e => { e.preventDefault(); if (/^[a-z]{2,3}(-[a-z]{2})?$/i.test(q.trim())) look(q.trim()); else setErr('A language is a code such as en, fr or pt-BR.') }}>
+          <form class="row-btns" style={{ justifyContent: "flex-start", alignItems: "flex-end" }} onSubmit={e => { e.preventDefault(); const l = e.currentTarget.querySelector('input')!.value.trim() /* q can be a keystroke behind */; if (/^[a-z]{2,3}(-[a-z]{2})?$/i.test(l)) look(l); else setErr('A language is a code such as en, fr or pt-BR.') }}>
             <Field label="Language"><input data-fk="lang" value={q} maxLength={6} autocapitalize="off" spellcheck={false} onInput={e => setQ(e.currentTarget.value)} /></Field>
             <button class="btn">Search</button>
           </form>

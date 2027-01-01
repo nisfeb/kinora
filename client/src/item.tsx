@@ -6,6 +6,7 @@ import { PlayButtons, TrackList } from './musicui'
 import { AddToFolder } from './folders'
 import { AddToPlaylist, refsOf } from './playlists'
 import { go, href } from './route'
+import { WrongMatch } from './wrong'
 import { WatchTogether } from './together'
 import { Trailer } from './trailer'
 import { Art, CardView, hue, Icon, SkStrip, Strip, toast, Menu } from './ui'
@@ -134,6 +135,7 @@ export function ItemPage({ ref0, owner }: { ref0: string; owner?: boolean }) {
             {(!music || isTrack(d)) && <button class="btn" aria-pressed={done} onClick={() => toggle('done')}><Icon n="check" />{done ? 'Watched' : 'Mark watched'}</button>}
             <AddToPlaylist d={d} />
             <AddToFolder owner={!!owner} refs={d.kind === 'movie' || d.kind === 'show' || d.kind === 'artist' || d.kind === 'album' ? [d.ref] : []} />
+            {(d.kind === 'movie' || d.kind === 'show') && !d.from && !SHIP && <WrongMatch d={d} owner={!!owner} />}
             {owner && !d.from && !SHIP && (
               <Menu plain icon="gear" text="Edit" label="Edit" value={null} options={[
                 { value: 'edit', label: 'Edit details' },

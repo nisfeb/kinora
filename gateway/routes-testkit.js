@@ -13,7 +13,8 @@ CREATE TABLE art (iid TEXT, kind TEXT, tag TEXT, path TEXT, PRIMARY KEY (iid, ki
 CREATE TABLE pins (pid TEXT PRIMARY KEY, hash TEXT, tries INTEGER, until INTEGER);
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE tmdb (key TEXT PRIMARY KEY, at INTEGER, data TEXT);
-CREATE TABLE titles (iid TEXT PRIMARY KEY, tmdb INTEGER, picked INTEGER NOT NULL DEFAULT 0);`;
+CREATE TABLE titles (iid TEXT PRIMARY KEY, tmdb INTEGER, picked INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE reports (iid TEXT PRIMARY KEY, who TEXT, at INTEGER);`;
 
 export function item(id, over = {}) {
   return {
