@@ -76,3 +76,11 @@ export async function toTool(page: any, name: string) {
   }
   throw new Error('the menu has no ' + name)
 }
+
+// The same, with photo libraries and their invented photos (docs/PHOTOS.md). `big` is one library of 50,000.
+export const photosTest = test.extend({
+  mock: async ({}, use) => { const s = await start({ photos: true }); await use(s); await s.close() },
+})
+export const bigTest = test.extend({
+  mock: async ({}, use) => { const s = await start({ photos: { count: 50000 } }); await use(s); await s.close() },
+})

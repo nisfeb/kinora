@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Card, isTrack, SHIP, useApi } from './api'
 import { focusEl, isTv, useRestore } from './focus'
-import { go } from './route'
+import type { Photo } from './photolist'
+import { go, href } from './route'
+import { named } from './photoname'
 import { TrackList } from './musicui'
 import { canPick, SelectBar, SelectButton, useSelection } from './select'
 import { CardView, Icon } from './ui'
@@ -21,7 +23,10 @@ export function Search({ q, owner }: { q: URLSearchParams; owner: boolean }) {
   const box = useRef<HTMLInputElement>(null)
   useEffect(() => { if (box.current && (isTv() || matchMedia('(hover: hover)').matches)) focusEl(box.current) }, [])
   const { data, error, reload } = useApi<Found>(live ? '/api/search?q=' + encodeURIComponent(live) : null)
-  useRestore(!!data)
+  // A ship with no gateway has no photos. The row shows the best twenty, and the rest is at its own page.
+  const pics = useApi<{ items: Photo[] }>(!SHIP && live ? '/api/photos?limit=20&q=' + encodeURIComponent(live) : null)
+  const snaps = pics.data?.items ?? []
+  useRestore(!!data && (SHIP || !live || !!pics.data || !!pics.error))
   const cards = data?.items.filter(c => !isTrack(c)) ?? []
   // The titles of the people that match can be picked too. A title can be in both.
   const every = [...data?.items ?? [], ...data?.people.flatMap(p => p.items) ?? []]
@@ -29,7 +34,7 @@ export function Search({ q, owner }: { q: URLSearchParams; owner: boolean }) {
   const sel = useSelection({ owner, items: pickable, total: data && pickable.length, filter: live })
   // in select mode everything on the page can be picked, and nothing leaves it
   const shown = (l: Card[]) => sel.on ? l.filter(canPick) : l
-  const none = data && !data.items.length && !data.people.length
+  const none = data && !data.items.length && !data.people.length && !snaps.length && (SHIP || !live || !!pics.data || !!pics.error)
   return (
     <section class="page">
       <h1 class="vh">Search</h1>
@@ -47,6 +52,9 @@ export function Search({ q, owner }: { q: URLSearchParams; owner: boolean }) {
         <section class="row" key={p.name}><h2>{sel.on ? p.name : <a href={'#/p/' + encodeURIComponent(p.name)}>{p.name}</a>}</h2>
           <div class="strip">{shown(p.items).map(c => <CardView key={c.ref} c={c} pick={sel.pick} on={sel.has(c)} />)}</div></section>
       ))}
+      {snaps.length > 0 && <section class="row"><h2><a href={href('photos') + '?q=' + encodeURIComponent(live)}>Photos</a></h2>
+        <div class="pstrip">{snaps.map(p => <a key={p.id} class="pthumb" data-fk={'ph' + p.id} href={href('photos') + '?q=' + encodeURIComponent(live) + '&at=' + p.id} aria-label={named(p)}><img src={p.thumb} alt="" loading="lazy" decoding="async" draggable={false} /></a>)}
+          <a class="btn" href={href('photos') + '?q=' + encodeURIComponent(live)}>See all</a></div></section>}
       {!live && <p class="lede">{SHIP ? 'Type a title.' : 'Type a title, a person, a song or a genre.'}</p>}
     </section>
   )

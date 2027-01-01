@@ -1,18 +1,14 @@
 import { useEffect, useState } from 'preact/hooks'
 import { api, onEvent } from './api'
-
-export type Photo = { id: string; lib: string; album: string; name: string; taken: number; w: number; h: number; thumb: string; view: string; best?: boolean; pick?: boolean | null }
+import type { Photo } from './photoname'
+export type { Photo }
 export type PhotoLib = { id: string; name: string; count: number; cover: string | null }
 export const PAGE = 100
 const enc = encodeURIComponent
 // The query of a list, from the library in the address and its filters. Random draws leave the search words out.
 export const baseOf = (id: string, q: URLSearchParams, words = true) =>
   [id && 'lib=' + enc(id), q.get('album') !== null && 'album=' + enc(q.get('album')!), q.get('year') && 'year=' + enc(q.get('year')!), (q.get('best') === '1' || q.get('best') === '0') && 'best=' + q.get('best'), words && q.get('q') && 'q=' + enc(q.get('q')!)].filter(Boolean).join('&')
-// Dates are UTC, as `taken` is, so a picture has the same day on every screen.
-const DAY: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }
-export const day = (ms: number) => new Date(ms).toLocaleDateString('en-GB', DAY)
-export const monthName = (m: string) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-export const named = (p: Photo) => `Photo, ${day(p.taken)}, ${p.name}`
+export { day, monthName, named } from './photoname'
 type Answer = { total: number; items: Photo[]; years: number[]; months: [string, number][]; at: number | null }
 
 // One filtered list of a library, read a page at a time as it comes near. The gateway tells the months at once, so every row has its place before its photos are there.

@@ -8,15 +8,12 @@
 @media (hover: hover) { html:not([data-tv]) .pcell:hover img { opacity: .85; } }
 .photos .psearch { margin: 0; padding: .1rem .8rem; max-width: 15rem; min-height: 2.75rem; }
 .photos .psearch input { font-size: 1rem; }
-html[data-tv] .photos .psearch { min-height: 2.4rem; max-width: 11rem; }
+html[data-tv] .photos .psearch { min-height: 2.4rem; max-width: 14rem; }
 .palbums { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 1rem; }
 .palbum { display: block; content-visibility: auto; contain-intrinsic-size: auto 12rem; border-radius: var(--r); }
 .palbum img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--r); background: var(--surface); }
 .palbum b { display: block; margin-top: .3rem; }
 .palbum small { color: var(--muted); }
-.pstrip { display: flex; gap: .4rem; overflow-x: auto; padding: .8rem var(--pad); scrollbar-width: none; }
-.pstrip .pcell { flex: none; width: 7rem; height: 7rem; }
-
 /* the viewer */
 .pv { position: fixed; inset: 0; z-index: 50; background: #000; color: #fff; }
 .pv:focus { outline: none; }

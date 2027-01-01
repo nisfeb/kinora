@@ -200,7 +200,7 @@ export function PhotoPage({ id, q, owner }: { id: string; q: URLSearchParams; ow
           <button class="btn" aria-pressed={albums} onClick={() => nav({ view: 'albums', album: '', year: '', q: '' })}>Albums</button>
         </div>}
         <div class="bar-tools">
-          {owner && !albums && <Menu label="Show" text={{ '1': 'Good photos', '0': 'Left out' }[q.get('best') ?? ''] ?? 'All photos'} value={q.get('best') ?? ''}
+          {owner && !albums && <Menu label="Show" text={'Show: ' + ({ '1': 'Good photos', '0': 'Left out' }[q.get('best') ?? ''] ?? 'All photos')} value={q.get('best') ?? ''}
             options={[{ value: '', label: 'All photos' }, { value: '1', label: 'Good photos' }, { value: '0', label: 'Left out' }]} onPick={v => nav({ best: v })} />}
           {!albums && (list?.years.length || year) ? <Menu label="Year" text={year || 'All years'} value={year}
             options={[{ value: '', label: 'All years' }, ...(list?.years ?? []).map(y => ({ value: String(y), label: String(y) }))]} onPick={v => nav({ year: v })} /> : null}
