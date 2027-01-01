@@ -1546,9 +1546,12 @@ export class Scanner extends EventEmitter {
       return r.web;
     };
     const web = (d, kind, size) => (d ? this.#tmdb.art(d[kind], size, d.at) : null);
+    // TMDB's series is the lowest layer of `collections`, and only when two of our films are in it: a series of one says nothing
+    const sets = new Map();
+    const inSeries = (w) => w?.coll && sets.get(w.coll)?.size > 1;
     const finish = (r, nfo, tag) => {
       // what is written inside a file comes last, and its title never counts: that is often a disc, a group or a program
-      const m = merge(nfo, r.web, r.names, tag);
+      const m = merge(nfo, inSeries(r.web) && r.web.collection ? { ...r.web, collections: [r.web.collection] } : r.web, r.names, tag);
       const sort = nfo?.sort || (r.index != null && r.kind !== 'movie' ? `${pad(r.index)} ${sortKey(m.title)}` : sortKey(m.title));
       for (const [k, v] of Object.entries(r.art)) art.push([r.iid, k, v.tag, v.path]);
       const tags = Object.fromEntries(Object.entries(r.art).map(([k, v]) => [k, v.tag]));
@@ -1621,6 +1624,7 @@ export class Scanner extends EventEmitter {
       }
       r.meta = [nfo, tag];
     }
+    for (const r of list) if (r.kind === 'movie' && r.web?.coll) (sets.get(r.web.coll) ?? sets.set(r.web.coll, new Set()).get(r.web.coll)).add(r.web.id);
     const pairs = leafs.filter((r) => r.twins?.length || likes[r.iid]?.some((l) => l.twin));
     const edits = pairs.length ? await this.#edits() : {};
     const twinsOf = (r) => r.twins?.map((o) => o.iid) ?? [];

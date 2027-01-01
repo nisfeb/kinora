@@ -354,7 +354,7 @@ test('ids of cast, a collection and recommendations are kept, and old rows are a
     recommendations: { results: [{ id: 5 }, { id: 'x' }, { id: 6 }] } }))(s.answers['/3/movie/7']);
   s.put('Harbor Lights (2001).mkv');
   await s.scan();
-  assert.equal(s.appended, 'credits,recommendations');
+  assert.equal(s.appended, 'credits,recommendations,videos');
   const d = s.tmdb.title('movie', 'Harbor Lights', 2001);
   assert.deepEqual([d.coll, d.recs, d.faces], [99, [5, 6], [{ name: 'One', id: 31, photo: '/ph.jpg' }, { name: 'Dee', id: 32, photo: null }]]);
   assert.equal(s.tmdb.byId('movie', 7).id, 7, 'what the scan found is kept by its id, and the name only points at it');
@@ -366,6 +366,62 @@ test('ids of cast, a collection and recommendations are kept, and old rows are a
   s.asked.length = 0;
   await s.scan();
   assert.ok(s.asked.includes('/3/movie/7'), 'a row from before the ids is asked for again');
+});
+
+// three films of one series of TMDB, and a film alone in another
+const seriesAnswers = (s) => {
+  const f = (id, title, y, c, videos) => ({ id, title, release_date: `${y}-05-05`, belongs_to_collection: c, videos: { results: videos ?? [] } });
+  const bond = { id: 50, name: 'Harbor Collection' }, lone = { id: 51, name: 'Solo Collection' };
+  const all = [f(21, 'Alpha', 2001, bond, [{ site: 'Vimeo', type: 'Trailer', key: 'aaaaaaaaaaa' }, { site: 'YouTube', type: 'Teaser', key: 'bbbbbbbbbbb' },
+    { site: 'YouTube', type: 'Trailer', key: 'ccccccccccc' }, { site: 'YouTube', type: 'Trailer', official: true, key: 'ddd-ddd_ddd' }, { site: 'YouTube', type: 'Trailer', official: true, key: 'x"><script>' }]),
+  f(22, 'Beta', 2003, bond), f(23, 'Solo', 2005, lone, [{ site: 'YouTube', type: 'Trailer', key: '../../evil..' }]), f(24, 'Gamma', 2007, bond)];
+  s.answers['/3/search/movie'] = (q) => ({ results: all.filter((m) => m.title === q.get('query')).map(({ id, title, release_date }) => ({ id, title, release_date })) });
+  for (const m of all) s.answers[`/3/movie/${m.id}`] = () => m;
+  return all;
+};
+
+test('a series of TMDB names the films of our library that are two or more, and the name of an NFO wins', async (t) => {
+  const s = await setup(t);
+  seriesAnswers(s);
+  for (const n of ['Alpha (2001)', 'Beta (2003)', 'Solo (2005)', 'Gamma (2007)']) s.put(`${n}/${n}.mkv`);
+  s.put('Gamma (2007)/movie.nfo', '<movie><title>Gamma</title><set><name>My Own</name></set></movie>');
+  await s.scan();
+  const by = (title) => [...s.items.values()].find((i) => i.title === title);
+  assert.deepEqual(by('Alpha').collections, ['Harbor']);
+  assert.deepEqual(by('Beta').collections, ['Harbor']);
+  assert.deepEqual(by('Gamma').collections, ['My Own'], 'an NFO comes before TMDB');
+  assert.deepEqual(by('Solo').collections, [], 'a series of one says nothing');
+  // the name does not flap: the same again, and after a refresh of TMDB's data
+  const hash = () => JSON.stringify([...s.items.values()].map((i) => i.collections));
+  const was = hash();
+  s.asked.length = s.pushes.length = 0;
+  await s.scan();
+  assert.equal(s.pushes.length, 0);
+  s.time += 100 * DAY;
+  await s.scan();
+  assert.equal(hash(), was);
+  // the others leave: the one that is left is no longer in a series
+  for (const n of ['Beta (2003)', 'Gamma (2007)']) rmSync(join(s.root, n), { recursive: true });
+  await s.scan();
+  assert.deepEqual(by('Alpha').collections, []);
+});
+
+test('the best trailer is kept, only as a plain YouTube key, and a row of the older version is asked for by its id only', async (t) => {
+  const s = await setup(t);
+  seriesAnswers(s);
+  s.put('Alpha (2001).mkv');
+  s.put('Solo (2005).mkv');
+  await s.scan();
+  assert.equal(s.tmdb.title('movie', 'Alpha', 2001).trailer, 'ddd-ddd_ddd', 'the official one on YouTube, not a teaser, not Vimeo');
+  assert.equal(s.tmdb.title('movie', 'Solo', 2005).trailer, null, 'a key that is not eleven plain characters is dropped');
+  const key = 'by|movie|21';
+  const old = JSON.parse(s.db.prepare('SELECT data FROM tmdb WHERE key = ?').get(key).data);
+  s.db.prepare('UPDATE tmdb SET data = ? WHERE key = ?').run(JSON.stringify({ ...old, v: 2, trailer: undefined, collection: undefined }), key);
+  assert.equal(s.tmdb.title('movie', 'Alpha', 2001).trailer, undefined);
+  s.asked.length = 0;
+  await s.scan();
+  assert.deepEqual(s.asked.filter((a) => a.includes('Alpha') || a.endsWith('/21')), ['/3/movie/21'], 'no new search');
+  assert.equal(s.tmdb.title('movie', 'Alpha', 2001).trailer, 'ddd-ddd_ddd');
 });
 
 test('the key is not in the database, and no request carries more than the title, the year and ids', async (t) => {
