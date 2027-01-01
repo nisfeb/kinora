@@ -19,11 +19,11 @@ Photos are kept by the gateway alone. The ship is never told of them, so friends
 - `libs (id TEXT PRIMARY KEY, name, saver TEXT, at)`, `roots (lib, path)`, `allowed (lib, pid, level)`
 - `photos (id TEXT PRIMARY KEY, lib, path UNIQUE, album, name, size, mtime, taken INTEGER, w, h, tag, error, vec BLOB, best INTEGER, pick INTEGER)`
 
-`id` is 16 hex of a hash of the library and the path under its root. `tag` is 12 hex of a hash of path, size and mtime. `album` is the folder under the root, '' for the root itself. `taken` is ms: EXIF DateTimeOriginal, else a date in the file name (`IMG_20240131_...`, `2024-01-31 ...`), else mtime. EXIF has no time zone, so it is read as UTC and shown as UTC.
+`id` is 16 hex of a hash of the library and the absolute path of the file, so it stays while the file stays. `tag` is 12 hex of a hash of path, size and mtime. `album` is the folder under the root, '' for the root itself. `taken` is ms: EXIF DateTimeOriginal, else a date in the file name (`IMG_20240131_...`, `2024-01-31 ...`), else mtime. EXIF has no time zone, so it is read as UTC and shown as UTC.
 
 `<data>/photos/<2 hex>/<tag>-480.jpg` is made by the scan and kept. `-1920.jpg` is made when it is first asked for, and the oldest go when they pass 2 GB together. A removed photo or library loses its copies.
 
-Kinds: jpg jpeg png webp gif tif tiff bmp heic heif avif, and raw (dng cr2 cr3 nef arw orf rw2 raf) unless a JPEG or HEIC of the same name lies beside it. Hidden files and folders, links out of the root, `@eaDir`, `.Trash*`, `Thumbs.db` are skipped. Videos are not shown.
+Kinds (bmp is not one, since libvips has no safe loader for it): jpg jpeg png webp gif tif tiff heic heif avif, and raw (dng cr2 cr3 nef arw orf rw2 raf) unless a JPEG or HEIC of the same name lies beside it. Hidden files and folders, links out of the root, `@eaDir`, `.Trash*`, `Thumbs.db` are skipped. Videos are not shown.
 
 Pictures are made with `vips thumbnail` and read with `vipsheader` (libvips, with its HEIF and RAW loaders). One process at a time for the scan and two for viewers, each with a time limit and a cap on file size and pixels. A file that fails is marked with its error and tried again when it changes. Without `vips` the owner page says what to install.
 
@@ -57,7 +57,7 @@ A search asks the text vector once, then compares it with the vectors of the lib
 | Request | Result |
 |---|---|
 | `GET /api/photos/libraries` | `[{"id","name","count","cover"}]`, by name. `cover` is a thumb URL or null. An owner also gets empty ones |
-| `GET /api/photos?lib=&album=&year=&q=&sort=taken\|random&dir=desc\|asc&saver=1&offset=&limit=` | `{"total","items":[Photo],"years":[2024,..],"months":[["2024-05",312],..],"at":index or null,"ai":bool}`. Without `lib`, all that the profile may see. `saver=1` keeps what may be in the screensaver. `best=1` or `best=0` keeps the best ones or the others, and `best=0` is for an owner only. `sort=random` is a new draw each time and ignores `offset`. With `q` the order is the best first, `dir` and `sort` are ignored, and there are at most 200. `ai` is whether the search looked at what is in the pictures. `years` is of the library and album, before `year` and `q`. `months` counts all that the filters keep, in the order of `dir`, so that a page can lay out its headings at once. It is there only with `sort=taken`, `offset=0` and no `q`, else `[]`. The request may have `at=<photo id>`. The answer then has its place in the whole list under `at`, or null when it is not in there or not for this profile. With `q`, `total` is the number found, at most 200. `limit` is 1 to 200, 100 when not given. `album` is exact, and `album=` is the root |
+| `GET /api/photos?lib=&album=&year=&q=&sort=taken\|random&dir=desc\|asc&saver=1&offset=&limit=` | `{"total","items":[Photo],"years":[2024,..],"months":[["2024-05",312],..],"at":index or null,"ai":bool}`. Without `lib`, all that the profile may see. `saver=1` keeps what may be in the screensaver. `best=1` or `best=0` keeps the best ones or the others, and `best=0` is for an owner only, and anybody else gets 403 `forbidden`. `sort=random` is a new draw each time and ignores `offset`. With `q` the order is the best first, `dir` and `sort` are ignored, and there are at most 200. `ai` is whether the search looked at what is in the pictures. `years` is of the library and album, before `year` and `q`. `months` counts all that the filters keep, in the order of `dir`, so that a page can lay out its headings at once. It is there only with `sort=taken`, `offset=0` and no `q`, else `[]`. The request may have `at=<photo id>`. The answer then has its place in the whole list under `at`, or null when it is not in there or not for this profile. With `q`, `total` is the number found, at most 200. `limit` is 1 to 200, 100 when not given. `album` is exact, and `album=` is the root |
 | `GET /api/photos/albums?lib=` | `[{"album","name","count","cover","from","to"}]`, the newest first. `name` is the last part of the folder, or the library's name for the root. `from` and `to` are the first and last `taken` |
 | `GET /api/photos/:id/:tag/:size` | The JPEG. `size` is `thumb` or `view`. A wrong tag is missing |
 | `GET /api/admin/photos` | Owner. `{"vips":bool,"ai":"on"\|"off"\|"failed","libs":[{"id","name","paths","profiles":{"<pid>":"all"\|"best"},"saver":"best"\|"all"\|"off","count","best","failed"}],"scan":{"running","lib","phase":"files"\|"ai","seen","total","errors":[..]}}` |
@@ -66,6 +66,8 @@ A search asks the text vector once, then compares it with the vectors of the lib
 | `DELETE /api/admin/photos/:id` | Owner. Forgets it and deletes the copies. The originals stay |
 | `PUT /api/admin/photos/:id/:photo` `{"pick":true\|false\|null}` | Owner. Best, not, or back to the guess. Answers the `Photo` |
 | `POST /api/admin/photos/scan` `{"id"?}` | Owner |
+
+In a library entry `count` is the pictures that can be shown, `best` how many of those are good, and `failed` the number of pictures that could not be made (an integer). Folders that could not be read are named in `scan.errors`, each starting with the library name.
 
 Changes of libraries send the event `library`, so open pages read again. The scan sends `photos` with the `scan` object, to owners only.
 
