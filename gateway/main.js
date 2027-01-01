@@ -11,6 +11,7 @@ import { local } from './media/open.js';
 import { Mirror } from './mirror.js';
 import { remote } from './remote.js';
 import { Rooms } from './rooms.js';
+import { Intros } from './intros.js';
 import { Scanner } from './scan.js';
 import { Ship } from './ship.js';
 import { Tmdb } from './tmdb.js';
@@ -77,6 +78,16 @@ export async function start(raw, { log = defaultLog } = {}) {
 
   mirror.on('changed', () => scanner.recheck());
 
+  // the title sequences of shows, found in the background when nothing plays and no scan runs
+  const intros = ctx.intros = new Intros({
+    db, log,
+    busy: () => scanner.status().running || ctx.local.busy() || (ctx.plays?.list?.().length ?? 0) > 0,
+    season: (iid) => { const i = mirror.up && mirror.item(`${ship.name}:${iid}`); return i?.kind === 'episode' ? i.parent : null; },
+    enabled: () => { try { return JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'intros'").get()?.value ?? 'true') !== false; } catch { return true; } },
+  });
+  scanner.on('scan', ({ running }) => running || intros.kick());
+  intros.start();
+
   // folders are scanned on a timer too, since watching a network share is unreliable
   const timer = config.scanMinutes > 0 && setInterval(() => {
     if (ship.up && !scanner.status().running) scanner.scan();
@@ -100,6 +111,7 @@ export async function start(raw, { log = defaultLog } = {}) {
     ctx.host.close();
     ctx.wire.close();
     await scanner.stop();
+    await intros.stop();
     await ship.stop();
     db.close();
   };

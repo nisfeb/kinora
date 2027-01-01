@@ -19,7 +19,7 @@ test('creates a private directory and file with the schema', () => {
   for (const t of ['libraries', 'paths', 'files', 'file_items', 'pushed', 'art', 'devices', 'pins', 'settings', 'tmdb', 'titles']) {
     assert.ok(tables.includes(t), t);
   }
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 8);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 9);
   db.close();
 });
 
@@ -56,11 +56,11 @@ test('refuses a database from a newer version', () => {
 test('the first-seen column is added to an older database, filled from the file time', () => {
   const dir = tmp();
   const db = openDb(dir);
-  db.exec('ALTER TABLE files DROP COLUMN seen; DROP TABLE tmdb; DROP TABLE added; DROP TABLE titles; ALTER TABLE pushed DROP COLUMN key; PRAGMA user_version = 2');
+  db.exec('ALTER TABLE files DROP COLUMN seen; DROP TABLE tmdb; DROP TABLE added; DROP TABLE titles; DROP TABLE intros; ALTER TABLE pushed DROP COLUMN key; PRAGMA user_version = 2');
   db.prepare("INSERT INTO files (lid, path, size, mtime) VALUES ('l', '/a', 1, 1234)").run();
   db.close();
   const again = openDb(dir);
-  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 8);
+  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 9);
   assert.equal(again.prepare("SELECT seen FROM files WHERE path = '/a'").get().seen, 1234);
   again.close();
 });
@@ -68,11 +68,21 @@ test('the first-seen column is added to an older database, filled from the file 
 test('a database of schema 7 keeps its rows and gets the table of matched titles', () => {
   const dir = tmp();
   const db = openDb(dir);
-  db.exec("DROP TABLE titles; PRAGMA user_version = 7; INSERT INTO pushed (iid, lid, hash) VALUES ('film0001a', 'movies', 'h')");
+  db.exec("DROP TABLE titles; DROP TABLE intros; PRAGMA user_version = 7; INSERT INTO pushed (iid, lid, hash) VALUES ('film0001a', 'movies', 'h')");
   db.close();
   const again = openDb(dir);
   assert.equal(again.prepare('SELECT hash FROM pushed').get().hash, 'h');
   again.exec("INSERT INTO titles (iid, tmdb) VALUES ('film0001a', 2907)");
   assert.deepEqual({ ...again.prepare('SELECT * FROM titles WHERE tmdb = 2907').get() }, { iid: 'film0001a', tmdb: 2907, picked: 0 });
+  again.close();
+});
+
+test('a database of schema 8 gets the table of intros', () => {
+  const dir = tmp();
+  const db = openDb(dir);
+  db.exec('DROP TABLE intros; PRAGMA user_version = 8');
+  db.close();
+  const again = openDb(dir);
+  assert.equal(again.prepare('SELECT count(*) AS n FROM intros').get().n, 0);
   again.close();
 });

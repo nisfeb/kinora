@@ -7,7 +7,7 @@ Kinora is a media server for Urbit. You keep films, shows and music on your own 
 - Scans folders of films, shows and music, and reads names, NFO files, music tags, artwork and subtitles.
 - Plays in the browser. A file that the browser cannot play is converted while you watch.
 - Remembers where you stopped, for each profile, and offers the next episode.
-- Offers to skip the intro, the recap and the credits, when the file has chapters with such names.
+- Offers to skip the intro, the recap and the credits, when the file has chapters with such names. For shows without them the gateway finds the title sequence itself, in the background and on this machine only, by comparing the sound of the episodes of a season (switch it off in the settings).
 - Has profiles for a household, with PINs and limits on age rating, libraries and labels.
 - Shares libraries with other ships. Each share has its own limits: rating, picture height, number of streams, downloads and an end date.
 - Plays music by artist and album, with a queue that keeps playing while you look around.

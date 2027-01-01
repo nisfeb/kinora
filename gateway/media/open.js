@@ -66,6 +66,7 @@ export function local(ctx) {
     const pick = files[n];
     if (!pick || (!pick.info.video && !pick.info.audio.length)) throw fail(404, 'missing', 'That item is not here.');
     const { r, info: probed } = pick;
+    ctx.intros?.watch(iid);
 
     const st = await stat(r.path).catch(() => null);
     if (!st?.isFile() || st.size !== r.size || Math.floor(st.mtimeMs) !== r.mtime) throw fail(409, 'changed', 'The file changed. A rescan will fix it.');
@@ -115,6 +116,7 @@ export function local(ctx) {
       // versions and heights depend on the viewer, so the shared play is copied
       play: {
         ...entry.play.play,
+        chapters: ctx.intros?.chapters(r, probed.chapters, probed.duration) ?? probed.chapters,
         // the one that plays comes first
         versions: files.map((f, i) => ({ n: i, height: f.info.video?.height ?? 0, codec: f.info.video?.codec ?? '', size: f.r.size })).sort((a, b) => (b.n === n) - (a.n === n)),
         heights: entry.play.play.heights.filter((h) => !maxHeight || h <= maxHeight),
@@ -135,5 +137,5 @@ export function local(ctx) {
     pruned = Date.now();
     prune(root(), setting('cacheGiB', 20) * 2 ** 30).catch(() => {});
   }
-  return { open, tidy };
+  return { open, tidy, busy: () => plays.size > 0 };
 }

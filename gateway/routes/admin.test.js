@@ -307,9 +307,15 @@ test('settings have defaults, validate, and never show the key', async () => {
   const { ctx, routes } = setup();
   ctx.config.tmdbKey = 'SECRETKEY';
   const g = (await call(routes, 'GET', '/api/admin/settings')).body;
-  assert.deepEqual(g, { cacheGiB: 20, encoder: 'auto', tmdb: false, subs: false, tmdbKey: true, subsKey: false });
+  assert.deepEqual(g, { cacheGiB: 20, encoder: 'auto', tmdb: false, subs: false, intros: true, tmdbKey: true, subsKey: false, introProgress: null });
   const p = await call(routes, 'PUT', '/api/admin/settings', { body: { cacheGiB: 5, encoder: 'vaapi', tmdb: true } });
-  assert.deepEqual(p.body, { cacheGiB: 5, encoder: 'vaapi', tmdb: true, subs: false, tmdbKey: true, subsKey: false });
+  assert.deepEqual(p.body, { cacheGiB: 5, encoder: 'vaapi', tmdb: true, subs: false, intros: true, tmdbKey: true, subsKey: false, introProgress: null });
+  ctx.intros = { status: () => ({ looked: 120, total: 11000 }), kick: () => ctx.calls.push(['intros']) };
+  const off = await call(routes, 'PUT', '/api/admin/settings', { body: { intros: false } });
+  assert.deepEqual([off.body.intros, off.body.introProgress], [false, { looked: 120, total: 11000 }]);
+  assert.equal((await call(routes, 'PUT', '/api/admin/settings', { body: { intros: true } })).body.intros, true);
+  assert.deepEqual(ctx.calls.filter((c) => c[0] === 'intros').length, 1, 'switching it on wakes the job');
+  delete ctx.intros;
   assert.ok(!JSON.stringify(p.body).includes('SECRETKEY'));
   const scans = () => ctx.calls.filter((c) => c[0] === 'scan').length;
   assert.equal(scans(), 1, 'switching the lookup on starts a scan');
@@ -318,7 +324,7 @@ test('settings have defaults, validate, and never show the key', async () => {
   await call(routes, 'PUT', '/api/admin/settings', { body: { tmdb: false } });
   assert.equal(scans(), 2, 'switching it off does');
   const n = ctx.db.prepare('SELECT count(*) AS n FROM settings').get().n;
-  for (const body of [null, { cacheGiB: 0 }, { cacheGiB: 'big' }, { cacheGiB: 1.5 }, { cacheGiB: '' }, { cacheGiB: true }, { encoder: 'rm -rf' }, { tmdb: 'yes' }]) {
+  for (const body of [null, { cacheGiB: 0 }, { cacheGiB: 'big' }, { cacheGiB: 1.5 }, { cacheGiB: '' }, { cacheGiB: true }, { encoder: 'rm -rf' }, { tmdb: 'yes' }, { intros: 'no' }]) {
     assert.equal((await call(routes, 'PUT', '/api/admin/settings', { body })).status, 400, JSON.stringify(body));
   }
   assert.equal(ctx.db.prepare('SELECT count(*) AS n FROM settings').get().n, n);
