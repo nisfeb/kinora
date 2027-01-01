@@ -77,11 +77,13 @@ function step(dir: string) {
   return best
   }
   const inDock = !!cur && dock(cur)
-  // Left and right stay in the music bar and in the header. A title behind it or a button under it can be nearer than the next one.
-  const bar = dir === 'ArrowLeft' || dir === 'ArrowRight' ? cur?.closest('[data-dock], header') : null
+  // Left and right stay in the music bar, in the header and in the tools of a library. A title behind it or a button under it can be nearer than the next one.
+  const bar = dir === 'ArrowLeft' || dir === 'ArrowRight' ? cur?.closest('[data-dock], header, .bar-tools') : null
   // Up in a grid: the row above can be behind the header, whose tabs would be nearer.
   const grid = dir === 'ArrowUp' && !!cur?.closest('main .grid')
-  const best = bar ? near(all.filter(e => bar.contains(e))) : (grid && near(all.filter(e => e.closest('main')))) || near(inDock ? all : all.filter(e => !dock(e))) || (inDock ? null : near(all.filter(dock)))
+  // Left and right in the page never go to the header. Its tabs are near the tools of a library.
+  const side = dir === 'ArrowLeft' || dir === 'ArrowRight' ? all.filter(e => !e.closest('header')) : all
+  const best = bar ? near(all.filter(e => bar.contains(e))) : (grid && near(all.filter(e => e.closest('main')))) || near(inDock ? side : side.filter(e => !dock(e))) || (inDock ? null : near(all.filter(dock)))
   if (!best) return false
   moved = true
   go(best)

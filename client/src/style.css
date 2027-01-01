@@ -121,8 +121,9 @@ main { min-height: 70vh; padding-bottom: calc(3rem + var(--bar) + var(--sel) + v
 .cap small, .meta, .time, .num, .trk-d, .tc-y { font-family: var(--mono); font-weight: 500; }
 .cap small, .meta { font-size: .85rem; }
 .tag, .count { position: absolute; top: .45rem; right: .45rem; padding: .1rem .5rem; border-radius: 999px; background: rgba(13, 14, 20, .78); font-size: .75rem; font-weight: 700; }
-.count { background: var(--accent); color: var(--accent-ink); min-width: 1.5rem; text-align: center; }
-.tag ~ .count { top: auto; bottom: .45rem; }
+/* flush in the corner and as small as it can be read, since many posters have their title there */
+.count { top: 0; right: 0; min-width: 1.25rem; padding: .1rem .3rem; border-radius: 0 0 0 .4rem; background: var(--accent); color: var(--accent-ink); font-size: .7rem; line-height: 1.3; text-align: center; }
+.tag ~ .count { top: auto; bottom: 0; border-radius: .4rem 0 0 0; }
 .done { position: absolute; top: .45rem; left: .45rem; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: rgba(13, 14, 20, .78); color: var(--accent); }
 .done .ic { width: 1rem; height: 1rem; }
 .done.in { position: static; display: inline-grid; margin-left: .5rem; vertical-align: middle; }

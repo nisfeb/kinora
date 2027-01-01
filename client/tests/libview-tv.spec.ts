@@ -73,6 +73,39 @@ test('the keyboard of a TV does not make the posters smaller', async ({ page }) 
   expect(await wide()).toBe(before)
 })
 
+for (const view of ['medium', 'large'])
+  test(`the card with the focus shows its whole title in ${view} too, and nothing moves`, async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 540 })
+    await page.addInitScript(v => localStorage.setItem('kinora.view', v), view)
+    await open(page)
+    const card = page.locator('.grid .card').nth(1), name = card.locator('.cap b')
+    const size = () => card.evaluate((e: HTMLElement) => [e.offsetTop, e.offsetHeight]), before = await size()
+    const cut = () => name.evaluate(e => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)
+    expect(await cut()).toBe(true)
+    await page.locator('.grid .card').first().focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(card).toBeFocused()
+    expect(await cut()).toBe(false)
+    await expect(card.locator('.cap small')).toBeInViewport({ ratio: 1 })
+    expect(await size()).toEqual(before)
+    await page.waitForTimeout(250)
+    await page.screenshot({ path: `shots/libview-tv-${view}-focus.png` })
+  })
+
+test('left from the first tool and right from the last one stay in the page', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 540 })
+  await open(page)
+  const tools = page.locator('.bar-tools button, .bar-tools a')
+  for (const [b, key] of [[tools.first(), 'ArrowLeft'], [tools.last(), 'ArrowRight']] as const) {
+    await b.focus()
+    await page.keyboard.press(key)
+    await expect(b).toBeFocused()
+  }
+  await tools.first().focus()
+  await page.keyboard.press('ArrowUp')
+  await expect(page.locator('header :focus')).toHaveCount(1)
+})
+
 test('the arrows of a TV walk the grid and the list', async ({ page }) => {
   await open(page)
   const view = page.getByRole('button', { name: 'View' })

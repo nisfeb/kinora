@@ -28,13 +28,17 @@ html:is([data-view="small"], [data-view="list"]) .grid .cap { height: var(--gcap
 html:is([data-view="small"], [data-view="list"]) .grid .cap small { font-size: .75rem; }
 /* On a TV the card with the focus shows the whole title and the year. They grow up over its own poster, so nothing moves.
    The ring is round the whole card, or the caption would cut it. */
-html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .card:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
-html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .card:focus .frame { outline: none; transform: none; }
+html[data-tv] .grid .card:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
+html[data-tv] .grid .card:focus .frame { outline: none; transform: none; }
+/* medium and large have room for the year on every card */
+html[data-tv]:is([data-view="medium"], [data-view="large"]) .grid .card { position: relative; padding-bottom: 3.3rem; }
+html[data-tv]:is([data-view="medium"], [data-view="large"]) .grid .cap { position: absolute; inset: auto 0 0; min-height: 3.3rem; }
 html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .card { position: relative; padding-bottom: var(--gcap); }
 html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .cap { position: absolute; inset: auto 0 0; height: auto; min-height: var(--gcap); padding-bottom: .1rem; font-size: 1rem; }
 html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .card:not(:focus) .cap small { display: none; }
-html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .card:focus .cap { background: var(--bg); font-size: .92rem; }
-html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .card:focus .cap b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; white-space: normal; overflow-wrap: anywhere; }
+html[data-tv] .grid .card:focus .cap { background: var(--bg); }
+html[data-tv]:is([data-view="small"], [data-view="list"]) .grid .card:focus .cap { font-size: .92rem; }
+html[data-tv] .grid .card:focus .cap b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; white-space: normal; overflow-wrap: anywhere; }
 html:is([data-view="small"], [data-view="list"]) .grid .tc { padding: 10%; }
 html:is([data-view="small"], [data-view="list"]) .grid .tc-t { font-size: .85rem; overflow: hidden; }
 html:is([data-view="small"], [data-view="list"]) .grid .tc-y { font-size: .7rem; }
