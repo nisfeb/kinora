@@ -55,6 +55,7 @@ const shared = (d) => ({
   id: d.id, summary: clean(d.overview, 4000), tagline: clean(d.tagline),
   genres: list(d.genres).map((g) => clean(g.name, 100)).filter(Boolean).slice(0, 20),
   poster: pic(d.poster_path), backdrop: pic(d.backdrop_path),
+  runtime: Number.isInteger(d.runtime) ? d.runtime : null, seasons: list(d.seasons).filter((s) => Number.isInteger(s.season_number) && s.season_number > 0).slice(0, 100).map((s) => ({ n: s.season_number, eps: Number.isInteger(s.episode_count) ? s.episode_count : 0, aired: day(s.air_date) })), // the length of a film in minutes, and the seasons of a show (routes/health.js)
 });
 const film = (d) => ({
   ...shared(d), title: clean(d.title), year: yearOf(d.release_date), aired: day(d.release_date),
@@ -326,12 +327,12 @@ export class Tmdb {
     return (await this.#byid(kind, id, sig, true))[0];
   }
 
-  // What TMDB has under a name, for the owner's choice: [{id, title, year, summary}], at most 10.
+  // What TMDB has under a name, for the owner's choice: [{id, title, year, summary, poster}], at most 10.
   async search(kind, query, year, sig) {
     if (!this.on || typeof query !== 'string' || !query.trim() || (kind !== 'movie' && kind !== 'show')) return [];
     const f = await this.#get(kind === 'movie' ? '/search/movie' : '/search/tv', { query: query.trim().slice(0, 200), [kind === 'movie' ? 'year' : 'first_air_date_year']: Number.isInteger(year) ? year : null }, sig);
     return list(f?.results).filter((x) => Number.isInteger(x.id) && x.adult !== true).slice(0, 10)
-      .map((x) => ({ id: x.id, title: clean(x.title ?? x.name), year: yearOf(x.release_date ?? x.first_air_date), summary: clean(x.overview, 300) }));
+      .map((x) => ({ id: x.id, title: clean(x.title ?? x.name), year: yearOf(x.release_date ?? x.first_air_date), summary: clean(x.overview, 300), poster: pic(x.poster_path) }));
   }
 
   async #season(id, n, eps, sig, bg = false) {

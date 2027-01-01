@@ -33,6 +33,8 @@ const steps = [`
 `, `
   CREATE TABLE titles (iid TEXT PRIMARY KEY, tmdb INTEGER, picked INTEGER NOT NULL DEFAULT 0);
   CREATE INDEX titles_tmdb ON titles (tmdb);
+`, `
+  CREATE TABLE reports (iid TEXT PRIMARY KEY, who TEXT, at INTEGER);
 `];
 
 export function openDb(dir) {
