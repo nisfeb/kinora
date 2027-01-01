@@ -24,6 +24,7 @@ html[data-tv] .photos .psearch { min-height: 2.4rem; max-width: 14rem; }
 .pv-top { top: 0; padding: .8rem var(--pad); pointer-events: none; }
 .pv-top .btn { pointer-events: auto; }
 .pv-foot { bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding: .8rem var(--pad) calc(.8rem + env(safe-area-inset-bottom)); background: rgba(0, 0, 0, .62); }
+@media (max-width: 700px) { .pv-foot { background: rgba(0, 0, 0, .8); } }
 .pv.quiet .pv-bar { opacity: 0; }
 .pv-cap { flex: 1 1 14rem; min-width: 0; margin: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .pv-cap span { color: var(--muted); }

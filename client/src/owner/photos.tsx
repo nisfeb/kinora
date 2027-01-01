@@ -29,7 +29,7 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
   return (
     <div class="field" role="radiogroup" aria-label={label}>
       <span class="lab">{label}</span>
-      <div class="seg">{options.map(([v, l]) => <button key={v} type="button" class="btn" role="radio" aria-checked={value === v} aria-pressed={value === v} onClick={() => onChange(v)}>{l}</button>)}</div>
+      <div class="seg pseg">{options.map(([v, l]) => <button key={v} type="button" class="btn" role="radio" aria-checked={value === v} aria-pressed={value === v} onClick={() => onChange(v)}>{l}</button>)}</div>
     </div>
   )
 }

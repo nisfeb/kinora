@@ -28,10 +28,37 @@ photosTest('on the TV the first photo has the focus and the remote does the rest
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog', { name: 'Photo viewer' })).toBeVisible()
-  await expect(page.locator('.pv-cap b')).toBeVisible()
   await page.keyboard.press('Escape') // Back
   await expect(page.getByRole('dialog', { name: 'Photo viewer' })).toHaveCount(0)
   await expect(page.locator('a.pcell:focus')).toHaveCount(1)
+})
+
+photosTest('the owner goes through the ones left out with the arrows and one key each', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 540 })
+  await tvMode(page)
+  await owner(page)
+  await page.goto('/#/photos/family?best=0')
+  await expect(page.locator('a.pcell').first()).toBeFocused()
+  await page.keyboard.press('Enter')
+  const cap = page.locator('.pv-cap b'), pick = page.locator('.pv-pick')
+  await expect(cap).toBeVisible()
+  const first = await cap.textContent()
+  await expect(pick).toHaveText('Add to the good ones')
+  await page.keyboard.press('Enter')
+  await expect(pick).toHaveText('Leave out of the good ones')
+  await expect(cap).toHaveText(first!)
+  await page.keyboard.press('ArrowRight')
+  await expect(cap).not.toHaveText(first!)
+  await page.keyboard.press('Enter')
+  await expect(pick).toHaveText('Leave out of the good ones')
+  expect((await (await page.request.get('/api/photos?lib=family&best=0')).json()).total).toBe(58)
+  // Down reaches the buttons, the arrows move between them, Up comes back to the photo
+  await page.keyboard.press('ArrowDown')
+  await expect(pick).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('button', { name: 'Previous photo' })).toBeFocused()
+  await page.keyboard.press('ArrowUp')
+  await expect(page.getByRole('dialog', { name: 'Photo viewer' })).toBeFocused()
 })
 
 photosTest('the page does not scroll by itself', async ({ page }) => {

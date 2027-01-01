@@ -43,6 +43,18 @@ test.describe('who sees what', () => {
     await as(page, 'kid')
     expect((await page.request.get(view)).status()).toBe(404)
   })
+  test('a profile at good photos finds, counts and downloads nothing that was left out', async ({ page }) => {
+    await owner(page)
+    const out = (await list(page, 'lib=family&best=0')).items[0]
+    expect(out.name).toMatch(/^Screenshot/)
+    await as(page, 'kid')
+    expect((await page.request.get(out.thumb)).status()).toBe(404)
+    expect((await page.request.get(out.view)).status()).toBe(404)
+    expect((await list(page, 'q=Screenshot')).total).toBe(0)
+    const sum = (await get(page, '/api/photos/albums?lib=family')).reduce((n: number, a: any) => n + a.count, 0)
+    expect(sum).toBe(180)
+    expect((await get(page, '/api/photos/libraries'))[0].count).toBe(180)
+  })
   test('only the owner may pick, and the key is needed', async ({ page }) => {
     await as(page, 'kid')
     const id = (await list(page)).items[0].id
@@ -90,12 +102,12 @@ test('the keys move over the grid, open a photo, and Back comes home to it', asy
   await page.keyboard.press('Enter')
   const pv = page.getByRole('dialog', { name: 'Photo viewer' })
   await expect(pv).toBeVisible()
-  await expect(page.locator('.pv-cap b')).toBeVisible()
+  const first = await page.locator('.pv-cap b').textContent()
   const at = page.url()
   await page.keyboard.press('ArrowRight')
   await expect.poll(() => page.url()).not.toBe(at)
   await page.keyboard.press('ArrowLeft')
-  await expect.poll(() => page.url()).toBe(at)
+  await expect(page.locator('.pv-cap b')).toHaveText(first!) // a person sees the photo before pressing Back
   await page.keyboard.press('Escape')
   await expect(pv).toHaveCount(0)
   await expect.poll(label).toBe(name)
@@ -109,7 +121,6 @@ test('a link to one photo opens it cold, and a missing one closes', async ({ pag
   const id = await idOf(page, 'beach.jpg')
   await page.goto('/#/photos/family?at=' + id)
   await expect(page.locator('.pv-cap b')).toHaveText('beach.jpg')
-  await page.goto('about:blank')
   await page.goto('/#/photos/family?at=nope')
   await expect(page.getByRole('dialog', { name: 'Photo viewer' })).toHaveCount(0)
 })

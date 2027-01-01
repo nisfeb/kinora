@@ -25,6 +25,7 @@ export function Viewer({ list, id, q, owner }: { list: PList; id: string; q: URL
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   const cur = mode === 'random' ? feed.current[pos] : idx === null ? undefined : list.get(idx)
+  if (cur) list.last = cur.id // where the focus comes home to, set as the photo shows
   const nextOf = () => mode === 'random' ? feed.current[pos + 1] : idx === null ? undefined : list.get(list.total ? (idx + 1) % list.total : 0)
   const clean = () => { const n = new URLSearchParams(q); n.delete('at'); n.delete('show'); return '#/photos' + (id ? '/' + encodeURIComponent(id) : '') + (String(n) ? '?' + n : '') }
   const close = () => { closing.current = true; if (opened.v) { opened.v = false; history.back() } else go(clean(), true) }
@@ -50,7 +51,6 @@ export function Viewer({ list, id, q, owner }: { list: PList; id: string; q: URL
   // The address keeps the photo, so that a reload or a shared link opens it. It is no step in the history.
   useEffect(() => {
     if (!cur || closing.current) return
-    list.last = cur.id
     const n = new URLSearchParams(q)
     n.delete('at'); n.delete('show')
     if (mode === 'order') n.set('at', cur.id)
@@ -69,10 +69,8 @@ export function Viewer({ list, id, q, owner }: { list: PList; id: string; q: URL
       if (n > feed.current.length - 8) more()
       if (n >= 100) { feed.current.splice(0, 50); n -= 50 }
       if (n < feed.current.length) setPos(n)
-    } else if (idx !== null && list.total) {
-      const n = idx + d
-      if (n >= 0 && n < list.total) setIdx(n)
-      else if (playing) setIdx((n + list.total) % list.total)
+    } else if (list.total) { // from the last value, so that keys that come faster than the page draws are not lost
+      setIdx(i => { if (i === null) return i; const n = i + d; return n >= 0 && n < list.total ? n : playing ? (n + list.total) % list.total : i })
     }
   }
   const stepRef = useRef(step); stepRef.current = step
@@ -94,9 +92,14 @@ export function Viewer({ list, id, q, owner }: { list: PList; id: string; q: URL
       const swallow = () => { e.preventDefault(); e.stopPropagation() }
       if (e.key === 'Escape' || isBack(e)) { swallow(); mine.current.close(); return }
       mine.current.wake()
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { swallow(); stepRef.current(e.key === 'ArrowRight' ? 1 : -1) }
-      else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { swallow(); setPlaying(p => !p) }
-      else if (e.key === 'Enter' && e.target === root.current) { swallow(); root.current!.querySelector<HTMLElement>('.pv-go')?.focus() }
+      // On the photo the arrows go on, Enter is the one key of the owner, Down reaches the buttons and Up the Close button. On a button the arrows move between buttons.
+      const r = root.current!, btn = e.target instanceof HTMLButtonElement, pop = (sel: string) => r.querySelector<HTMLElement>(sel)?.focus()
+      if (!btn && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { swallow(); stepRef.current(e.key === 'ArrowRight' ? 1 : -1) }
+      else if (!btn && e.key === 'ArrowDown') { swallow(); pop('.pv-pick, .pv-go') }
+      else if (!btn && e.key === 'ArrowUp') { swallow(); pop('.pv-top button') }
+      else if (btn && e.key === 'ArrowUp') { swallow(); r.focus() }
+      else if (e.key === ' ' && !btn) { swallow(); setPlaying(p => !p) }
+      else if (e.key === 'Enter' && e.target === r) { swallow(); const b = r.querySelector<HTMLElement>('.pv-pick'); if (b) b.click(); else pop('.pv-go') }
     }
     const vis = () => setHidden(document.hidden)
     addEventListener('keydown', key, true); document.addEventListener('visibilitychange', vis)
