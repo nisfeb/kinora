@@ -224,7 +224,7 @@ Owner powers need both an owner's device and an owner profile. A managed profile
 | `POST /api/report` `{"ref"}` | Tells the owner that the match of a film or show looks wrong. The title must be of this ship and visible to the profile, otherwise 404 `missing` (the same answer for a hidden title and a missing one). One open report per title (a second one answers `{"ok":true}` and changes nothing), at most 200 are kept (409 `full`), and a device may send 6 a minute (429 `slow`). The report keeps the profile name and the time, in the `reports` table (`iid`, `who`, `at`). It changes nothing about the title |
 | `GET /api/lists`, `PUT /api/lists/<id>`, `DELETE /api/lists/<id>` | playlists with Cards. Items that the profile may not see are left out. |
 | `GET /api/history` | `[{"at","done","item":Card}]` |
-| `GET /api/events` | server-sent events: `library`, `lists`, `watch`, `profiles`, `shares`, `scan`, `photos`, `stop`. `library` also comes, with `{"lib"}`, when a photo library that the profile may see changes. `photos` is the photo scan and goes to owners only. A device keeps at most 6 streams, and opening another closes its oldest |
+| `GET /api/events` | server-sent events: `library`, `lists`, `watch`, `profiles`, `shares`, `scan`, `photos`, `stop`. `library` also comes, with `{"lib"}`, when a photo library that the profile may see changes. For a profile that sees only the good photos of it, only when the good ones change. It comes at most once in 5 seconds for a library, and once in 30 while a scan only adds. `photos` is the photo scan and goes to owners only. A device keeps at most 6 streams, and opening another closes its oldest |
 
 ### Playing
 

@@ -25,7 +25,7 @@
 ## Known
 
 - Photos: bmp files are not read. libvips here has no safe loader for them. Camera raw files are read by libraw, which libvips treats as untrusted, so they are let through only when they begin like a camera file. A crafted raw file could still harm libraw.
-- Photos: a picture that fails is marked and not tried again until its file changes. The owner sees the number, and the messages are kept for the current scan only.
+- Photos: a picture that fails is marked and not tried again until its file changes or the owner starts a scan. The timed scan tries again only those that failed from a timeout or a read error. The owner sees the number, and the messages are kept for the current scan only.
 - Photos: EXIF has no time zone, so a date is read as UTC and shown as UTC. A picture with no EXIF and no date in its name takes the modified time of the file.
 - Photos: a share that stops answering inside a folder read can hold the scan. Stopping the gateway waits at most 5 seconds for it. Rows of what cannot be reached are kept, never deleted.
 - Photos: if the gateway is killed while a library is being removed, some small copies stay in the data folder and are not swept.
