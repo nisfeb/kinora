@@ -119,7 +119,7 @@ main { min-height: 70vh; padding-bottom: calc(3rem + var(--bar) + var(--sel) + v
 .cap small, .eptext small { color: var(--muted); }
 .cap small, .meta, .time, .num, .trk-d, .tc-y { font-family: var(--mono); font-weight: 500; }
 .cap small, .meta { font-size: .85rem; }
-.tag, .count { position: absolute; top: .45rem; right: .45rem; padding: .1rem .5rem; border-radius: 999px; background: rgba(13, 14, 20, .78); font-size: .75rem; font-weight: 700; backdrop-filter: blur(4px); }
+.tag, .count { position: absolute; top: .45rem; right: .45rem; padding: .1rem .5rem; border-radius: 999px; background: rgba(13, 14, 20, .78); font-size: .75rem; font-weight: 700; }
 .count { background: var(--accent); color: var(--accent-ink); min-width: 1.5rem; text-align: center; }
 .tag ~ .count { top: auto; bottom: .45rem; }
 .done { position: absolute; top: .45rem; left: .45rem; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: rgba(13, 14, 20, .78); color: var(--accent); }
@@ -337,7 +337,7 @@ html[data-tv] .slider.vol { width: 8rem; }
 @media (prefers-reduced-motion: no-preference) {
   main > * { animation: rise .35s ease backwards; }
   @keyframes rise { from { opacity: 0; transform: translateY(.5rem); } }
-  .card .frame { transition: transform .18s ease, box-shadow .18s ease; }
+  html:not([data-tv]) .card .frame { transition: transform .18s ease, box-shadow .18s ease; } /* a TV draws so slowly that the highlight would come late */
   .card:hover .frame, .card:focus-visible .frame, html[data-tv] .card:focus .frame { transform: translateY(-.25rem) scale(1.035); box-shadow: 0 1rem 2rem rgba(0, 0, 0, .55); }
   .btn { transition: background .15s, transform .1s; }
   .btn:active { transform: scale(.96); }

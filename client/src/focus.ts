@@ -39,10 +39,17 @@ function step(dir: string) {
   const cur = document.activeElement as HTMLElement | null
   const scope = (cur && !idle(cur) && cur.closest('[data-trap]')) || [...document.querySelectorAll('[data-trap]')].pop() || document
   const from = cur && !idle(cur) ? cur.getBoundingClientRect() : null
-  const all = [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(e => e !== cur && visible(e) && !e.closest('[inert]'))
+  // A library page has hundreds of cards and a TV is slow, so each is measured once.
+  const rects = new Map<HTMLElement, DOMRect>(), rect = (e: HTMLElement) => rects.get(e)!
+  const all = [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(e => {
+    if (e === cur) return false
+    const r = e.getBoundingClientRect()
+    rects.set(e, r)
+    return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[inert]')
+  })
   if (!from) {
     // a page with nothing in it still has its header
-    const first = all.find(e => e.hasAttribute('data-autofocus')) || all.find(e => e.getBoundingClientRect().bottom > 0 && !e.closest('header')) || all[0]
+    const first = all.find(e => e.hasAttribute('data-autofocus')) || all.find(e => rect(e).bottom > 0 && !e.closest('header')) || all[0]
     return first ? (moved = true, go(first), true) : false
   }
   const cx = from.left + from.width / 2, cy = from.top + from.height / 2
@@ -51,12 +58,12 @@ function step(dir: string) {
   const near = (list: HTMLElement[]) => {
   // Up and down go to the nearest row first, even if a farther row lines up better.
   if (dir === 'ArrowUp' || dir === 'ArrowDown') {
-    const row = Math.min(...list.map(e => { const r = e.getBoundingClientRect(); const d = (r.top + r.height / 2 - cy) * (dir === 'ArrowUp' ? -1 : 1); return d < 1 ? Infinity : d }))
-    list = list.filter(e => { const r = e.getBoundingClientRect(); return (r.top + r.height / 2 - cy) * (dir === 'ArrowUp' ? -1 : 1) < row + 100 })
+    const row = Math.min(...list.map(e => { const r = rect(e); const d = (r.top + r.height / 2 - cy) * (dir === 'ArrowUp' ? -1 : 1); return d < 1 ? Infinity : d }))
+    list = list.filter(e => { const r = rect(e); return (r.top + r.height / 2 - cy) * (dir === 'ArrowUp' ? -1 : 1) < row + 100 })
   }
   let best: HTMLElement | null = null, bestScore = Infinity
   for (const e of list) {
-    const r = e.getBoundingClientRect()
+    const r = rect(e)
     const ex = r.left + r.width / 2, ey = r.top + r.height / 2
     const dx = ex - cx, dy = ey - cy
     // distance along the axis of travel, and drift off it

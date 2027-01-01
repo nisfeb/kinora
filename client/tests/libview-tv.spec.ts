@@ -6,7 +6,7 @@ async function open(page: Page) {
   await tvMode(page); await owner(page)
   await page.route(/\/api\/items\?/, async r => {
     const a = await r.fetch(), b = await a.json()
-    await r.fulfill({ response: a, json: { ...b, total: 60, items: Array.from({ length: 60 }, (_, i) => ({ ...b.items[i % b.items.length], ref: '~fed:many' + i, ...i === 1 && { title: LONG, year: 1987 } })) } })
+    await r.fulfill({ response: a, json: { ...b, total: 60, items: Array.from({ length: 60 }, (_, i) => ({ ...b.items[i % b.items.length], ref: '~fed:many' + i, unwatched: 5, watch: null, ...i === 1 && { title: LONG, year: 1987 } })) } })
   })
   await page.goto('/#/lib/' + encodeURIComponent('~fed:movies'))
   await expect(page.locator('.grid .card').first()).toBeVisible()
@@ -56,4 +56,15 @@ test('the arrows of a TV walk the grid and the list', async ({ page }) => {
   for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown')
   await expect(page.locator('.list td a:focus')).toBeInViewport()
   await page.screenshot({ path: 'shots/libview-tv-list.png' })
+})
+
+// A TV took 200 ms to draw one frame of an animated highlight over blurred badges, so a press was answered a second late.
+test('the highlight moves at once on a TV, with no animation and no blur on the cards', async ({ page }) => {
+  await open(page)
+  await page.locator('.grid .card').first().focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator('.grid .card').nth(1)).toBeFocused()
+  expect(await page.locator('.grid .card .frame').evaluateAll(all => all.filter(e => getComputedStyle(e).transitionDuration !== '0s').length)).toBe(0)
+  await expect(page.locator('.grid .count')).toHaveCount(60)
+  expect(await page.locator('.grid .card *').evaluateAll(all => all.filter(e => getComputedStyle(e).backdropFilter !== 'none').length)).toBe(0)
 })
