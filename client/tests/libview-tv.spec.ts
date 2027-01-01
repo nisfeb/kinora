@@ -38,6 +38,15 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [3840, 2160], [960, 54
     await page.screenshot({ path: `shots/libview-tv-${width}-focus.png` })
   })
 
+test('the keyboard of a TV does not make the posters smaller', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 540 })
+  await open(page)
+  const wide = () => page.locator('.grid .card').first().evaluate(e => e.getBoundingClientRect().width)
+  const before = await wide()
+  await page.setViewportSize({ width: 960, height: 300 })
+  expect(await wide()).toBe(before)
+})
+
 test('the arrows of a TV walk the grid and the list', async ({ page }) => {
   await open(page)
   const view = page.getByRole('button', { name: 'View' })

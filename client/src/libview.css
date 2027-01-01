@@ -1,14 +1,15 @@
 /* Poster sizes for every grid, and the list view of a library (libview.tsx).
    "html" is there to win over style.css, which is loaded later. */
-:root { --gw: var(--cw); --gcap: 2.5rem; --ggap: .7rem; --gmin: 4.5rem; }
+:root { --gw: var(--cw); --gcap: 2.5rem; --ggap: .7rem; --gmin: 4.5rem; --gh: 100vh; }
 /* A TV is seen from across the room, so the title keeps its size and gets one line. */
-html[data-tv] { --gcap: 1.8rem; --ggap: .6rem; --gmin: 4rem; }
+/* Its keyboard takes half of the window, and the posters must not shrink for that. So the height comes from the width, 16:9. */
+html[data-tv] { --gcap: 1.8rem; --ggap: .6rem; --gmin: 4rem; --gh: max(100vh, 56.25vw); }
 /* Small: a third of the screen under the header, the title and the tools, less the caption and the gap.
    --libtop is the measured height of the title and the tools, which may wrap (useBarHeight). The 5.5rem are the
    header and the space around. A change of those needs a change here, and tests/libview.spec.ts tells.
    Under --gmin a poster says nothing, so a very low window gets fewer rows. */
 html:is([data-view="small"], [data-view="list"]) .grid {
-  --gw: clamp(var(--gmin), ((100vh - var(--libtop, 2.75rem) - 5.5rem - 2 * var(--ggap)) / 3 - var(--gcap)) * 2 / 3, 11rem);
+  --gw: clamp(var(--gmin), ((var(--gh) - var(--libtop, 2.75rem) - 5.5rem - 2 * var(--ggap)) / 3 - var(--gcap)) * 2 / 3, 11rem);
 }
 html[data-view="large"] { --gw: calc(var(--cw) * 1.35); }
 html .grid { grid-template-columns: repeat(auto-fill, minmax(var(--gw), 1fr)); }
