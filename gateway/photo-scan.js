@@ -72,7 +72,7 @@ export async function render(dir, file, tag, size, { ms = 120_000, signal, nice 
 
 export class Work {
   #db; #dir; #vec; #busy; #log; #emit; #o; #ac = new AbortController(); #run = null; #wake = null; #timer = null;
-  #want = new Set(); #hard = new Set(); #later = new Set(); #dirty = new Set(); #told = 0; #flushed = 0; #vips = { at: 0, ok: false };
+  #want = new Set(); #hard = new Set(); #at = { files: 0, ai: 0 }; #away = new Set(); #dirty = new Set(); #told = 0; #flushed = 0; #vips = { at: 0, ok: false };
   #guide = null; #resting = false; #waiters = []; #walking = false; #viewers = 0; #waiting = []; #making = new Map(); #trimmed = 0;
   scan = { running: false, lib: null, phase: 'files', seen: 0, total: 0, errors: [] };
 
@@ -130,15 +130,20 @@ export class Work {
         if (this.#want.size) {
           const w = this.#want.values().next().value;
           this.#want.delete(w);
-          this.#later.clear();
+          this.#at = { files: 0, ai: 0 }; // a scan starts the passes again, and a folder that was gone may be back
+          this.#away.clear();
           const hard = this.#hard.delete(w);
           for (const l of w === '*' ? this.#db.prepare('SELECT id FROM libs').all().map((r) => r.id) : [w]) await this.#walk(l, hard);
           continue;
         }
-        const row = (await this.hasVips()) && this.#next('w IS NULL AND error IS NULL');
-        if (row) { this.#note('files', row.lib); await this.#one(row); continue; }
-        const ai = this.#vec.state() !== 'off' && this.#next('w IS NOT NULL AND vec IS NULL');
-        if (ai && this.#vec.state() === 'on') { this.#note('ai', ai.lib); if (await this.#learn()) await this.#embed(ai); else await this.#sleep(this.#o.poll); continue; }
+        const row = (await this.hasVips()) && this.#next('w IS NULL AND error IS NULL', 'files');
+        if (row) { this.#at.files = row.r; this.#note('files', row.lib); await this.#one(row); continue; }
+        const ai = this.#vec.state() !== 'off' && this.#next('w IS NOT NULL AND vec IS NULL', 'ai');
+        if (ai && this.#vec.state() === 'on') {
+          this.#note('ai', ai.lib);
+          if (await this.#learn()) { this.#at.ai = ai.r; await this.#embed(ai); } else await this.#sleep(this.#o.poll);
+          continue;
+        }
         if (this.#want.size) continue; // asked for while the above was awaited
         this.#idle();
         this.#resting = true;
@@ -154,9 +159,16 @@ export class Work {
     this.scan.running = false;
   }
 
-  #next(where) {
-    const skip = JSON.stringify([...this.#later]);
-    return this.#db.prepare(`SELECT id, lib, path, album, name, tag, size, mtime, w, h, cam FROM photos WHERE ${where} AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`).get(skip);
+  // The next picture to do, after the last one of this pass. A picture that cannot be had now stays as it is and is passed,
+  // and a scan starts the pass again. A library whose folder is gone waits for the scan.
+  #next(where, pass) {
+    return this.#db.prepare(`SELECT rowid AS r, id, lib, path, album, name, tag, size, mtime, w, h, cam FROM photos WHERE ${where} AND rowid > ? AND lib NOT IN (SELECT value FROM json_each(?)) ORDER BY rowid LIMIT 1`).get(this.#at[pass], JSON.stringify([...this.#away]));
+  }
+  // a file that cannot be had: is it the file, or the whole folder (a share that is not mounted)?
+  async #lost(lib) {
+    for (const d of this.#db.prepare('SELECT path FROM roots WHERE lib = ?').all(lib)) if (await stat(d.path).then((s) => s.isDirectory(), () => false)) return;
+    this.#away.add(lib);
+    this.#log(`the folder of photo library ${lib} is gone, and its work waits for the next scan`);
   }
 
   // ---- progress
@@ -350,7 +362,7 @@ export class Work {
     } catch (e) {
       if (sig.aborted) return;
       // a file that cannot be had now (a share that went away) is tried again at the next look, and is not marked
-      if (await stat(row.path).then((s) => !s.isFile(), () => true)) { this.#later.add(row.id); return; }
+      if (await stat(row.path).then((s) => !s.isFile(), () => true)) { await this.#lost(row.lib); return; }
       fail(short(e));
       this.#log(`a picture could not be made: ${short(e)}`);
     }
@@ -371,7 +383,7 @@ export class Work {
       // the AI could not read this picture: an empty vector says so, and it is not asked again. Anything else is the AI
       // or the disk, and waits for the AI's rest to end.
       if (e.picture) db.prepare("UPDATE photos SET vec = x'' WHERE id = ? AND tag = ?").run(row.id, row.tag);
-      else { this.#later.add(row.id); await this.#sleep(this.#o.poll); }
+      else { await this.#lost(row.lib); await this.#sleep(this.#o.poll); }
     }
     this.#tell();
   }

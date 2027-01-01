@@ -317,6 +317,22 @@ test('a picture that failed from the share is tried again by the timer, the othe
   await w.stop();
 });
 
+test('pictures that are gone are passed once, and a library whose folder is gone waits for the scan', { ...T, timeout: 60_000 }, async () => {
+  const data = tmp(), x = tmp(), y = tmp(), logs = [];
+  const p = new Photos({ dir: data, profiles: () => ps, work: { first: 0, poll: 50 }, log: (m) => logs.push(m) });
+  p.start(); live.push(p);
+  const X = (await p.save(null, { name: 'X', paths: [x] })).id, Y = (await p.save(null, { name: 'Y', paths: [y] })).id;
+  await p.work.settled();
+  rmSync(y, { recursive: true });
+  const ghosts = (tag, lib, root, n) => p.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+    INSERT INTO photos (id, lib, path, album, name, size, mtime, tag) SELECT printf('%s%015x', ?, i), ?, ? || '/' || i || '.png', '', 'g', 1, 1, printf('%012x', i) FROM n`).run(n, tag, lib, root);
+  ghosts('a', X, x, 20_000); ghosts('b', Y, y, 20_000);
+  p.work.kick('none'); await p.work.settled();
+  assert.equal(p.db.prepare('SELECT count(*) AS n FROM photos WHERE w IS NULL AND error IS NULL').get().n, 40_000, 'nothing is marked: they are still there to be had');
+  assert.equal(logs.filter((m) => /is gone/.test(m)).length, 1, 'the folder of Y is found gone once, and Y is left');
+  await p.stop(); p.close();
+});
+
 test('removing a library deletes its copies and not the pictures', T, async () => {
   const w = await world();
   await w.p.remove(w.B);
