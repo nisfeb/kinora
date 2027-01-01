@@ -72,14 +72,14 @@ export async function render(dir, file, tag, size, { ms = 120_000, signal, nice 
 
 export class Work {
   #db; #dir; #vec; #busy; #log; #emit; #o; #ac = new AbortController(); #run = null; #wake = null; #timer = null;
-  #want = new Set(); #hard = new Set(); #at = { files: 0, ai: 0 }; #away = new Set(); #dirty = new Set(); #told = 0; #flushed = 0; #vips = { at: 0, ok: false };
+  #want = new Set(); #hard = new Set(); #at = { files: 0, ai: 0 }; #away = new Set(); #dirty = new Map(); #sent = new Map(); #late = null; #told = 0; #vips = { at: 0, ok: false };
   #guide = null; #resting = false; #waiters = []; #walking = false; #viewers = 0; #waiting = []; #making = new Map(); #trimmed = 0;
   scan = { running: false, lib: null, phase: 'files', seen: 0, total: 0, errors: [] };
 
   // busy() is true while anything plays or a media scan runs. emit(name, data) tells of 'scan' and 'changed' (a lib id).
-  constructor({ db, dir, vec, busy = () => false, log = () => {}, emit = () => {}, first = 20_000, poll = 5000, every = 0, cap = 2 * 2 ** 30, ms = 120_000, bytes = MAX_BYTES, pixels = MAX_PIXELS }) {
+  constructor({ db, dir, vec, busy = () => false, log = () => {}, emit = () => {}, first = 20_000, poll = 5000, every = 0, gap = 5000, slow = 30_000, cap = 2 * 2 ** 30, ms = 120_000, bytes = MAX_BYTES, pixels = MAX_PIXELS }) {
     this.#db = db; this.#dir = dir; this.#vec = vec; this.#busy = busy; this.#log = log; this.#emit = emit;
-    this.#o = { first, poll, every, cap, ms, bytes, pixels };
+    this.#o = { first, poll, every, gap, slow, cap, ms, bytes, pixels };
   }
 
   start() {
@@ -92,6 +92,7 @@ export class Work {
   async stop() {
     this.#ac.abort();
     clearInterval(this.#timer);
+    clearTimeout(this.#late);
     this.#wake?.();
     // a share that does not answer must not hold up the end of the gateway
     await Promise.race([this.#run, new Promise((r) => setTimeout(r, 5000).unref())]);
@@ -162,7 +163,7 @@ export class Work {
   // The next picture to do, after the last one of this pass. A picture that cannot be had now stays as it is and is passed,
   // and a scan starts the pass again. A library whose folder is gone waits for the scan.
   #next(where, pass) {
-    return this.#db.prepare(`SELECT rowid AS r, id, lib, path, album, name, tag, size, mtime, w, h, cam FROM photos WHERE ${where} AND rowid > ? AND lib NOT IN (SELECT value FROM json_each(?)) ORDER BY rowid LIMIT 1`).get(this.#at[pass], JSON.stringify([...this.#away]));
+    return this.#db.prepare(`SELECT rowid AS r, id, lib, path, album, name, tag, size, mtime, w, h, cam, best, pick FROM photos WHERE ${where} AND rowid > ? AND lib NOT IN (SELECT value FROM json_each(?)) ORDER BY rowid LIMIT 1`).get(this.#at[pass], JSON.stringify([...this.#away]));
   }
   // a file that cannot be had: is it the file, or the whole folder (a share that is not mounted)?
   async #lost(lib) {
@@ -187,13 +188,28 @@ export class Work {
       const todo = this.#db.prepare(`SELECT count(*) AS n FROM photos WHERE ${s.phase === 'ai' ? 'w IS NOT NULL AND vec IS NULL' : 'w IS NULL AND error IS NULL'}`).get().n;
       s.total = s.seen + todo;
     }
-    if (force || now - this.#flushed > 5000) this.#flush();
+    this.#flush();
     this.#emit('scan', this.status());
   }
+  // Each change of what viewers see goes in `dirty` with two marks: whether the good set was touched (those who see only the
+  // good ones are told only then), and whether it only grew. A library is told at most once in `gap` ms, and in `slow` ms
+  // while it only grows (a scan of new pictures), since each event makes every open page drop its cache. What is held back
+  // goes out when the time is up.
+  #dirt(lib, best, grow) {
+    const d = this.#dirty.get(lib);
+    this.#dirty.set(lib, { best: best || !!d?.best, grow: grow && (d?.grow ?? true) });
+  }
   #flush() {
-    this.#flushed = Date.now();
-    for (const l of this.#dirty) this.#emit('changed', { lib: l });
-    this.#dirty.clear();
+    const now = Date.now();
+    let wait = Infinity;
+    for (const [lib, d] of this.#dirty) {
+      const due = (this.#sent.get(lib) ?? 0) + (d.grow ? this.#o.slow : this.#o.gap);
+      if (due > now) { wait = Math.min(wait, due - now); continue; }
+      this.#dirty.delete(lib);
+      this.#sent.set(lib, now);
+      this.#emit('changed', { lib, best: d.best });
+    }
+    if (wait < Infinity && !this.#late) this.#late = setTimeout(() => { this.#late = null; this.#flush(); }, wait + 5).unref();
   }
   #idle() {
     if (!this.scan.running) return;
@@ -233,7 +249,6 @@ export class Work {
     await this.#sweep(id, seen, failed);
     this.#walking = false;
     Object.assign(s, { seen: 0, total: 0 });
-    this.#dirty.add(id);
     this.#tell(true);
   }
 
@@ -246,7 +261,7 @@ export class Work {
     const visited = new Set([real]);
     const todo = [[root, real, '']];
     const put = this.#db.prepare('INSERT INTO photos (id, lib, path, album, name, size, mtime, tag, pick) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, (SELECT v FROM picks WHERE lib = ?2 AND id = ?1))');
-    const got = this.#db.prepare('SELECT id, size, mtime, tag FROM photos WHERE path = ?');
+    const got = this.#db.prepare('SELECT id, size, mtime, tag, w, best FROM photos WHERE path = ?');
     const changed = this.#db.prepare('UPDATE photos SET size = ?, mtime = ?, tag = ?, w = NULL, h = NULL, vec = NULL, error = NULL WHERE id = ?');
     while (todo.length) {
       await this.#calm();
@@ -285,7 +300,7 @@ export class Work {
           const size = st.size, mtime = Math.floor(st.mtimeMs);
           const tag = hash(abs, size, mtime).slice(0, 12), row = got.get(abs);
           if (row && row.size === size && row.mtime === mtime) { /* as it was */ } else if (!row) put.run(hash(lib.id, abs).slice(0, 16), lib.id, abs, rel, stem, size, mtime, tag);
-          else { changed.run(size, mtime, tag, row.id); this.#forget([row.tag]); }
+          else { changed.run(size, mtime, tag, row.id); this.#forget([row.tag]); if (row.w !== null) this.#dirt(lib.id, row.best === 1, false); }
           this.scan.seen++;
           this.scan.total = Math.max(this.scan.total, this.scan.seen);
           this.#tell();
@@ -305,13 +320,14 @@ export class Work {
     const db = this.#db;
     let at = 0;
     for (;;) {
-      const rows = db.prepare('SELECT rowid AS r, id, path, tag FROM photos WHERE lib = ? AND rowid > ? ORDER BY rowid LIMIT 2000').all(id, at);
+      const rows = db.prepare('SELECT rowid AS r, id, path, tag, w, best FROM photos WHERE lib = ? AND rowid > ? ORDER BY rowid LIMIT 2000').all(id, at);
       if (!rows.length) return;
       at = rows.at(-1).r;
       const gone = rows.filter((r) => !seen.has(r.path) && !failed.some((d) => under(r.path, d)));
       if (gone.length) {
         db.prepare('DELETE FROM photos WHERE id IN (SELECT value FROM json_each(?))').run(JSON.stringify(gone.map((r) => r.id)));
         await this.#forget(gone.map((r) => r.tag));
+        if (gone.some((r) => r.w !== null)) this.#dirt(id, gone.some((r) => r.w !== null && r.best === 1), false);
       }
       await new Promise(setImmediate);
     }
@@ -355,10 +371,11 @@ export class Work {
       const ai = this.#vec.present();
       const cam = ai ? 0 : await exec('vipsheader', ['-f', 'exif-ifd2-ExposureTime', file], { timeout: 30_000, env: raw ? ENV : SAFE, signal: sig }).then(() => 1, () => 0);
       const p = { ...row, w: turn ? h : w, h: turn ? w : h, cam, vec: null };
-      const n = db.prepare('UPDATE photos SET w = ?, h = ?, taken = ?, cam = ?, best = COALESCE(pick, ?), error = NULL WHERE id = ? AND tag = ?').run(p.w, p.h, taken, cam, guess(p, null, ai), row.id, row.tag);
+      const g = guess(p, null, ai), best = row.pick ?? g;
+      const n = db.prepare('UPDATE photos SET w = ?, h = ?, taken = ?, cam = ?, best = COALESCE(pick, ?), error = NULL WHERE id = ? AND tag = ?').run(p.w, p.h, taken, cam, g, row.id, row.tag);
       if (!n.changes) await this.#forget([row.tag]); // removed or changed while it was made
       this.scan.seen++;
-      this.#dirty.add(row.lib);
+      this.#dirt(row.lib, best === 1, true);
     } catch (e) {
       if (sig.aborted) return;
       // a file that cannot be had now (a share that went away) is tried again at the next look, and is not marked
@@ -375,8 +392,9 @@ export class Work {
       const file = copy(this.#dir, row.tag, 480);
       if (!(await stat(file).catch(() => null))) await render(this.#dir, await this.#real(row), row.tag, 480, { signal: this.#ac.signal, nice: true, raw: RAW.has(extname(row.path).toLowerCase()) });
       const vec = await this.#vec.ask({ image: file });
-      db.prepare('UPDATE photos SET vec = ?, best = COALESCE(pick, ?) WHERE id = ? AND tag = ?').run(vec, guess({ ...row, vec }, this.#guide, true), row.id, row.tag);
-      this.#dirty.add(row.lib);
+      const g = guess({ ...row, vec }, this.#guide, true), best = row.pick ?? g;
+      db.prepare('UPDATE photos SET vec = ?, best = COALESCE(pick, ?) WHERE id = ? AND tag = ?').run(vec, g, row.id, row.tag);
+      if (best !== row.best) this.#dirt(row.lib, true, best === 1); // the words find it now: the page is the same
       this.scan.seen++;
     } catch (e) {
       if (this.#ac.signal.aborted) return;
@@ -421,18 +439,23 @@ export class Work {
       }
     }
     if (db.prepare("SELECT 1 FROM meta WHERE key = 'best' AND value = ?").get(HASH)) return true;
-    const sel = db.prepare('SELECT rowid AS r, id, album, name, path, w, h, cam, vec FROM photos WHERE w IS NOT NULL AND rowid > ? ORDER BY rowid LIMIT 500');
+    const sel = db.prepare('SELECT rowid AS r, id, lib, album, name, path, w, h, cam, best, pick, vec FROM photos WHERE w IS NOT NULL AND rowid > ? ORDER BY rowid LIMIT 500');
     const set = db.prepare('UPDATE photos SET best = COALESCE(pick, ?) WHERE id = ?');
+    const moved = new Set();
     for (let at = 0;;) {
       const rows = sel.all(at);
       if (!rows.length) break;
       at = rows.at(-1).r;
-      for (const p of rows) set.run(guess(p, this.#guide, true), p.id);
+      for (const p of rows) {
+        const g = guess(p, this.#guide, true);
+        set.run(g, p.id);
+        if ((p.pick ?? g) !== p.best) moved.add(p.lib);
+      }
       await new Promise(setImmediate);
       if (this.#ac.signal.aborted) return false;
     }
     db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('best', ?)").run(HASH);
-    for (const l of db.prepare('SELECT id FROM libs').all()) this.#dirty.add(l.id);
+    for (const l of moved) this.#dirt(l, true, false);
     return true;
   }
 

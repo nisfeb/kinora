@@ -99,7 +99,8 @@ export class Photos extends EventEmitter {
     const rows = this.db.prepare('SELECT lib, level FROM allowed WHERE pid = ?').all(who.pid);
     return { all: rows.filter((r) => r.level === 'all').map((r) => r.lib), best: rows.filter((r) => r.level === 'best').map((r) => r.lib), owner: false };
   }
-  may(who) { const a = this.access(who); return [...a.all, ...a.best]; }
+  // `best` false leaves out the libraries that the profile sees only the good ones of, for a change that is not of the good ones
+  may(who, best = true) { const a = this.access(who); return best ? [...a.all, ...a.best] : a.all; }
 
   // A profile that is gone must not leave its access to one that is made again with the same id
   forget(pid) { this.db.prepare('DELETE FROM allowed WHERE pid = ?').run(pid); }
@@ -366,7 +367,7 @@ export class Photos extends EventEmitter {
       if (pick === null) this.db.prepare('DELETE FROM picks WHERE lib = ? AND id = ?').run(lib, id);
       else this.db.prepare('INSERT OR REPLACE INTO picks (lib, id, v) VALUES (?, ?, ?)').run(lib, id, pick);
     });
-    this.emit('changed', { lib });
+    this.emit('changed', { lib, best: row.best === 1 || best === 1 });
     return card({ ...row, pick, best }, true);
   }
 
