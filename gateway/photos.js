@@ -39,6 +39,12 @@ const steps = [`
 // ("car") to 0.16, unrelated pictures 0.02 (median), and a thing that is in no picture mostly under 0.06. The best
 // comes first, so one wrong picture at the end costs less than a right one that is not found. The knob is CUT.
 const CUT = 0.06;
+
+// The last folder is the name of an album. Phones sort into 2024/05, and there "05" alone would say nothing.
+export function albumName(album) {
+  const m = /(?:^|\/)((?:19|20)\d\d)\/(0[1-9]|1[0-2])$/.exec(album);
+  return m ? new Date(Date.UTC(+m[1], +m[2] - 1)).toLocaleDateString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : album.slice(album.lastIndexOf('/') + 1);
+}
 const SLICE = 1000; // rows of a search between two turns of the event loop
 const MONTHS = ['january jan', 'february feb', 'march mar', 'april apr', 'may', 'june jun', 'july jul', 'august aug', 'september sep sept', 'october oct', 'november nov', 'december dec'];
 const ID = /^[a-z0-9-]{1,32}$/;
@@ -151,7 +157,7 @@ export class Photos extends EventEmitter {
       FROM photos g WHERE lib = ?1 AND w IS NOT NULL${only} GROUP BY album ORDER BY max(taken) DESC, album`).all(lib)
       .map((r) => {
         const [id, tag] = r.c.split(' ');
-        return { album: r.album, name: r.album ? r.album.slice(r.album.lastIndexOf('/') + 1) : name, count: r.count, cover: url({ id, tag }, 'thumb'), from: r.from, to: r.to };
+        return { album: r.album, name: r.album ? albumName(r.album) : name, count: r.count, cover: url({ id, tag }, 'thumb'), from: r.from, to: r.to };
       });
   }
 

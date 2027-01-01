@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { Photos } from './photos.js';
+import { nameDate } from './photo-scan.js';
+import { albumName, Photos } from './photos.js';
 import { spot } from './testing/photo-ai-stub.js';
 import { call } from './routes-testkit.js';
 import photoRoutes from './routes/photos.js';
@@ -422,4 +423,12 @@ test('the routes check the input and send the right file', T, async () => {
   assert.equal((await call(routes, 'GET', mine.items[0].thumb.replace('thumb', 'huge'), { who: KID, res })).status, 404);
   assert.ok(routes.filter((r) => r[1].startsWith('/api/admin/photos')).every((r) => r[2] === 'owner'));
   await w.stop();
+});
+
+test('names of albums and dates in the file names of phones', () => {
+  assert.equal(albumName('Jo/2024/05'), 'May 2024');
+  assert.deepEqual(['2024/13', 'Trips/Rome', '05'].map(albumName), ['13', 'Rome', '05']);
+  assert.equal(nameDate('17-08-02 14-31-13 1854'), Date.UTC(2017, 7, 2, 14, 31, 13));
+  assert.equal(nameDate('17-13-02 14-31-13 1854'), null);
+  assert.equal(nameDate('IMG_20240131_142500_123'), Date.UTC(2024, 0, 31, 14, 25));
 });

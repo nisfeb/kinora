@@ -33,7 +33,10 @@ const day = (y, m, d, h = 0, i = 0, s = 0) => {
 };
 
 // When the picture was taken by its file name: IMG_20240131_142500.jpg, 2024-01-31 14.25.00.jpg. EXIF has no zone, and this has none.
+// The Nextcloud app of an iPhone writes a short year: 17-08-02 14-31-13 1854.jpg.
 export function nameDate(name) {
+  const n = /^(\d\d)-(\d\d)-(\d\d) (\d\d)-(\d\d)-(\d\d)(?!\d)/.exec(name);
+  if (n) return day(2000 + +n[1], +n[2], +n[3], +n[4], +n[5], +n[6]);
   const m = /(?<!\d)((?:19|20)\d\d)[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?!\d)(?:[ T_.-]?(\d\d)[:._-]?(\d\d)[:._-]?(\d\d)(?!\d))?/.exec(name);
   return m ? (day(+m[1], +m[2], +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0)) ?? day(+m[1], +m[2], +m[3])) : null;
 }
