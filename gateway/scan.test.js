@@ -208,6 +208,22 @@ test('one of two folders that is empty now keeps the whole library', async (t) =
   assert.equal(s.items.size, 2);
 });
 
+test('a sound track is not a film, and a sheet of stills with the name of the film is not its poster', async (t) => {
+  const s = setup('movie', { probe: async (p) => (p.includes('track') ? info({ video: null, audio: [{ index: 0, codec: 'aac', channels: 2 }] }) : info()) });
+  t.after(s.done);
+  const jpeg = (w, h) => { const b = Buffer.from('ffd8ffc0001108000000000301220002110103110100', 'hex'); b.writeUInt16BE(h, 7); b.writeUInt16BE(w, 9); return b; };
+  s.put('A (2001)/A (2001).mkv');
+  s.put('A (2001)/Audio 2 ch/A audio track.mp4');
+  s.put('A (2001)/A (2001).jpg', jpeg(850, 770));
+  s.put('B (2002)/B (2002).mkv');
+  s.put('B (2002)/B (2002).jpg', jpeg(334, 473));
+  await s.scanner.scan('l');
+  assert.equal(s.items.size, 2);
+  const poster = (n) => db(s).prepare("SELECT path FROM art WHERE iid = ? AND kind = 'poster'").get(s.byTitle(n).id)?.path;
+  assert.match(poster('A'), /^auto:/);
+  assert.equal(poster('B'), join(s.root, 'B (2002)', 'B (2002).jpg'));
+});
+
 test('a picture over 25 MiB is not used', async (t) => {
   const s = setup();
   t.after(s.done);

@@ -6,10 +6,26 @@ import * as fsp from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileTitle, forget, isPromo, keep, looseTitle, parseName, showTitle, skipDir, titleYear } from './names.js';
 import { cert, nr, parseNfo } from './nfo.js';
+import { sniff } from './custom.js';
 import { episodeSteps, episodesIn, limitsKey, settle } from './series.js';
 
 const VIDEO = new Set(['.mkv', '.mp4', '.m4v', '.avi', '.mov', '.wmv', '.ts', '.m2ts', '.mpg', '.mpeg', '.webm', '.flv', '.ogv']);
 const AUDIO = new Set(['.mp3', '.m4a', '.aac', '.flac', '.ogg', '.oga', '.opus', '.wav', '.aiff', '.aif', '.wma', '.m4b']);
+// A picture with the name of the film is often a sheet of stills. Those are wide or square, and a poster is not.
+async function upright(p) {
+  if (!p) return null;
+  const f = await fsp.open(p.path).catch(() => null);
+  if (!f) return p;
+  try {
+    const { buffer, bytesRead } = await f.read(Buffer.alloc(1 << 18), 0, 1 << 18, 0);
+    const s = sniff(buffer.subarray(0, bytesRead));
+    return s && s.w > s.h * 0.85 ? null : p;
+  } catch {
+    return p;
+  } finally {
+    await f.close();
+  }
+}
 const IMG = ['.jpg', '.jpeg', '.png', '.webp'];
 const SUBS = new Set(['.srt', '.vtt', '.ass', '.ssa']);
 const MAX_NFO = 1 << 18;
@@ -1271,6 +1287,7 @@ export class Scanner extends EventEmitter {
       if (!root || !info) continue;
       const f = { ...row, info, dir: dirname(row.path), base: basename(row.path, extname(row.path)), root, ms: Math.round(Number(info.duration) || 0) };
       if (kind === 'movie' && f.ms < 60_000 && f.dir !== root && isPromo(basename(f.dir), f.base)) continue;
+      if (kind === 'movie' && info.video === null && info.audio?.length) continue; // a sound track beside a film is not a film
       files.push(f);
     }
     if (kind === 'movie') for (const { path, dir } of files) add(titles, dir, fileTitle(path.split(sep).join('/')));
@@ -1351,8 +1368,8 @@ export class Scanner extends EventEmitter {
     for (const r of list) for (const f of r.files) {
       await rest();
       if (r.kind === 'movie') {
-        const own = namesake(r, f);
-        r.art.poster ??= sidecar(f.dir, [`${f.base}-poster`, f.base, ...(own ? ['poster', 'folder', 'cover'] : [])]);
+        const own = namesake(r, f), same = sidecar(f.dir, [f.base]);
+        r.art.poster ??= sidecar(f.dir, [`${f.base}-poster`]) ?? (same && (await this.#io(f.root, () => upright(same)).catch(() => same))) ?? (own ? sidecar(f.dir, ['poster', 'folder', 'cover']) : null);
         r.art.backdrop ??= sidecar(f.dir, [`${f.base}-fanart`, `${f.base}-backdrop`, ...(own ? ['fanart', 'backdrop', 'background'] : [])]);
       } else r.art.thumb ??= sidecar(f.dir, [`${f.base}-thumb`, f.base]);
     }
