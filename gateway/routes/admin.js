@@ -273,7 +273,7 @@ export function admin(ctx) {
   async function saveProfile(pid, b, base) {
     const pin = pinOf(b);
     const profile = profileOf(pid, b, base);
-    if (!base) ctx.auth.dropProfile(pid); // devices and a PIN may be left from one that was removed on the ship itself
+    if (!base) { ctx.auth.dropProfile(pid); ctx.photos?.forget(pid); } // devices and a PIN may be left from one that was removed on the ship itself
     await poke(ctx, { profile: { pid, profile } });
     if (pin !== undefined) await ctx.auth.setPin(pid, pin);
     return profOut(pid, profile, pin === undefined ? pins() : new Set(pin ? [pid] : []));
@@ -307,6 +307,7 @@ export function admin(ctx) {
     await poke(ctx, { 'drop-profile': { pid: params.pid } });
     const using = ctx.auth.devices().filter((d) => d.profile === params.pid);
     ctx.auth.dropProfile(params.pid);
+    ctx.photos?.forget(params.pid);
     for (const d of using) ctx.plays?.drop?.(d.id);
     return { ok: true };
   };

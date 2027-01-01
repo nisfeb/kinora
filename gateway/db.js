@@ -40,10 +40,13 @@ const steps = [`
   CREATE TABLE reports (iid TEXT PRIMARY KEY, who TEXT, at INTEGER);
 `];
 
-export function openDb(dir) {
+export const openDb = (dir) => openFile(dir, 'kinora.db', steps);
+
+// A private SQLite file of its own, brought to the last of its steps. photos.js keeps its own.
+export function openFile(dir, name, steps) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);
-  const file = join(dir, 'kinora.db');
+  const file = join(dir, name);
   closeSync(openSync(file, 'a', 0o600));
   chmodSync(file, 0o600);
   const db = new DatabaseSync(file);

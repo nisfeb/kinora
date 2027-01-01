@@ -3,9 +3,9 @@ import { spawn } from 'node:child_process';
 
 // Runs a program and gives its output. A path from outside is never an
 // option: callers pass it as file:<path> after -i.
-export function exec(cmd, args, { timeout = 120000, signal } = {}) {
+export function exec(cmd, args, { timeout = 120000, signal, env } = {}) {
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], signal, timeout, killSignal: 'SIGKILL' });
+    const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], signal, timeout, killSignal: 'SIGKILL', env });
     const out = [], err = [];
     let n = 0;
     p.stdout.on('data', (c) => { n += c.length; if (n > 256 << 20) p.kill('SIGKILL'); else out.push(c); });

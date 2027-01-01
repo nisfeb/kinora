@@ -8,7 +8,7 @@ const LOAD_MS = 10_000;
 
 // Signing in, profiles, and the event stream.
 export default function session(ctx) {
-  const { auth, ship, mirror, scanner, rooms } = ctx;
+  const { auth, ship, mirror, scanner, rooms, photos } = ctx;
   // Behind a proxy every socket address is the proxy's, so with trustProxy the
   // client is the right-most X-Forwarded-For entry, the one the proxy added.
   const ip = (req) => (ctx.config.trustProxy && req.headers['x-forwarded-for']?.split(',').pop().trim()) || req.socket.remoteAddress || '?';
@@ -18,7 +18,7 @@ export default function session(ctx) {
   };
   let streams = 0;
   const open = new Map(); // device id -> the end() of its streams, oldest first
-  for (const src of [mirror, scanner, rooms]) src?.setMaxListeners(MAX_STREAMS + 8);
+  for (const src of [mirror, scanner, rooms, photos]) src?.setMaxListeners(MAX_STREAMS + 8);
 
   // The first sign-in is also what connects the gateway to its ship, so this can
   // be asked before the catalog has been read. An answer without profiles would
@@ -91,6 +91,8 @@ export default function session(ctx) {
       [mirror, 'watch', 'watch', mine], [mirror, 'lists', 'lists', mine],
       [mirror, 'shares', 'shares', owner], [scanner, 'scan', 'scan', owner],
       [rooms, 'room', 'room', room], [rooms, 'room-over', 'room-over', any],
+      // photo libraries: who hears of a change is decided by the libraries that the profile may see
+      [photos, 'changed', 'library', async (w, e) => photos.may(w).includes(e.lib) && { lib: e.lib }], [photos, 'scan', 'photos', owner],
     ].filter(([src]) => src);
     const write = (event, data) => !done && res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     // `allowed` may answer later, and with what to send. An answer that cannot be had tells nothing.
@@ -104,7 +106,7 @@ export default function session(ctx) {
     let soon = null;
     const subs = feeds.map(([src, name, event, allowed]) => {
       // A scan changes the catalog many times a second, so those are gathered.
-      const f = event === 'library'
+      const f = event === 'library' && src === mirror
         ? () => { soon ??= setTimeout(() => { soon = null; tell(event, allowed); }, 250); }
         : (data) => tell(event, allowed, data);
       src.on(name, f);
