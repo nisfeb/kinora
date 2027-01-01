@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -100,6 +100,26 @@ test('the pick stays when the file changes', T, async () => {
   const now = (await list(p, OWNER, { lib: A })).items.find((i) => i.id === shot.id);
   assert.equal(now.pick, true);
   assert.equal(now.best, true);
+});
+
+test('the pick stays when the file is away for a scan, and goes with the library', T, async () => {
+  const { p, a, A } = await world();
+  const f = (await list(p, OWNER, { lib: A })).items.find((i) => i.name === 'PXL_20240615_101500');
+  p.pick(A, f.id, false);
+  // a folder below the root that turns empty, as a nested mount that dropped does
+  renameSync(join(a, 'Camera'), join(a, 'Camera.away'));
+  mkdirSync(join(a, 'Camera'));
+  p.scan(A); await p.work.settled();
+  assert.equal((await list(p, OWNER, { lib: A })).items.some((i) => i.id === f.id), false, 'the row is swept');
+  rmSync(join(a, 'Camera'), { recursive: true });
+  renameSync(join(a, 'Camera.away'), join(a, 'Camera'));
+  p.scan(A); await p.work.settled();
+  const now = (await list(p, OWNER, { lib: A })).items.find((i) => i.id === f.id);
+  assert.equal(now.pick, false, 'it has its pick again');
+  assert.equal(now.best, false, 'and the guess does not win over it');
+  assert.equal(p.db.prepare('SELECT count(*) AS n FROM picks').get().n, 1);
+  await p.remove(A);
+  assert.equal(p.db.prepare('SELECT count(*) AS n FROM picks').get().n, 0, 'only removing the library clears it');
 });
 
 test('the screensaver shows the good ones, all, or nothing, as each library says', T, async () => {

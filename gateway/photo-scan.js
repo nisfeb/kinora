@@ -225,7 +225,7 @@ export class Work {
     const inside = (p) => under(p, real);
     const visited = new Set([real]);
     const todo = [[root, real, '']];
-    const put = this.#db.prepare('INSERT INTO photos (id, lib, path, album, name, size, mtime, tag) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    const put = this.#db.prepare('INSERT INTO photos (id, lib, path, album, name, size, mtime, tag, pick) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, (SELECT v FROM picks WHERE lib = ?2 AND id = ?1))');
     const got = this.#db.prepare('SELECT id, size, mtime, tag FROM photos WHERE path = ?');
     const changed = this.#db.prepare('UPDATE photos SET size = ?, mtime = ?, tag = ?, w = NULL, h = NULL, vec = NULL, error = NULL WHERE id = ?');
     while (todo.length) {

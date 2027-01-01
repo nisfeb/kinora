@@ -30,6 +30,9 @@ const steps = [`
   CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
   CREATE INDEX photos_todo ON photos (lib) WHERE w IS NULL AND error IS NULL;
   CREATE INDEX photos_novec ON photos (lib) WHERE w IS NOT NULL AND vec IS NULL;
+`, `
+  CREATE TABLE picks (lib TEXT NOT NULL REFERENCES libs (id) ON DELETE CASCADE, id TEXT NOT NULL, v INTEGER NOT NULL, PRIMARY KEY (lib, id));
+  INSERT INTO picks SELECT lib, id, pick FROM photos WHERE pick IS NOT NULL;
 `];
 
 // A search shows a picture when its vector is close enough to the words. Right hits of SigLIP 2 score 0.06
@@ -353,7 +356,12 @@ export class Photos extends EventEmitter {
     const row = this.db.prepare('SELECT * FROM photos WHERE id = ? AND lib = ? AND w IS NOT NULL').get(id, lib);
     if (!row) throw missing();
     const pick = v === null ? null : v ? 1 : 0, best = pick ?? this.work.guess(row);
-    this.db.prepare('UPDATE photos SET pick = ?, best = ? WHERE id = ?').run(pick, best, id);
+    // the choice is kept by the id of the picture, which a sweep of its row does not touch: a file that is away for a scan gets it back
+    tx(this.db, () => {
+      this.db.prepare('UPDATE photos SET pick = ?, best = ? WHERE id = ?').run(pick, best, id);
+      if (pick === null) this.db.prepare('DELETE FROM picks WHERE lib = ? AND id = ?').run(lib, id);
+      else this.db.prepare('INSERT OR REPLACE INTO picks (lib, id, v) VALUES (?, ?, ?)').run(lib, id, pick);
+    });
     this.emit('changed', { lib });
     return card({ ...row, pick, best }, true);
   }

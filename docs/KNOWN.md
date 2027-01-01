@@ -29,7 +29,6 @@
 - Photos: EXIF has no time zone, so a date is read as UTC and shown as UTC. A picture with no EXIF and no date in its name takes the modified time of the file.
 - Photos: a share that stops answering inside a folder read can hold the scan. Stopping the gateway waits at most 5 seconds for it. Rows of what cannot be reached are kept, never deleted.
 - Photos: if the gateway is killed while a library is being removed, some small copies stay in the data folder and are not swept.
-- Photos: a choice of the owner (`pick`) belongs to the row of the picture. If the file is gone at a scan and comes back later, the choice is lost.
 - Photos: the good ones are a guess. The AI compares each picture with two fixed lists of descriptions, and the cut is a margin of 0.01. It was measured on a few hundred phone pictures. The AI reads a small copy of 480 pixels, and the margins of 20 public pictures then differ from those of the full picture by up to 0.02 (0.005 higher on average), and the int8 vectors add at most 0.006. So a picture near the cut can go either way.
 - Photos: a library of 50,000 pictures answers a list in 25 to 90 ms, and the longest the event loop is held is about 120 ms (a page 30,000 pictures deep across several libraries, which sorts them all). A search over 50,000 pictures takes about 0.35 s and holds the loop for about 20 ms at a time.
 - Photos: the gateway reads one picture at a time and only while nothing plays and no media scan runs. A first read of 7,000 large pictures from a network share takes a long time.
