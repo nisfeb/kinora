@@ -26,7 +26,7 @@ const MEDIA = path.join(here, 'media')
 const MUSIC = path.join(here, 'music') // made by make-media.sh
 const CODE = 'lidlut-tabwed-pillex-ridrup'
 const PIN = '1234'
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; frame-src https://www.youtube-nocookie.com"
 const CLIP = 40000
 const NO_LIMITS = { libs: [], items: [], age: null, unrated: false, allow: [], block: [], downloads: false, height: null, streams: null, until: null, folders: [] }
 
@@ -88,6 +88,7 @@ SHOWS.forEach(([id, title, year, rating, genres, art, seasons], i) => {
 ;[['reef', 'Reef Notes', 2020, 'PG', ['Documentary']], ['glass', 'The Glass Orchard', 2018, 'PG-13', ['Drama']], ['tern', 'Arctic Tern', 2022, 'G', ['Documentary']]].forEach(([id, title, year, rating, genres], i) =>
   add(base(id, { lib: 'films', kind: 'movie', ship: '~pel', ref: '~pel:' + id, from: '~pel', title, year, rating, genres, art: 1, summary: lorem[(i + 6) % lorem.length], duration: 5400000, people: [] })))
 
+for (const id of ['lantern', 'harbor', 'copper', 'salt']) items.get(id).trailer = 'aqz-KE-bpKQ' // a public short film, as a real key looks
 for (const id of ['lantern', 'vesper', 'copper']) items.get(id).collections = ['Lighthouse Cycle']
 for (const id of ['salt', 'moons']) items.get(id).collections = ['Cozy Nights']
 for (const id of ['lantern', 'harbor']) items.get(id).labels = ['staff-pick']
@@ -474,7 +475,14 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
         } else if (c.kind === 'episode') { const sib = siblings(c); d.next = sib[sib.indexOf(c) + 1] ? C(sib[sib.indexOf(c) + 1]) : null } else d.next = null
         const faces = facesOf(c)
         if (faces && Object.keys(faces).length) d.faces = faces
-        d.related = c.kind === 'movie' ? shown(pid).filter(i => i.kind === 'movie' && i !== c && i.genres.some(g => c.genres.includes(g))).slice(0, 8).map(C) : []
+        // as the gateway: the films of the first series that this profile may see, in release order, and not again in related
+        const seen = shown(pid).filter(i => i.kind === 'movie' && i !== c)
+        const set = c.kind === 'movie' && c.collections.find(n => seen.some(i => i.collections.includes(n)))
+        const more = set ? seen.filter(i => i.collections.includes(set)).sort((a, b) => (a.aired || String(a.year ?? 0)).localeCompare(b.aired || String(b.year ?? 0)) || (a.title < b.title ? -1 : 1)) : []
+        if (set) d.series = { name: set, items: more.map(C) }
+        d.related = c.kind === 'movie' ? seen.filter(i => !more.includes(i) && i.genres.some(g => c.genres.includes(g))).slice(0, 8).map(C) : []
+        // a trailer is YouTube's, so only a profile with no age limit is given one
+        if (c.trailer && access.age(pid) == null) d.trailer = c.trailer
         return send(res, 200, d)
       }
       if (p === '/api/search') {

@@ -240,7 +240,7 @@ export function Dialog(p: { label: string; class?: string; role?: AriaRole; chil
 
 // A dialog over a dimmed page. Escape closes it, and so does Back (but not while typing).
 // Both are swallowed here so that they do not also leave the screen behind it.
-export function Modal(p: { label: string; onClose: () => void; children: ComponentChildren; role?: AriaRole }) {
+export function Modal(p: { label: string; onClose: () => void; children: ComponentChildren; role?: AriaRole; class?: string }) {
   const close = useRef(p.onClose)
   close.current = p.onClose
   const me = useRef<HTMLDivElement>(null)
@@ -257,7 +257,7 @@ export function Modal(p: { label: string; onClose: () => void; children: Compone
   }, [])
   return (
     <div class="scrim" ref={me} onPointerDown={e => { down.current = e.target === e.currentTarget }} onClick={e => { if (down.current && e.target === e.currentTarget) p.onClose() }}>
-      <Dialog label={p.label} role={p.role}>{p.children}</Dialog>
+      <Dialog label={p.label} role={p.role} class={p.class}>{p.children}</Dialog>
     </div>
   )
 }
