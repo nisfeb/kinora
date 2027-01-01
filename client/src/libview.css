@@ -50,7 +50,7 @@ html:is([data-view="small"], [data-view="list"]) .grid .tc-y { font-size: .7rem;
 @media (min-width: 1101px) and (max-width: 1600px) {
   html[data-tv] .libtop { column-gap: .8rem; }
   html[data-tv] .library .bar-tools { gap: .3rem; }
-  html[data-tv] .library .bar-tools .btn { min-height: 2.4rem; padding: .3rem .6rem; font-size: .9rem; }
+  html[data-tv] .library .bar-tools .btn { min-height: 2.4rem; padding: .3rem .5rem; font-size: .9rem; }
 }
 
 @media (max-width: 700px) {

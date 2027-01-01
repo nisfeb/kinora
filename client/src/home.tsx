@@ -4,6 +4,7 @@ import { Card, epLine, fmtRun, img, isMusic, Row, useApi } from './api'
 import { useRestore } from './focus'
 import { href } from './route'
 import { RoomItem, RoomsRow } from './together'
+import { SurpriseButton } from './surprise'
 import { CardView, Icon, SkStrip, Strip } from './ui'
 
 export function Hero({ c }: { c: Card }) {
@@ -19,6 +20,7 @@ export function Hero({ c }: { c: Card }) {
         <div class="actions">
           {play && <a class="btn primary" href={href('play', c.ref) + (w ? '?at=' + c.watch!.pos : '')} data-autofocus data-fk={'hero'}><Icon n="play" />{w ? 'Resume' : 'Play'}</a>}
           <a class="btn" href={href('i', c.ref)} data-autofocus={!play || undefined}>Details</a>
+          <SurpriseButton scope="" />
         </div>
       </div>
     </section>
@@ -49,7 +51,7 @@ export function Home({ rooms, owner }: { rooms: RoomItem[]; owner?: boolean }) {
   )
   return (
     <>
-      {hero && <Hero c={hero} />}
+      {hero ? <Hero c={hero} /> : <div class="actions" style="margin: 1rem 0 0"><SurpriseButton scope="" /></div>}
       <RoomsRow rooms={rooms} />
       {rows.map(r => (
         <Strip key={r.id} title={r.title}>

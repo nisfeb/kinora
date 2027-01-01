@@ -29,6 +29,7 @@ const P: Record<string, string> = {
   retry: 'M17.65 6.35A8 8 0 1 0 19.73 14h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z',
   plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
   list: 'M14 10H3v2h11zm0-4H3v2h11zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2zM3 16h7v-2H3z',
+  sleep: 'M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z',
   speed: 'M20.4 8.6l-1.2 1.9a8 8 0 0 1-.2 7.5H5.1A8 8 0 0 1 15.6 6.9l1.8-1.3A10 10 0 0 0 3.4 19a2 2 0 0 0 1.7 1h13.8a2 2 0 0 0 1.7-1 10 10 0 0 0-.2-10.4zm-9.8 6.8a2 2 0 0 0 2.8 0l5.7-8.5-8.5 5.7a2 2 0 0 0 0 2.8z',
   chapters: 'M3 13h2v-2H3zm0 4h2v-2H3zm0-8h2V7H3zm4 4h14v-2H7zm0 4h14v-2H7zM7 7v2h14V7z',
   help: 'M11 18h2v-2h-2zm1-16a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm0-14a4 4 0 0 0-4 4h2a2 2 0 1 1 2 2c-1.1 0-2 .9-2 2v1h2v-.5c0-.9 3-1.5 3-4.5a4 4 0 0 0-3-4z',
@@ -250,6 +251,7 @@ export function Modal(p: { label: string; onClose: () => void; children: Compone
       // of two dialogs, only the upper one closes
       const all = document.querySelectorAll('.scrim')
       if (all[all.length - 1] !== me.current) return
+      if ((e.target as HTMLElement).closest?.('[role=menu]')) return // the menu closes itself first
       if (e.key === 'Escape' || (isBack(e) && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement))) { e.preventDefault(); e.stopPropagation(); close.current() }
     }
     addEventListener('keydown', f, true)

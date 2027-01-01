@@ -21,6 +21,12 @@ type Pick = { height: number | null; audio: number | null; sub: number | null; v
 type Thumbs = { interval: number }
 
 const VOL = 'kinora.volume'
+// The sleep timer outlives one player, because Up next opens the next episode in a new one. It is not saved: a new start of the app has it off.
+// `left` counts only the time that a film plays, so a pause (the phone, the door) does not use it up.
+type Sleep = { mode: 'off' | 'end' | 'time'; left: number; mins: number }
+const SLEEP_OFF: Sleep = { mode: 'off', left: 0, mins: 0 }
+let sleep0: Sleep = SLEEP_OFF
+const LAST = 60000 // the note "Keep watching" shows for the last minute
 // Seconds shown since the source was attached, which a recovery does again. A damaged part is loaded and buffered
 // again each time, so only playing on says that the last recovery worked.
 const playedFor = (el: HTMLVideoElement) => { let t = 0; for (let i = 0; i < el.played.length; i++) t += el.played.end(i) - el.played.start(i); return t }
@@ -48,7 +54,7 @@ export function Player({ ref0, q, owner }: { ref0: string; q: URLSearchParams; o
   const shell = useRef<HTMLDivElement>(null)
   // Everything that must outlive a render and that callbacks read.
   const m = useRef({
-    sid: '', hls: null as any, pos: 0, held: false, stay: false, opening: false, dur: 0, hide: 0, ticker: 0, seekT: 0, reopens: [] as number[], gen: 0,
+    sid: '', hls: null as any, pos: 0, held: false, stay: false, opening: false, dur: 0, hide: 0, ticker: 0, seekT: 0, reopens: [] as number[], gen: 0, clock: 0,
     pick: { height: null, audio: null, sub: null, version: null } as Pick, subSel: null as number | null, thumbs: null as Thumbs | null, menu: null as HTMLElement | null,
   })
   const { data: card, error: cardError } = useApi<Detail>('/api/items/' + ref0)
@@ -68,6 +74,9 @@ export function Player({ ref0, q, owner }: { ref0: string; q: URLSearchParams; o
   const listId = q.get('list')
   const [rate, setRate] = useState(1)
   const [help, setHelp] = useState(false)
+  const [sl, setSl] = useState(sleep0)
+  const [rested, setRested] = useState(false) // the timer ended the stream, and the panel asks whether to go on
+  const setSleep = (v: Sleep) => { sleep0 = v; setSl(v) }
   const [finder, setFinder] = useState<any>(null) // the panel for subtitles from the internet, when it is open
   const lists = useApi<Lists>(listId ? '/api/lists' : null).data
   // In a playlist the next title is the next one in the list. Otherwise it is the next episode.
@@ -286,12 +295,49 @@ export function Player({ ref0, q, owner }: { ref0: string; q: URLSearchParams; o
       if (sid) { api(`/api/play/${sid}/progress`, { method: 'POST', body: { pos: Math.round(mm.pos * 1000), state: 'paused' } }).catch(() => {}); api(`/api/play/${sid}`, { method: 'DELETE' }).catch(() => {}) }
       mm.sid = ''; mm.gen++
       mm.hls?.destroy()
+      if (!location.hash.startsWith('#/play/')) sleep0 = SLEEP_OFF // only the next episode keeps it
       el.removeAttribute('src'); el.load()
       delete (window as any).__player
       // the next film of a series keeps the full screen
       if (document.fullscreenElement && !location.hash.startsWith('#/play/')) document.exitFullscreen().catch(() => {})
     }
   }, [])
+
+  // The sleep timer. The time is taken from the clock at each tick and only while the film plays.
+  const sleepNow = async () => {
+    const mm = m.current, el = video.current!, sid = mm.sid
+    setSleep(SLEEP_OFF)
+    if (rm.on) return leave() // only this viewer leaves: the room goes on for the others
+    el.pause(); mm.gen++; mm.hls?.destroy(); mm.hls = null
+    await report('paused') // the place is kept
+    if (sid) api(`/api/play/${sid}`, { method: 'DELETE' }).catch(() => {}) // the stream ends, so nothing keeps transcoding
+    mm.sid = ''
+    setRested(true); setShown(true)
+  }
+  const sleepTick = useRef<() => void>()
+  sleepTick.current = () => {
+    const el = video.current, now = Date.now(), dt = now - (m.current.clock || now)
+    m.current.clock = now
+    if (sleep0.mode !== 'time' || !el || el.paused || el.ended || !m.current.sid) return
+    const left = sleep0.left - dt
+    if (left <= 0) sleepNow(); else setSleep({ ...sleep0, left })
+  }
+  useEffect(() => {
+    m.current.clock = Date.now()
+    const t = setInterval(() => sleepTick.current!(), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const pickSleep = (v: string | null) => {
+    if (v === 'off') v = null
+    m.current.clock = Date.now()
+    setSleep(v === 'end' ? { ...SLEEP_OFF, mode: 'end' } : v ? { mode: 'time', left: Number(v) * 60000, mins: Number(v) } : SLEEP_OFF)
+  }
+  const keepWatching = () => { setSleep(SLEEP_OFF); toast('Sleep timer off') }
+  const note = sl.mode === 'time' && sl.left <= LAST && phase === 'ok'
+  const noteBtn = useRef<HTMLButtonElement>(null)
+  // On a remote the button takes the focus, unless a menu or a dialog has it.
+  useEffect(() => { if (note && isTv() && !document.activeElement?.closest('[data-trap]')) noteBtn.current?.focus() }, [note])
+  const sleepText = sl.mode === 'time' ? Math.ceil(sl.left / 60000) + ' min' : sl.mode === 'end' ? 'End' : undefined
 
   // Up next countdown.
   useEffect(() => {
@@ -344,7 +390,7 @@ export function Player({ ref0, q, owner }: { ref0: string; q: URLSearchParams; o
   const jump = found && (!found.end || nxt) && !steerOff ? found : null
   const skipBtn = useRef<HTMLButtonElement>(null)
   // A remote has no pointer, so the button takes the focus once the controls are out of the way.
-  useEffect(() => { if (isTv() && jump && !shown) skipBtn.current?.focus() }, [jump?.label, shown])
+  useEffect(() => { if (isTv() && jump && !shown && !note) skipBtn.current?.focus() }, [jump?.label, shown, note])
 
   // Keyboard. Capture phase, so it sees keys before the focus handler.
   const key = useRef<(e: KeyboardEvent) => void>()
@@ -355,12 +401,15 @@ export function Player({ ref0, q, owner }: { ref0: string; q: URLSearchParams; o
     const t = e.target as HTMLElement
     poke()
     const esc = e.key === 'Escape' || isBack(e)
+    if (rested && esc) { e.preventDefault(); leave(); return }
     // Escape and Back close the card that is on top, and a dialog with no choice to make leaves. A menu closes itself.
     if (esc && !t.closest('[role=menu]')) {
       if (count !== null) { e.preventDefault(); setCount(null); return }
       if (phase === 'ask' || phase === 'error') { e.preventDefault(); leave(); return }
     }
     if (t.closest('[data-trap]')) return
+    // one press of OK (or Enter) cancels the timer, and does nothing else
+    if (note && e.key === 'Enter') { e.preventDefault(); keepWatching(); return }
     const inControls = !!t.closest('.controls')
     const inBar = !!t.closest('.controls, .topbar') // the arrows move focus there
     const onButton = t instanceof HTMLButtonElement || t instanceof HTMLAnchorElement
@@ -463,7 +512,7 @@ export function Player({ ref0, q, owner }: { ref0: string; q: URLSearchParams; o
         onPlaying={() => { m.current.held = false; setUi(u => ({ ...u, busy: false })) }}
         onCanPlay={() => setUi(u => ({ ...u, busy: false }))}
         onSeeked={() => { m.current.held = false; sync(); clearTimeout(m.current.seekT); m.current.seekT = window.setTimeout(() => report(video.current?.paused ? 'paused' : 'playing'), 800) }}
-        onEnded={() => { sync(); report('ended'); setShown(true); if (rm.on) { if (!steerOff) rm.act('pause') } else if (nxt) setCount(10) }}
+        onEnded={() => { sync(); report('ended'); setShown(true); if (rm.on) { if (!steerOff) rm.act('pause') } else if (sl.mode === 'end') setSleep(SLEEP_OFF); else if (nxt) setCount(10) }}
         onError={() => { if (s?.mode === 'direct' && phase === 'ok') (video.current!.error?.code === 4 ? fail('This video cannot be played in this browser.') : broken()) }} />
       {(phase === 'wait' || (phase === 'ok' && ui.busy)) && <Waiting />}
 
@@ -505,6 +554,9 @@ export function Player({ ref0, q, owner }: { ref0: string; q: URLSearchParams; o
             onPick={n => open(m.current.pos * 1000, { version: n, audio: null, sub: null })} />}
           {play && play.chapters.length > 0 && (steerOff ? <button class="btn round" disabled title={why} aria-label="Chapters"><Icon n="chapters" /></button> : <Menu up icon="chapters" label="Chapters" value={curChapter?.at ?? null} options={play.chapters.map(c => ({ value: c.at as number | null, label: `${fmtTime(c.at)}  ${c.title}` }))}
             onPick={n => seek((n ?? 0) / 1000)} />)}
+          <Menu up icon="sleep" label="Sleep timer" text={sleepText} value={sl.mode === 'time' ? String(sl.mins) : sl.mode}
+            options={[{ value: 'off', label: 'Off' }, { value: 'end', label: card?.kind === 'movie' ? 'After this film' : 'After this episode' }, { value: '30', label: '30 minutes' }, { value: '60', label: '60 minutes' }]}
+            onPick={pickSleep} />
           {rm.on ? <button class="btn round" disabled title="Everybody in a room plays at normal speed." aria-label="Speed"><Icon n="speed" /></button>
             : <Menu up icon="speed" label="Speed" text={rate !== 1 ? rate + '\u00d7' : undefined} value={rate} options={SPEEDS.map(v => ({ value: v as number | null, label: v === 1 ? 'Normal' : v + '\u00d7' }))} onPick={n => setSpeed(n ?? 1)} />}
           {document.pictureInPictureEnabled && <button class="btn round" onClick={pip} aria-label="Picture in picture"><Icon n="pip" /></button>}
@@ -513,6 +565,7 @@ export function Player({ ref0, q, owner }: { ref0: string; q: URLSearchParams; o
         </div>
       </div>
 
+      {note && <div class="sleepnote" role="status"><span>Sleep timer: stopping in <b aria-hidden="true">{Math.ceil(sl.left / 1000)} s</b></span><button class="btn primary" ref={noteBtn} onClick={keepWatching}>Keep watching</button></div>}
       {jump && <button class="btn skipbtn" ref={skipBtn} onClick={() => seek(jump.to / 1000)}><Icon n="next" />{jump.label}</button>}
 
       {phase === 'ask' && card?.watch && (
@@ -522,6 +575,14 @@ export function Player({ ref0, q, owner }: { ref0: string; q: URLSearchParams; o
           <button class="btn primary" data-autofocus onClick={() => open(card.watch!.pos)}><Icon n="play" />Resume from {fmtTime(card.watch.pos)}</button>
           <button class="btn" onClick={() => open(0)}>Start from the beginning</button>
           <button class="btn" onClick={leave}>Cancel</button>
+        </Dialog></div>
+      )}
+      {rested && (
+        <div class="scrim"><Dialog label="Sleep timer">
+          <h2>Good night</h2>
+          <p class="muted">Playback stopped at {fmtTime(m.current.pos * 1000)}. The place is kept.</p>
+          <button class="btn primary" data-autofocus onClick={() => { setRested(false); open(m.current.pos * 1000) }}><Icon n="play" />Keep watching</button>
+          <button class="btn" onClick={leave}>Leave</button>
         </Dialog></div>
       )}
       {phase === 'error' && (
