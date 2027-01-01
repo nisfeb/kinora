@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url'
 import { makeAccess } from './access.js'
 import { makeAdmin } from './admin.js'
 import { makeRooms } from './rooms.js'
+import { makePhotos } from './photos.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const DIST = path.join(here, '..', 'dist')
@@ -176,7 +177,7 @@ const send = (res, code, body, type = 'application/json', extra = {}) => {
   res.end(data)
 }
 const fail = (res, code, error, message) => send(res, code, { error, message })
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.m4a': 'audio/mp4', '.m4s': 'video/iso.segment', '.m3u8': 'application/vnd.apple.mpegurl', '.json': 'application/json' }
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.m4a': 'audio/mp4', '.m4s': 'video/iso.segment', '.m3u8': 'application/vnd.apple.mpegurl', '.json': 'application/json', '.jpg': 'image/jpeg' }
 
 function sendFile(req, res, file, headers = {}) {
   let st
@@ -194,7 +195,7 @@ function sendFile(req, res, file, headers = {}) {
 }
 
 // libs: how many extra, empty libraries the owner sees (for a crowded phone bar).
-export function start({ port = 0, state = 'ok', libs: extra = 0, music = false } = {}) {
+export function start({ port = 0, state = 'ok', libs: extra = 0, music = false, photos: photoSeed = false } = {}) {
   const musicIds = music ? seedMusic() : []
   let peak = 0
   let lastCaps = null
@@ -257,6 +258,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
   const access = makeAccess(adminState, folders)
   adminState.dropMember = access.dropMember
   for (const f of folders) if (!f.parent) for (const id of f.to) { const l = profiles.find(x => x.id === id).limits; l.folders = [...l.folders, f.fid] } // a new list, since NO_LIMITS has one for all
+  const photos = makePhotos(adminState, path.join(MEDIA, 'photos'), photoSeed)
   const rooms = makeRooms({ ship: '~fed', emit, byRef, card, config })
   if (music) adminState.libs.push({ lid: 'music', name: 'Music', kind: 'music', paths: ['/media/music'] })
   const inShow = (e, c) => (c.kind === 'season' ? e.parent === c.id : items.get(items.get(e.parent)?.parent)?.id === c.id)
@@ -295,6 +297,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
       if (p === '/mock/peak') return send(res, 200, { peak })
       if (p === '/mock/plays') return send(res, 200, Object.fromEntries(plays))
       if (p === '/mock/hold') { adminState.hold(body.iid, body.entries); return send(res, 200, { ok: true }) }
+      if (p === '/mock/photos') return send(res, 200, photos.call(method, p, q, body, {}))
       if (p === '/mock/config') { Object.assign(config, body); return send(res, 200, { ok: true }) }
       if (p === '/mock/stop') { for (const id of sessions.keys()) stopped.add(id); return send(res, 200, { ok: true }) }
       if (p.startsWith('/mock/room')) {
@@ -344,6 +347,14 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
       if (/^\/api\/(folders(\/|$)|admin\/(groups|access)(\/|$))/.test(p) || (p === '/api/admin/would' && body?.actions !== undefined)) {
         const owner = dev.owner && !!profiles.find(x => x.id === pid)?.owner
         return access.call(method, p, q, body, { pid, owner }).then(r => r === undefined ? fail(res, 404, 'missing', 'Not found.') : send(res, 200, r), e => { if (!e.status) throw e; send(res, e.status, { error: e.error, message: e.message, refs: e.refs }) })
+      }
+      if (/^\/api\/(photos(\/|$)|admin\/photos(\/|$))/.test(p)) {
+        try {
+          const r = photos.call(method, p, q, body, { pid, owner: dev.owner && !!profiles.find(x => x.id === pid)?.owner })
+          if (r === undefined) return fail(res, 404, 'missing', 'Not found.')
+          if (r.file) return sendFile(req, res, r.file, { 'Cache-Control': 'private, max-age=31536000, immutable' }) || fail(res, 404, 'missing', 'No photos. Run make-media.sh.')
+          return send(res, 200, r)
+        } catch (e) { if (!e.status) throw e; return fail(res, e.status, e.error, e.message) }
       }
       if (p.startsWith('/api/admin/')) {
         if (!dev.owner || !profiles.find(x => x.id === pid)?.owner) return fail(res, 403, 'forbidden', 'Only the owner can do that.')
