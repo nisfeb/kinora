@@ -28,6 +28,7 @@ photosTest('on the TV the first photo has the focus and the remote does the rest
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog', { name: 'Photo viewer' })).toBeVisible()
+  await expect(page.locator('.pv-cap b')).toBeVisible()
   await page.keyboard.press('Escape') // Back
   await expect(page.getByRole('dialog', { name: 'Photo viewer' })).toHaveCount(0)
   await expect(page.locator('a.pcell:focus')).toHaveCount(1)

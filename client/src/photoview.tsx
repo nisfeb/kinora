@@ -21,13 +21,13 @@ export function Viewer({ list, id, q, owner }: { list: PList; id: string; q: URL
   const [picks, setPicks] = useState<Record<string, boolean>>({}) // the photos that the owner changed, shown as changed until the list is read again
   const [, tick] = useState(0)
   const feed = useRef<Photo[]>([]), prev = useRef<Photo[]>([]), pre = useRef<HTMLImageElement>()
-  const handled = useRef<string | null | undefined>(undefined), fetching = useRef(false), changed = useRef(false), bar = useRef(0)
+  const closing = useRef(false), handled = useRef<string | null | undefined>(undefined), fetching = useRef(false), changed = useRef(false), bar = useRef(0)
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   const cur = mode === 'random' ? feed.current[pos] : idx === null ? undefined : list.get(idx)
   const nextOf = () => mode === 'random' ? feed.current[pos + 1] : idx === null ? undefined : list.get(list.total ? (idx + 1) % list.total : 0)
   const clean = () => { const n = new URLSearchParams(q); n.delete('at'); n.delete('show'); return '#/photos' + (id ? '/' + encodeURIComponent(id) : '') + (String(n) ? '?' + n : '') }
-  const close = () => { if (opened.v) { opened.v = false; history.back() } else go(clean(), true) }
+  const close = () => { closing.current = true; if (opened.v) { opened.v = false; history.back() } else go(clean(), true) }
   const more = () => {
     if (fetching.current) return
     fetching.current = true
@@ -49,7 +49,7 @@ export function Viewer({ list, id, q, owner }: { list: PList; id: string; q: URL
 
   // The address keeps the photo, so that a reload or a shared link opens it. It is no step in the history.
   useEffect(() => {
-    if (!cur) return
+    if (!cur || closing.current) return
     list.last = cur.id
     const n = new URLSearchParams(q)
     n.delete('at'); n.delete('show')
