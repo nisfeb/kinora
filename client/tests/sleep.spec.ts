@@ -134,6 +134,8 @@ test('in a room the timer only takes this viewer out, and the room plays on', as
   await expect.poll(() => time(page)).toBeGreaterThan(1)
   const id = decodeURIComponent(/room=([^&]+)/.exec(page.url())![1]).split('/')[1]
   await expect.poll(() => page.evaluate(() => (window as any).__player.paused)).toBe(false)
+  // the room's beat follows the fake clock and would pause the 40 s clip at its end, so the test keeps it playing
+  await page.evaluate(() => { const v = document.querySelector('video')!; v.loop = true; v.pause = () => {} })
   await choose(page, '30 minutes')
   await page.clock.fastForward(31 * 60000)
   // a tick that finds the room paused for a moment does not count, so the clock goes on a little
