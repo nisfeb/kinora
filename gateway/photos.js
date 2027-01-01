@@ -71,6 +71,7 @@ export class Photos extends EventEmitter {
   // ai: options of Vec. busy(): true while anything plays or a media scan runs. every: ms between looks at the folders.
   constructor({ dir, profiles, busy, log = () => {}, every = 0, ai = {}, work = {} }) {
     super();
+    this.dir = dir;
     this.db = openFile(dir, 'photos.db', steps);
     this.db.exec('PRAGMA foreign_keys = ON');
     this.#profiles = profiles;
@@ -288,6 +289,9 @@ export class Photos extends EventEmitter {
       real.add(r);
     }
     const all = [...real];
+    // our own thumbnails are pictures too: a folder that holds the data folder or lies in it would read them, and grow at each scan
+    const data = await realpath(this.dir);
+    if (all.some((a) => holds(a, data) || holds(data, a))) throw fail(409, 'conflict', 'A photo folder may not hold or lie in the data folder of kinora.');
     const others = this.db.prepare('SELECT path FROM roots WHERE lib != ?').all(id ?? '').map((r) => r.path);
     if (all.some((a) => others.some((o) => holds(a, o) || holds(o, a)) || all.some((b) => a !== b && holds(a, b)))) {
       throw fail(409, 'conflict', 'A photo folder may not hold or lie in another photo folder.');

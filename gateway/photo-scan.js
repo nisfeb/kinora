@@ -223,6 +223,7 @@ export class Work {
   async #dir_(lib, root, seen, failed) {
     const real = await realpath(root);
     const inside = (p) => under(p, real);
+    const data = await realpath(this.#dir).catch(() => this.#dir); // our own copies are not pictures to read
     const visited = new Set([real]);
     const todo = [[root, real, '']];
     const put = this.#db.prepare('INSERT INTO photos (id, lib, path, album, name, size, mtime, tag, pick) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, (SELECT v FROM picks WHERE lib = ?2 AND id = ?1))');
@@ -231,6 +232,7 @@ export class Work {
     while (todo.length) {
       await this.#calm();
       const [dir, dreal, rel] = todo.pop();
+      if (under(dreal, data)) continue;
       if (!this.#db.prepare('SELECT 1 FROM libs WHERE id = ?').get(lib.id)) throw new Error('stopped');
       let ents;
       try { ents = await readdir(dir, { withFileTypes: true }); } catch (e) {

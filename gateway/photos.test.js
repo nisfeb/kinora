@@ -254,6 +254,28 @@ test('two folders that hold one another are refused', T, async () => {
   await w.stop();
 });
 
+test('a folder that holds the data folder or lies in it is refused, and the walk skips the data folder', T, async () => {
+  const top = tmp(), data = join(top, 'data');
+  png(top, 'mine.png');
+  mkdirSync(join(data, 'inner'), { recursive: true });
+  const p = new Photos({ dir: data, profiles: () => ps, work: { first: 0, poll: 50 } });
+  p.start(); live.push(p);
+  for (const bad of [top, data, join(data, 'inner')]) {
+    assert.match(await shape(() => p.save(null, { name: 'Loop', paths: [bad] })), /^409 conflict/, bad);
+  }
+  // a folder that was set before the rule: its scan must not read what kinora made
+  p.db.prepare("INSERT INTO libs (id, name) VALUES ('old', 'Old')").run();
+  p.db.prepare("INSERT INTO roots (lib, path) VALUES ('old', ?)").run(top);
+  const ok = (await p.save(null, { name: 'Other', paths: [tmp()] })).id;
+  png(p.db.prepare('SELECT path FROM roots WHERE lib = ?').get(ok).path, 'first.png');
+  p.scan(ok); await p.work.settled();
+  p.scan('old'); await p.work.settled();
+  p.scan('old'); await p.work.settled();
+  const paths = p.db.prepare("SELECT path FROM photos WHERE lib = 'old'").all().map((r) => r.path);
+  assert.deepEqual(paths, [join(top, 'mine.png')], 'its own thumbnails are not pictures');
+  await p.stop(); p.close();
+});
+
 test('removing a library deletes its copies and not the pictures', T, async () => {
   const w = await world();
   await w.p.remove(w.B);
