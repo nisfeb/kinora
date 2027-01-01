@@ -45,3 +45,8 @@ test('the poster route is for the owner', () => {
   const { routes } = setup();
   assert.equal(routes.find(([, p]) => p.endsWith('/poster'))[2], 'owner');
 });
+
+test('the poster route is for the owner only', () => {
+  const { routes } = setup();
+  assert.equal(routes.find(([m, p]) => m === 'GET' && p.endsWith('/match/poster'))[2], 'owner');
+});

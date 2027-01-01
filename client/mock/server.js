@@ -350,7 +350,7 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
         if (pv && method === 'GET') return send(res, 200, svgArt('poster', pv[1] + q.get('path')), 'image/svg+xml')
         const mp = /^\/api\/admin\/items\/([^/]+)\/match\/poster$/.exec(p)
         if (mp && method === 'GET') { // only a poster that the last answer of the match search gave
-          if (!/^\/[A-Za-z0-9]{10,40}\.jpg$/.test(q.get('path') ?? '') || !(adminState.shownPosters ??= new Set()).has(mp[1] + q.get('path'))) return fail(res, 400, 'bad-request', 'That is not a poster of these results.')
+          if (!/^\/[A-Za-z0-9_-]{1,80}\.jpg$/.test(q.get('path') ?? '') || !(adminState.shownPosters ??= new Set()).has(mp[1] + q.get('path'))) return fail(res, 400, 'bad-request', 'That is not one of the pictures.')
           return send(res, 200, svgArt('poster', mp[1] + q.get('path')), 'image/svg+xml', { 'Cache-Control': 'private, max-age=3600' })
         }
         try { return send(res, 200, admin(method, p.slice('/api/admin'.length), q, method === 'GET' || method === 'DELETE' ? undefined : body, dev)) }
@@ -516,12 +516,12 @@ export function start({ port = 0, state = 'ok', libs: extra = 0, music = false }
         // as gateway/routes/health.js: a title of this ship that the profile may see, one report each, a limit each on the device and the list
         const rp = (adminState.reports ??= new Map()), hits = (adminState.reportHits ??= new Map())
         const t = Date.now(), recent = (hits.get(dev.id) ?? []).filter(x => t - x < 60000)
-        if (recent.length >= 6) return fail(res, 429, 'slow', 'Too many reports. Try again in a minute.')
+        if (recent.length >= 6) return fail(res, 429, 'slow', 'Too many reports in a minute. Try again soon.')
         hits.set(dev.id, [...recent, t])
         const c = typeof body?.ref === 'string' && byRef(body.ref)
         if (!c || c.from || (c.kind !== 'movie' && c.kind !== 'show') || !ok(c)) return fail(res, 404, 'missing', 'That item is not here.')
         if (rp.has(c.id)) return send(res, 200, { ok: true })
-        if (rp.size >= 200) return fail(res, 409, 'full', 'There are too many reports already.')
+        if (rp.size >= 200) return fail(res, 409, 'full', 'Many reports are waiting already. The owner will look at them.')
         rp.set(c.id, { who: profiles.find(x => x.id === pid)?.name ?? '', at: t })
         return send(res, 200, { ok: true })
       }

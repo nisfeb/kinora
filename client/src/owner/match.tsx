@@ -13,13 +13,13 @@ const shape = (d: Detail) => JSON.stringify([d.title, d.year, d.summary, d.tagli
 // A choice is taken at once, and the scan that fills in the title, text and poster starts then. The page that shows
 // the title reads again when the catalog changes, and this also looks every few seconds, so that it is said when the
 // new details are there, and said if they are not there after a minute.
-async function follow(ref: string, before: string) {
+async function follow(ref: string, before: string, late: boolean) {
   for (let i = 0; i < 30; i++) {
     await new Promise(r => setTimeout(r, 2000))
     const d = await api<Detail>('/api/items/' + ref).catch(() => null)
     if (d && shape(d) !== before) { forget(); toast('Updated: ' + d.title); return }
   }
-  toast('The new details are not there yet. They show when the scan is done.')
+  if (late) toast('The new details are not there yet. They show when the scan is done.') // a choice of none or of the scan may leave the page as it is
 }
 
 // Puts a wrong TMDB match right. The pick is the owner's, and a scan does not change it.
@@ -43,7 +43,7 @@ export function ItemMatch({ d, onClose }: { d: Title; onClose: () => void }) {
     const before = await api<Detail>('/api/items/' + d.ref).then(shape, () => '')
     await adm(url, 'PUT', body)
     forget(); onClose(); toast(ok)
-    if (!('id' in (body as object) && (body as { id: number | null }).id === (cur?.id ?? null))) follow(d.ref, before) // the same entry gives the same details
+    if (!('id' in (body as object) && (body as { id: number | null }).id === (cur?.id ?? null))) follow(d.ref, before, typeof (body as { id?: unknown }).id === 'number') // the same entry gives the same details
   })
   return (
     <Modal label={'TMDB match of ' + d.title} onClose={onClose} wide>

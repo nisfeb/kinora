@@ -1,3 +1,4 @@
+import { request as pw } from '@playwright/test'
 import { test, expect, owner, tool } from './fixture'
 
 const H = { 'X-Kinora': '1' }
@@ -124,4 +125,19 @@ test('edit menu still has the manual match tool', async ({ page }) => {
   await page.goto('/#/i/' + enc('~fed:marigold'))
   await tool(page, 'Fix TMDB match')
   await expect(page.getByRole('dialog')).toBeVisible()
+})
+
+test('a paired device that is managed can report, and reads nothing of the owner', async ({ page, mock }) => {
+  await owner(page, 'owner')
+  const tv = await pw.newContext({ baseURL: mock.url })
+  const { poll } = await (await tv.post('/api/pair', { headers: H, data: { name: 'tv' } })).json()
+  expect((await page.request.post('/api/admin/pair', { headers: H, data: { code: 'K7Q2MX', name: 'Hall TV', profiles: ['guest'] } })).ok()).toBe(true)
+  expect((await (await tv.get('/api/pair/' + poll)).json()).state).toBe('ok')
+  expect((await tv.post('/api/profile', { headers: H, data: { id: 'owner' } })).ok()).toBe(false) // never an owner profile
+  expect((await tv.post('/api/profile', { headers: H, data: { id: 'guest' } })).ok()).toBe(true)
+  expect((await tv.post('/api/report', { headers: H, data: { ref: '~fed:marigold' } })).status()).toBe(200)
+  for (const u of ['/api/admin/reports', '/api/admin/health', '/api/admin/items/marigold/match']) expect((await tv.get(u)).status(), u).toBe(403)
+  expect((await page.request.get('/api/admin/reports')).ok()).toBe(true)
+  expect(await (await page.request.get('/api/admin/reports')).json()).toEqual({ count: 1 })
+  await tv.dispose()
 })

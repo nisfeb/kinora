@@ -249,7 +249,10 @@ test('a made-up library of the live size is read in short turns', async () => {
     }
     rows['by|show|' + (5000 + s)] = { seasons };
   }
-  assert.ok(items.filter((i) => i.kind === 'episode').length > 10000);
+  // the live library has 10,988 episodes, so the made-up one has just as many
+  for (let x = 0; items.filter((i) => i.kind === 'episode').length < 10988; x++) items.push(episode(`extra${x}`, 'show00000s1', 30 + x));
+  while (items.filter((i) => i.kind === 'episode').length > 10988) items.splice(items.findLastIndex((i) => i.kind === 'episode'), 1);
+  assert.equal(items.filter((i) => i.kind === 'episode').length, 10988);
   const { ctx, routes } = setup({ items, files, rows, titles });
   const b0 = performance.now();
   await core(ctx).ix(); // the index of the catalog is built for every page, and not by this code
