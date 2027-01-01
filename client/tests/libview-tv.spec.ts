@@ -68,3 +68,20 @@ test('the highlight moves at once on a TV, with no animation and no blur on the 
   await expect(page.locator('.grid .count')).toHaveCount(60)
   expect(await page.locator('.grid .card *').evaluateAll(all => all.filter(e => getComputedStyle(e).backdropFilter !== 'none').length)).toBe(0)
 })
+
+// The tab of the header was scrolled into view at each refresh, and the page with it.
+test('a page that nobody touches stays where it is when its lists are read again', async ({ page }) => {
+  await page.addInitScript(() => { const E = EventSource; (window as any).EventSource = class extends E { constructor(u: string) { super(u); (window as any).es = this } } })
+  await open(page)
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown')
+  const at = () => page.evaluate(() => [scrollY, (document.activeElement as HTMLElement).dataset.fk])
+  const before = await at()
+  expect(before[0]).toBeGreaterThan(100)
+  for (let i = 0; i < 2; i++) {
+    const read = page.waitForResponse(/\/api\/libraries/)
+    await page.evaluate(() => (window as any).es.dispatchEvent(new MessageEvent('watch', { data: '{}' })))
+    await read
+    await page.waitForTimeout(200)
+  }
+  expect(await at()).toEqual(before)
+})

@@ -66,7 +66,13 @@ function Shell({ me, switchProfile, signOut }: { me: Me; switchProfile: () => vo
     return () => o.disconnect()
   }, [r.key.split('?')[0]])
   // With many libraries the bar scrolls, so keep the current tab in view.
-  useEffect(() => { document.querySelector('.top nav [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' }) }, [r.key.split('?')[0], libs])
+  // Only the bar moves. scrollIntoView would move the page too, each time the libraries are read again.
+  useEffect(() => {
+    const at = document.querySelector('.top nav [aria-current]'), bar = at?.closest('nav')
+    if (!at || !bar) return
+    const a = at.getBoundingClientRect(), b = bar.getBoundingClientRect()
+    bar.scrollLeft += a.left + a.width / 2 - b.left - b.width / 2
+  }, [r.key.split('?')[0], libs])
 
   if (top === 'play' && r.path[1]) return <PlayerRoute key={r.path[1]} ref0={r.path[1]} q={r.q} owner={isOwner} />
   return (
