@@ -40,8 +40,10 @@ test('remote only: the health page is reached and worked', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Library health' })).toBeVisible()
   const rep = page.getByRole('region', { name: /Reported as wrong/ })
   await expect(rep).toContainText('Marigold Road')
-  for (let i = 0; i < 20 && !/It is right/.test(await who(page)); i++) { await page.keyboard.press(i % 2 ? 'ArrowDown' : 'ArrowRight'); await page.waitForTimeout(60) }
-  expect(await who(page)).toMatch(/It is right/)
+  // the TV starts on the first thing to do, and one arrow reaches the next
+  await expect(rep.getByRole('button', { name: /Wrong match/ })).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(rep.getByRole('button', { name: /It is right/ })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(rep).toContainText('Nothing here.')
   // the row is gone with the button that had the focus, and the arrows still find a button

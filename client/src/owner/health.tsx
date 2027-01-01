@@ -40,7 +40,8 @@ export function Health() {
   const { busy, run } = useAct()
   useRestore(!!data)
   const right = (i: Item) => run(() => adm('/reports/' + enc(i.id), 'DELETE').then(() => forget()), 'Closed the report.')
-  const match = (i: Item, label = 'Choose the match') => <button class="btn" data-fk={'m' + i.id} onClick={() => setFix(i)}>{label}<span class="vh"> for {name(i)}</span></button>
+  const af = data?.reported.items[0]?.id ?? data?.nomatch.items[0]?.id // a TV starts on the first thing to do, not on the tabs
+  const match = (i: Item, label = 'Choose the match') => <button class="btn" data-autofocus={i.id === af || undefined} data-fk={'m' + i.id} onClick={() => setFix(i)}>{label}<span class="vh"> for {name(i)}</span></button>
   return (
     <section aria-labelledby="h-health">
       <Head title="Library health" id="h-health" />
