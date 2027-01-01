@@ -15,6 +15,14 @@ html[data-view="large"] { --gw: calc(var(--cw) * 1.35); }
 html .grid { grid-template-columns: repeat(auto-fill, minmax(var(--gw), 1fr)); }
 /* no stretching here: a wider poster is also a taller one */
 html:is([data-view="small"], [data-view="list"]) .grid { grid-template-columns: repeat(auto-fill, var(--gw)); justify-content: space-between; }
+/* Medium: the same sum for two rows, with the 3.3rem of its caption and the 1.4rem between rows. The 6.6rem leave room
+   under the second row, so that the focus there does not scroll the page. A narrow window goes by its width alone. */
+@media (min-width: 701px) {
+  html[data-view="medium"] .grid {
+    --gw: clamp(6rem, ((var(--gh) - var(--libtop, 2.75rem) - 6.6rem - 1.4rem) / 2 - 3.3rem) * 2 / 3, var(--cw));
+    grid-template-columns: repeat(auto-fill, var(--gw)); justify-content: space-between;
+  }
+}
 html:is([data-view="small"], [data-view="list"]) .grid { gap: var(--ggap); padding-top: .2rem; }
 html:is([data-view="small"], [data-view="list"]) .grid .cap { height: var(--gcap); padding-top: .3rem; font-size: .82rem; line-height: 1.3; }
 html:is([data-view="small"], [data-view="list"]) .grid .cap small { font-size: .75rem; }

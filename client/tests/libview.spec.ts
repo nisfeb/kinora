@@ -27,6 +27,17 @@ for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080], [1366, 65
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
   })
 
+for (const [width, height] of [[1366, 650], [1366, 768], [1440, 900], [800, 900]])
+  test(`two rows of medium posters are visible at ${width}x${height}`, async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop', 'sets its own size')
+    await page.setViewportSize({ width, height })
+    await page.addInitScript(() => localStorage.setItem('kinora.view', 'medium'))
+    await many(page); await owner(page); await page.goto(LIB)
+    await expect(page.locator('.grid .card').first()).toBeVisible()
+    await page.waitForTimeout(450)
+    expect(await fullRows(page)).toBeGreaterThanOrEqual(2)
+  })
+
 test('storage that throws leaves the library working', async ({ page }) => {
   await page.addInitScript(() => {
     for (const f of ['getItem', 'setItem'] as const) {

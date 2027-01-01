@@ -38,6 +38,32 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [3840, 2160], [960, 54
     await page.screenshot({ path: `shots/libview-tv-${width}-focus.png` })
   })
 
+for (const [width, height] of [[1920, 1080], [1280, 720], [3840, 2160], [960, 540]])
+  test(`a TV of ${width}x${height} shows two full rows of medium posters, and keeps two while the focus walks`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await page.addInitScript(() => localStorage.setItem('kinora.view', 'medium'))
+    await open(page)
+    expect(await fullRows(page)).toBe(2)
+    await page.screenshot({ path: `shots/libview-tv-medium-${width}.png` })
+    await page.locator('.grid .card').first().focus()
+    let moved = 0
+    // not fullRows: the frame with the focus is drawn larger, and would count as a row of its own
+    const rows = () => page.evaluate(() => {
+      const top = document.querySelector('.top')!.getBoundingClientRect().bottom
+      const whole = [...document.querySelectorAll<HTMLElement>('.grid .card')].filter(c => { const r = c.getBoundingClientRect(); return r.top >= top && r.bottom <= innerHeight })
+      return new Set(whole.map(c => c.offsetTop)).size
+    })
+    const at = () => page.evaluate(() => scrollY), top = await at()
+    for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp']) {
+      const was = await page.evaluate(() => (document.activeElement as HTMLElement).dataset.fk)
+      await page.keyboard.press(key)
+      await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement).dataset.fk)).not.toBe(was)
+      await expect(page.locator('.grid .card:focus')).toHaveCount(1)
+      await expect.poll(rows).toBe(2)
+      if (!moved++) expect(await at()).toBe(top) // the second row is already there
+    }
+  })
+
 test('the keyboard of a TV does not make the posters smaller', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 540 })
   await open(page)

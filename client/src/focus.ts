@@ -79,7 +79,9 @@ function step(dir: string) {
   const inDock = !!cur && dock(cur)
   // Left and right stay in the music bar and in the header. A title behind it or a button under it can be nearer than the next one.
   const bar = dir === 'ArrowLeft' || dir === 'ArrowRight' ? cur?.closest('[data-dock], header') : null
-  const best = bar ? near(all.filter(e => bar.contains(e))) : near(inDock ? all : all.filter(e => !dock(e))) || (inDock ? null : near(all.filter(dock)))
+  // Up in a grid: the row above can be behind the header, whose tabs would be nearer.
+  const grid = dir === 'ArrowUp' && !!cur?.closest('main .grid')
+  const best = bar ? near(all.filter(e => bar.contains(e))) : (grid && near(all.filter(e => e.closest('main')))) || near(inDock ? all : all.filter(e => !dock(e))) || (inDock ? null : near(all.filter(dock)))
   if (!best) return false
   moved = true
   go(best)
@@ -91,8 +93,10 @@ const go = (el: HTMLElement) => {
   // On a TV a row stands whole under the header, with its title. What is taller than the screen keeps the focus in the middle.
   const box = el.closest('main .row, .hero, .info')
   const whole = !!box && box.getBoundingClientRect().height < innerHeight * .85
+  // Two rows of medium posters fill the screen, so the page moves only as far as it must, or it would show one and two halves.
+  const two = document.documentElement.dataset.view === 'medium' && !!el.closest('.grid')
   if (whole) box.scrollIntoView({ block: 'start' })
-  el.scrollIntoView({ block: whole ? 'nearest' : 'center', inline: 'nearest' })
+  el.scrollIntoView({ block: whole || two ? 'nearest' : 'center', inline: 'nearest' })
 }
 export const focusFirst = (root: ParentNode = document) => {
   const el = root.querySelector<HTMLElement>('[data-autofocus]') || [...root.querySelectorAll<HTMLElement>('main ' + FOCUSABLE.replace(/, /g, ', main '))].find(visible)
